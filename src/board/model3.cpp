@@ -110,8 +110,15 @@ bool Model3::load(const std::string& dir, std::string& err) {
 bool Model3::load_nvram(const std::string& dir) {
     std::vector<uint8_t> b;
     bool any = false;
+    // a file missing: that memory as new (blank), never the last game's. Not
+    // cleared, a game switched to for the first time (Scud Race Plus after
+    // Daytona 2) found the other's settings, valid by their mark and CRC, so
+    // the new-EEPROM LINK ID SINGLE was skipped: Scud wrote its defaults
+    // (LINK ID MASTER) over them and waited for linked cabinets ("CANCELLED")
     if (read_file(dir + "/backup.bin", b, backup.size())) { backup = b; any = true; }
+    else std::fill(backup.begin(), backup.end(), uint8_t(0xff));
     if (read_file(dir + "/eeprom.bin", b, sizeof eeprom.mem)) { memcpy(eeprom.mem, b.data(), sizeof eeprom.mem); any = true; }
+    else memset(eeprom.mem, 0xff, sizeof eeprom.mem);
     return any;
 }
 
