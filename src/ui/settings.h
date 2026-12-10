@@ -1,0 +1,53 @@
+// The player's settings, kept in save/settings.ini (key = value lines;
+// written back with every setting, so the file lists what can be set).
+// The menu (stage 7) will change them; until then, edit the file.
+#pragma once
+#include "bindings.h"
+#include "../board/d2_eeprom.h"
+#include <string>
+
+namespace ui {
+
+struct Settings {
+    bool fullscreen = true;
+    bool widescreen = true;
+    bool show_fps = false;
+    int lighting = 1;          // 0 the arcade's (per vertex), 1 enhanced (per pixel, specular highlights)
+    int texture_filter = 1;    // 0 the arcade's bilinear, 1 smooth (less shimmer far away), 2 sharp (smooth + close textures upscaled, bicubic)
+    int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
+    bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
+    bool baked_light = true;   // light along the track on Scud's courses (m3::scene_baked_light)
+    bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
+    bool flame_light = true;   // Scud's torches light what is near them (m3::scene_flame_light)
+    bool car_shadow = true;    // the player's car gets the shadow the game gives the AI cars (m3::scene_car_shadow)
+    int beginner = 0;          // BEGINNER's scenery: 0 outdoor (PE's), 1 the dome (Battle on the Edge's; needs daytona2.zip)
+    bool scud_courses = false; // the course select: Daytona 2's own, or Scud Race's (ours, grafted in BEGINNER's slot; needs scudplus)
+    bool scud_rolling = false; // Scud's courses: false each its own start (MEDIUM, EXPERT standing, as in Scud), true all rolling
+    int volume = 80;           // 0..100: everything
+    int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
+    int sfx_volume = 100;      // 0..100: the sound board (engines, voices, effects)
+    int max_aspect = 0;        // widescreen at most: 0 the whole screen, 1 16:9, 2 21:9
+    static float aspect_of(int m) { return m == 1 ? 16.0f / 9.0f : m == 2 ? 21.0f / 9.0f : 0.0f; }
+    int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)
+    int menu_music = 18;       // the music board's tune behind the menus (MENU_TUNES), 0 none; 18 by default (the maintainer's choice, 2026-12-04)
+    int scud_menu_music = 1;   // Scud Race Plus's (its DSBZ80's music 1-9), 0 none
+    int dead_zone = 15;        // sticks and wheel axes: percent ignored around the middle
+    int steer_speed = 3;       // keyboard steering: full lock in 1/N s (eased, 1..10)
+    int link_port = 9178;      // linked play: TCP (the beacon on link_port + 1, UDP)
+    std::string link_address; // the host last joined by its address
+    Bindings bind;             // key_<action> and pad_<action> lines
+    // the arcade's operator settings (its TEST menu's GAME and COIN
+    // ASSIGNMENTS), written into the board's EEPROM before it powers on;
+    // game_known false: none in the file yet (taken from the EEPROM)
+    m3::D2Settings game;
+    bool game_known = false;
+    // Scud Race Plus's (d2_eeprom.h); scud_known false: none in the file yet (from its EEPROM)
+    m3::ScudSettings scud;
+    bool scud_known = false;
+    std::string game_set = "dayto2pe";   // the game played: dayto2pe or scudplus (the main menu's Game)
+
+    bool load(const std::string& path);
+    bool save(const std::string& path) const;
+};
+
+} // namespace ui

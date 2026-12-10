@@ -1,0 +1,76 @@
+// Everything the window makes from the player's ROMs after the import, in one
+// go (TECHNICAL 16, "One preparing step"): each game's logo, Battle on the
+// Edge's dome, and (once the player accepts them) Scud Race's course pictures
+// and five scenery packs. Jobs run side by side on threads of their own
+// (the packs on SceneryPacks' makers); the PREPARE screen shows them, and
+// the player may go on while they finish in the background.
+#pragma once
+#include "logo.h"
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace m3 { class SceneryPacks; }
+
+namespace ui {
+
+class Preparer {
+public:
+    enum State : int { WAITING, MAKING, DONE, FAILED };
+    // a row of the PREPARE screen
+    struct Row { std::string name, state; bool done = false; };
+
+    // data_root: data/ (data/<set>/ each game's ROMs); packs: Scud's (made
+    // there, the Preparer only shows them)
+    Preparer(std::string data_root, m3::SceneryPacks& packs) : root_(std::move(data_root)), packs_(packs) {}
+
+    // what is not made yet for these games (cheap: files looked at)
+    bool logo_missing(const std::string& set) const;
+    bool scud_missing() const;
+    // a job for each missing thing of these games (once each per run);
+    // scud: Scud Race's courses too (the Courses option accepted)
+    void add(const std::vector<std::string>& sets, bool scud);
+
+    // the jobs shown: rows, and whether any is still under way
+    std::vector<Row> rows();
+    bool busy();
+    int count();          // jobs shown
+    int done_count();     // of them, ended (made or failed)
+    float progress();     // all of them, 0..1
+
+    // a logo run to its title frame, for the main thread to finish (Daytona
+    // 2's captured on the window's renderer) and write: logo_written after
+    struct Logo { std::string set; LogoSource src; };
+    std::shared_ptr<Logo> take_logo();
+    void logo_written(const std::string& set, bool ok);
+
+    // set by the dome's job: the pack loaded (dome_load) or failed
+    std::function<bool(std::string& err)> dome_load;   // the pack loaded from cache/ (false: not made)
+    std::function<void()> dome_ready;                  // loaded: the renderer may use it
+    std::string dome_set = "daytona2";
+
+    // Scud's course pictures written (the main thread loads them)
+    std::atomic<bool> pictures_new{false};
+
+private:
+    struct Job {
+        std::string name, key;
+        std::atomic<int> state{WAITING};
+        std::atomic<float> progress{0};
+    };
+    Job* job(const std::string& key, const std::string& name);   // with m_ held: null when there already
+    void run_logo(Job* j, std::string set);
+    void run_dome(Job* j);
+
+    std::string root_;
+    m3::SceneryPacks& packs_;
+    std::mutex m_;
+    std::vector<std::unique_ptr<Job>> jobs_;
+    bool scud_ = false;            // the packs' rows shown
+    std::vector<std::shared_ptr<Logo>> logos_;   // run, for the main thread
+};
+
+} // namespace ui

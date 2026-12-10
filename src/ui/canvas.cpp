@@ -1,0 +1,366 @@
+// The front end's drawing (see canvas.h). Our code; fonts are rasterised by
+// stb_truetype (public domain / MIT, Sean Barrett), fetched at build time.
+#include "canvas.h"
+#include "fonts.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "stb_truetype.h"
+
+namespace ui {
+
+namespace {
+struct StyleDef { int font; float size; float oversample; };
+// font: 0 Light, 1 Regular, 2 SemiBold, 3 Bold (Outfit); size in px at 1080 lines (em)
+const StyleDef STYLES[STYLE_COUNT] = {
+    {3, 66, 1},   // TITLE
+    {2, 34, 1},   // HEADING
+    {2, 42, 1},   // ITEM
+    {1, 27, 2},   // BODY
+    {1, 22, 2},   // SMALL
+    {1, 19, 2},   // CAPTION
+    {2, 18, 2},   // KEY
+};
+const uint32_t EXTRA[] = {0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x2039, 0x203A,
+                          0x2190, 0x2191, 0x2192, 0x2193, 0x2713};
+stbtt_fontinfo g_info[4];
+bool g_info_ok = false;
+constexpr int ATLAS_H = m3::VkRenderer::ATLAS_H;
+
+uint32_t next_cp(const std::string& s, size_t& i) {
+    uint8_t c = uint8_t(s[i++]);
+    if (c < 0x80) return c;
+    int n = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+    uint32_t cp = c & (0x3f >> n);
+    for (int k = 0; k < n && i < s.size(); k++) cp = (cp << 6) | (uint8_t(s[i++]) & 0x3f);
+    return cp;
+}
+
+int cp_index(uint32_t cp) {
+    if (cp >= 32 && cp < 127) return int(cp - 32);
+    if (cp >= 160 && cp < 256) return 95 + int(cp - 160);
+    for (size_t k = 0; k < sizeof EXTRA / sizeof EXTRA[0]; k++)
+        if (EXTRA[k] == cp) return 95 + 96 + int(k);
+    return -1;
+}
+
+// Scale2x (EPX): doubles a picture keeping its edges sharp
+std::vector<uint32_t> scale2x(const std::vector<uint32_t>& s, int w, int h) {
+    std::vector<uint32_t> d(size_t(w) * h * 4);
+    auto at = [&](int x, int y) { x = std::clamp(x, 0, w - 1); y = std::clamp(y, 0, h - 1); return s[size_t(y) * w + x]; };
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            uint32_t P = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+            uint32_t e0 = (C == A && C != D && A != B) ? A : P;
+            uint32_t e1 = (A == B && A != C && B != D) ? B : P;
+            uint32_t e2 = (D == C && D != B && C != A) ? C : P;
+            uint32_t e3 = (B == D && B != A && D != C) ? D : P;
+            size_t o = size_t(y * 2) * (w * 2) + x * 2;
+            d[o] = e0; d[o + 1] = e1; d[o + w * 2] = e2; d[o + w * 2 + 1] = e3;
+        }
+    return d;
+}
+
+// resample (premultiplied: no dark fringes): area average down, bilinear up
+std::vector<uint32_t> resample(const std::vector<uint32_t>& s, int sw, int sh, int dw, int dh) {
+    std::vector<float> pm(size_t(sw) * sh * 4);
+    for (size_t i = 0; i < size_t(sw) * sh; i++) {
+        float a = float(s[i] >> 24) / 255.0f;
+        pm[i * 4 + 0] = float(s[i] & 255) * a; pm[i * 4 + 1] = float((s[i] >> 8) & 255) * a;
+        pm[i * 4 + 2] = float((s[i] >> 16) & 255) * a; pm[i * 4 + 3] = a;
+    }
+    std::vector<uint32_t> d(size_t(dw) * dh);
+    float kx = float(sw) / dw, ky = float(sh) / dh;
+    for (int y = 0; y < dh; y++)
+        for (int x = 0; x < dw; x++) {
+            float acc[4] = {0, 0, 0, 0};
+            if (kx >= 1 && ky >= 1) {
+                float x0 = x * kx, x1 = x0 + kx, y0 = y * ky, y1 = y0 + ky, wsum = 0;
+                for (int sy = int(y0); sy < int(std::ceil(y1)) && sy < sh; sy++) {
+                    float wy = std::min(y1, float(sy + 1)) - std::max(y0, float(sy));
+                    for (int sx = int(x0); sx < int(std::ceil(x1)) && sx < sw; sx++) {
+                        float wgt = wy * (std::min(x1, float(sx + 1)) - std::max(x0, float(sx)));
+                        for (int k = 0; k < 4; k++) acc[k] += pm[(size_t(sy) * sw + sx) * 4 + k] * wgt;
+                        wsum += wgt;
+                    }
+                }
+                for (float& v : acc) v /= std::max(wsum, 1e-6f);
+            } else {
+                float fx = std::clamp((x + 0.5f) * kx - 0.5f, 0.0f, float(sw - 1)), fy = std::clamp((y + 0.5f) * ky - 0.5f, 0.0f, float(sh - 1));
+                int ix = int(fx), iy = int(fy), jx = std::min(ix + 1, sw - 1), jy = std::min(iy + 1, sh - 1);
+                float tx = fx - ix, ty = fy - iy;
+                for (int k = 0; k < 4; k++) {
+                    float a = pm[(size_t(iy) * sw + ix) * 4 + k] * (1 - tx) + pm[(size_t(iy) * sw + jx) * 4 + k] * tx;
+                    float b = pm[(size_t(jy) * sw + ix) * 4 + k] * (1 - tx) + pm[(size_t(jy) * sw + jx) * 4 + k] * tx;
+                    acc[k] = a * (1 - ty) + b * ty;
+                }
+            }
+            float a = acc[3];
+            uint32_t r = 255, g = 255, b = 255; // fully clear: white (the logo's border), so edges blend clean
+            if (a > 1e-4f) {
+                r = uint32_t(std::clamp(acc[0] / a, 0.0f, 255.0f));
+                g = uint32_t(std::clamp(acc[1] / a, 0.0f, 255.0f));
+                b = uint32_t(std::clamp(acc[2] / a, 0.0f, 255.0f));
+            }
+            d[size_t(y) * dw + x] = r | g << 8 | b << 16 | uint32_t(std::clamp(a * 255.0f + 0.5f, 0.0f, 255.0f)) << 24;
+        }
+    return d;
+}
+} // namespace
+
+float approach(float v, float target, float rate, float dt) { return v + (target - v) * (1.0f - std::exp(-rate * dt)); }
+
+bool Canvas::init(std::string& err) {
+    const unsigned char* data[4] = {font_outfit_light, font_outfit_regular, font_outfit_semibold, font_outfit_bold};
+    for (int i = 0; i < 4; i++)
+        if (!stbtt_InitFont(&g_info[i], data[i], stbtt_GetFontOffsetForIndex(data[i], 0))) { err = "the built-in fonts could not be read"; return false; }
+    g_info_ok = true;
+    return true;
+}
+
+void Canvas::set_logo(const std::vector<uint32_t>& rgba, int w, int h) {
+    logo_src = rgba; logo_sw = w; logo_sh = h;
+    scale = 0; // force a new atlas
+}
+
+void Canvas::set_pictures(std::vector<Picture> p) {
+    picture_src = std::move(p);
+    scale = 0; // force a new atlas
+}
+
+bool Canvas::layout(int w, int h) {
+    float sc = std::clamp(float(std::min(h, w * 9 / 16)) / 1080.0f, 0.4f, 2.2f);
+    width = w; height = h;
+    if (std::fabs(sc - scale) < 1e-4f && !atlas_px.empty()) return false;
+    scale = sc;
+    // fonts: every style packed at its size for this scale
+    std::vector<unsigned char> alpha(size_t(AW) * ATLAS_H, 0);
+    stbtt_pack_context pc;
+    stbtt_PackBegin(&pc, alpha.data(), AW, ATLAS_H, 0, 1, nullptr);
+    int used = 0;
+    for (int st = 0; st < STYLE_COUNT; st++) {
+        const StyleDef& d = STYLES[st];
+        float px = d.size * scale;
+        int os = px < 40 ? int(d.oversample) : 1;
+        stbtt_PackSetOversampling(&pc, unsigned(os), 1);
+        std::vector<stbtt_packedchar> pk(95 + 96 + sizeof EXTRA / sizeof EXTRA[0]);
+        stbtt_pack_range r[3]{};
+        r[0].font_size = STBTT_POINT_SIZE(px); r[0].first_unicode_codepoint_in_range = 32; r[0].num_chars = 95; r[0].chardata_for_range = pk.data();
+        r[1].font_size = STBTT_POINT_SIZE(px); r[1].first_unicode_codepoint_in_range = 160; r[1].num_chars = 96; r[1].chardata_for_range = pk.data() + 95;
+        static int extra_cps[sizeof EXTRA / sizeof EXTRA[0]];
+        for (size_t k = 0; k < sizeof EXTRA / sizeof EXTRA[0]; k++) extra_cps[k] = int(EXTRA[k]);
+        r[2].font_size = STBTT_POINT_SIZE(px); r[2].array_of_unicode_codepoints = extra_cps; r[2].num_chars = int(sizeof EXTRA / sizeof EXTRA[0]);
+        r[2].chardata_for_range = pk.data() + 95 + 96;
+        const unsigned char* fdata[4] = {font_outfit_light, font_outfit_regular, font_outfit_semibold, font_outfit_bold};
+        stbtt_PackFontRanges(&pc, fdata[d.font], 0, r, 3);
+        Face& f = faces[st];
+        f.font = d.font;
+        f.size = px;
+        float fs = stbtt_ScaleForMappingEmToPixels(&g_info[d.font], px);
+        int asc, desc, gap;
+        stbtt_GetFontVMetrics(&g_info[d.font], &asc, &desc, &gap);
+        f.ascent = float(asc) * fs; f.descent = float(desc) * fs;
+        f.glyphs.assign(pk.size(), Glyph{});
+        for (size_t i = 0; i < pk.size(); i++) {
+            float xp = 0, yp = 0;
+            stbtt_aligned_quad q;
+            stbtt_GetPackedQuad(pk.data(), AW, ATLAS_H, int(i), &xp, &yp, &q, 0);
+            f.glyphs[i] = Glyph{q.x0, q.y0, q.x1, q.y1, q.s0, q.t0, q.s1, q.t1, pk[i].xadvance, pk[i].x1 > pk[i].x0 || i == 0};
+            used = std::max(used, int(pk[i].y1));
+        }
+    }
+    stbtt_PackEnd(&pc);
+    atlas_px.assign(size_t(AW) * ATLAS_H, 0x00ffffffu);
+    for (int y = 0; y < used; y++)
+        for (int x = 0; x < AW; x++) atlas_px[size_t(y) * AW + x] = 0x00ffffffu | uint32_t(alpha[size_t(y) * AW + x]) << 24;
+    // a white texel for untextured solid quads
+    atlas_px[0] = 0xffffffffu;
+    used += 2;
+    // the logo: Scale2x twice, then resampled to the size it is shown at
+    logo = Image{};
+    if (!logo_src.empty()) {
+        // pixel art (small) is doubled twice first; a large picture is resampled as it is
+        bool small = logo_sw < 600;
+        std::vector<uint32_t> big = small ? scale2x(scale2x(logo_src, logo_sw, logo_sh), logo_sw * 2, logo_sh * 2) : logo_src;
+        int bw = small ? logo_sw * 4 : logo_sw, bh = small ? logo_sh * 4 : logo_sh;
+        int lw = std::min(int(std::lround(780 * scale)), AW);
+        int lh = int(std::lround(double(lw) * logo_sh / logo_sw));
+        if (used + lh <= ATLAS_H) {
+            std::vector<uint32_t> img = resample(big, bw, bh, lw, lh);
+            for (int y = 0; y < lh; y++) memcpy(&atlas_px[size_t(used + y) * AW], &img[size_t(y) * lw], size_t(lw) * 4);
+            logo = Image{0.0f, float(used) / ATLAS_H, float(lw) / AW, float(used + lh) / ATLAS_H, lw, lh, true};
+            used += lh + 1;
+        }
+    }
+    // the pictures, at their own size (shelves left to right)
+    pictures.assign(picture_src.size(), Image{});
+    {
+        int x = 0, shelf = used, shelf_h = 0;
+        for (size_t i = 0; i < picture_src.size(); i++) {
+            const Picture& p = picture_src[i];
+            if (p.rgba.empty() || p.w <= 0 || p.h <= 0) continue;
+            std::vector<uint32_t> px = p.pixel_art ? scale2x(p.rgba, p.w, p.h) : p.rgba;
+            int pw = p.pixel_art ? p.w * 2 : p.w, ph = p.pixel_art ? p.h * 2 : p.h;
+            if (pw > AW) continue;
+            if (x + pw > AW) { shelf += shelf_h + 1; x = 0; shelf_h = 0; }
+            if (shelf + ph > ATLAS_H) continue;
+            for (int y = 0; y < ph; y++) memcpy(&atlas_px[size_t(shelf + y) * AW + size_t(x)], &px[size_t(y) * pw], size_t(pw) * 4);
+            pictures[i] = Image{float(x) / AW, float(shelf) / ATLAS_H, float(x + pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
+            x += pw + 1;
+            shelf_h = std::max(shelf_h, ph);
+        }
+        if (shelf_h) used = shelf + shelf_h + 1;
+    }
+    atlas_used_h = std::min(used, ATLAS_H);
+    atlas_px.resize(size_t(AW) * atlas_used_h);
+    return true;
+}
+
+void Canvas::begin(float t) {
+    out.verts.clear();
+    out.time = t;
+    out.background = 0;
+    time = t;
+    fade = 1.0f;
+}
+
+uint32_t Canvas::pack(Color c) const {
+    auto b = [](float v) { return uint32_t(std::clamp(v * 255.0f + 0.5f, 0.0f, 255.0f)); };
+    return b(c.r) | b(c.g) << 8 | b(c.b) << 16 | b(c.a * fade) << 24;
+}
+
+void Canvas::quad4(const float* xy, const float* uv, const Color* c, uint32_t mode, float hw, float hh, float radius, float feather, float border) {
+    static const int order[6] = {0, 1, 2, 2, 1, 3};
+    for (int k : order) {
+        m3::UiVertex v{};
+        v.x = xy[k * 2]; v.y = xy[k * 2 + 1];
+        v.u = uv[k * 2]; v.v = uv[k * 2 + 1];
+        v.color = pack(c[k]);
+        v.hw = hw; v.hh = hh; v.radius = radius; v.feather = feather; v.border = border;
+        v.mode = mode;
+        out.verts.push_back(v);
+    }
+}
+
+void Canvas::quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color c, uint32_t mode,
+                  float hw, float hh, float radius, float feather, float border) {
+    float xy[8] = {x0, y0, x1, y0, x0, y1, x1, y1};
+    float uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
+    Color cs[4] = {c, c, c, c};
+    quad4(xy, uv, cs, mode, hw, hh, radius, feather, border);
+}
+
+void Canvas::background(float alpha) {
+    // must come first: the renderer draws vertices 0-5 (mode 2) into its own
+    // lower-resolution picture, then 6-11 put that picture on the screen
+    out.background = alpha;
+    float f = fade;
+    fade = 1;
+    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, 1), 2);
+    fade = f;
+    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, alpha), 0);
+}
+
+void Canvas::rect(float x, float y, float w, float h, Color c, float radius, float border) {
+    float hw = w * 0.5f, hh = h * 0.5f, pad = 1.5f;
+    radius = std::min(radius, std::min(hw, hh));
+    quad(x - pad, y - pad, x + w + pad, y + h + pad, -hw - pad, -hh - pad, hw + pad, hh + pad, c, 1, hw, hh, radius, 0.6f, border);
+}
+
+void Canvas::rect_v(float x, float y, float w, float h, Color top, Color bottom, float radius) {
+    float hw = w * 0.5f, hh = h * 0.5f;
+    radius = std::min(radius, std::min(hw, hh));
+    float xy[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
+    float uv[8] = {-hw, -hh, hw, -hh, -hw, hh, hw, hh};
+    Color cs[4] = {top, top, bottom, bottom};
+    quad4(xy, uv, cs, 1, hw, hh, radius, 0.6f, 0);
+}
+
+void Canvas::rect_h(float x, float y, float w, float h, Color left, Color right, float radius) {
+    float hw = w * 0.5f, hh = h * 0.5f;
+    radius = std::min(radius, std::min(hw, hh));
+    float xy[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
+    float uv[8] = {-hw, -hh, hw, -hh, -hw, hh, hw, hh};
+    Color cs[4] = {left, right, left, right};
+    quad4(xy, uv, cs, 1, hw, hh, radius, 0.6f, 0);
+}
+
+void Canvas::shadow(float x, float y, float w, float h, float radius, float blur, Color c) {
+    float hw = w * 0.5f, hh = h * 0.5f, pad = blur + 2;
+    quad(x - pad, y - pad, x + w + pad, y + h + pad, -hw - pad, -hh - pad, hw + pad, hh + pad, c, 1, hw, hh, std::min(radius, std::min(hw, hh)), blur, 0);
+}
+
+void Canvas::image(const Image& im, float x, float y, float w, float h, Color tint) {
+    if (!im.ok) return;
+    quad(x, y, x + w, y + h, im.u0, im.v0, im.u1, im.v1, tint, 0);
+}
+
+void Canvas::image_part(const Image& im, float x, float y, float w, float h, float fu0, float fv0, float fu1, float fv1, Color tint) {
+    if (!im.ok) return;
+    auto u = [&](float f) { return im.u0 + (im.u1 - im.u0) * f; };
+    auto v = [&](float f) { return im.v0 + (im.v1 - im.v0) * f; };
+    quad(x, y, x + w, y + h, u(fu0), v(fv0), u(fu1), v(fv1), tint, 0);
+}
+
+const Canvas::Glyph* Canvas::glyph(const Face& f, uint32_t cp) const {
+    int i = cp_index(cp);
+    if (i < 0 || i >= int(f.glyphs.size())) i = cp_index('?');
+    return &f.glyphs[size_t(i)];
+}
+
+float Canvas::line_h(Style st) const { return faces[st].ascent - faces[st].descent; }
+
+float Canvas::measure(Style st, const std::string& s, float tracking) const {
+    const Face& f = faces[st];
+    if (f.glyphs.empty()) return 0;
+    float fs = stbtt_ScaleForMappingEmToPixels(&g_info[f.font], f.size);
+    float x = 0;
+    uint32_t prev = 0;
+    for (size_t i = 0; i < s.size();) {
+        uint32_t cp = next_cp(s, i);
+        if (prev) x += float(stbtt_GetCodepointKernAdvance(&g_info[f.font], int(prev), int(cp))) * fs;
+        x += glyph(f, cp)->adv + tracking * scale;
+        prev = cp;
+    }
+    return x - (s.empty() ? 0 : tracking * scale);
+}
+
+float Canvas::text(Style st, float x, float y, const std::string& s, Color c, Align al, float tracking) {
+    const Face& f = faces[st];
+    if (f.glyphs.empty()) return 0;
+    float w = measure(st, s, tracking);
+    if (al == CENTER) x -= w * 0.5f;
+    else if (al == RIGHT) x -= w;
+    float fs = stbtt_ScaleForMappingEmToPixels(&g_info[f.font], f.size);
+    float base = std::round(y + f.ascent);
+    float pen = x;
+    uint32_t prev = 0;
+    for (size_t i = 0; i < s.size();) {
+        uint32_t cp = next_cp(s, i);
+        if (prev) pen += float(stbtt_GetCodepointKernAdvance(&g_info[f.font], int(prev), int(cp))) * fs;
+        const Glyph* g = glyph(f, cp);
+        if (cp != ' ' && g->ok) {
+            float gx = std::round(pen);
+            quad(gx + g->x0, base + g->y0, gx + g->x1, base + g->y1, g->u0, g->v0, g->u1, g->v1, c, 0);
+        }
+        pen += g->adv + tracking * scale;
+        prev = cp;
+    }
+    return w;
+}
+
+float Canvas::keycap(float x, float y, const std::string& label, Color c, float h) {
+    if (h <= 0) h = 34 * scale;
+    float tw = measure(KEY, label);
+    float w = std::max(h, tw + 22 * scale);
+    rect(x, y, w, h, c.alpha(0.10f), 8 * scale);
+    rect(x, y, w, h, c.alpha(0.55f), 8 * scale, 1.5f * scale);
+    rect(x + 2 * scale, y + h - 4 * scale, w - 4 * scale, 2 * scale, c.alpha(0.18f), scale);
+    text(KEY, x + w * 0.5f, y + (h - line_h(KEY)) * 0.5f - scale, label, c, CENTER);
+    return w;
+}
+
+} // namespace ui

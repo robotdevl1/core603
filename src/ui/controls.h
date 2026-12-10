@@ -1,0 +1,77 @@
+// The player's controls turned into the cabinet's inputs (SDL side of
+// ui/bindings.h): keys, gamepads, and wheels or other joysticks that SDL
+// does not know as gamepads. Keeps the 4-speed lever's position (the
+// cabinet's H gate holds a gear; shift up / down keys move it) and the
+// view. Our code. TECHNICAL.md 9.
+#pragma once
+#include "settings.h"
+#include "../board/model3.h"
+#include <SDL3/SDL.h>
+#include <atomic>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ui {
+
+class Controls {
+public:
+    explicit Controls(const Settings& s) { rebind(s); }
+    ~Controls();
+    void rebind(const Settings& s);
+    // device added / removed, and the log of raw inputs (M3_LOG_PAD=1)
+    void event(const SDL_Event& e);
+    // reads everything now and sets the board's inputs (dt: seconds since the last call)
+    void update(m3::Inputs& in, float dt);
+    // tests (M3_UI_SCRIPT): keys held by the script, as if on the keyboard (SDL_SCANCODE_COUNT entries)
+    const bool* script_keys = nullptr;
+    int gear() const { return gear_; }
+    // the cabinet's START for a moment (the pad's Start tapped)
+    void pulse_start() { start_pulse = 0.15f; }
+    // the cabinet's START held until released (the pad's Start on a select screen)
+    void hold_start(bool on) { start_hold = on; }
+    bool start_held() const { return start_hold; }
+    // a race is on (set by the game's thread): the Special action holds START then
+    std::atomic<bool> racing{false};
+    // a joystick that is not a gamepad (a wheel) moved far from where it
+    // rests or a button / hat went down since the last call: its binding
+    // name ("jaxis0-", "jaxis2~-" for a pedal, "jbutton5", "jhat0up"), else ""
+    std::string joystick_moved();
+    // for our screens over the game (the course select), from the last update:
+    // the steering of the pads and wheels alone (-1..1, keys apart: they are
+    // the menus'), the accelerator just pressed, and START held (any of its
+    // bindings: Scud's mirror pick; a tap picks too)
+    float wheel_alone() const { return wheel_; }
+    bool go_pressed() const { return go_; }
+    bool start_on() const { return start_on_; }
+
+private:
+    float wheel_ = 0;
+    bool go_ = false, start_on_ = false;
+    struct Source {
+        enum Kind { NONE, PAD_BUTTON, PAD_AXIS, PAD_TRIGGER, J_BUTTON, J_HAT, J_AXIS_HALF, J_AXIS_FULL } kind = NONE;
+        int index = 0;        // button / axis / hat
+        float sign = 1;       // axes: which half, or which end is "pressed"
+        uint8_t hat = 0;      // hats: SDL_HAT_UP...
+    };
+    SDL_Scancode key[ACTION_COUNT];
+    Source src[ACTION_COUNT];
+    float dead = 0.15f, steer_rate = 3;
+    std::vector<SDL_Gamepad*> pads;
+    std::vector<SDL_Joystick*> sticks;   // the joysticks that are not gamepads
+    float steer_keys = 0;                // eased keyboard steering, -1..1
+    bool was[ACTION_COUNT] = {};
+    int gear_ = 1;                       // 1..4
+    int view = 2;                        // 0..3: VIEW1..4 (the game starts on VIEW3)
+    float start_pulse = 0;
+    bool start_hold = false;
+    struct Rest { std::vector<float> axis; std::vector<bool> button; std::vector<uint8_t> hat; };
+    std::map<SDL_JoystickID, Rest> rest;   // joystick_moved: the last state seen, axes where they rest
+    float value(int a, const bool* kb) const;   // kb null: the controllers alone
+    void open(SDL_JoystickID id);
+};
+
+// prints the controllers connected now (cab603 --controllers)
+void list_controllers();
+
+} // namespace ui

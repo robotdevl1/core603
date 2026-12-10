@@ -1,0 +1,167 @@
+#include "prepare.h"
+#include "../platform/threads.h"
+#include "course_pictures.h"
+#include "../video/dome.h"
+#include "../video/scenery_packs.h"
+#include <algorithm>
+#include <cstdio>
+#include <thread>
+
+namespace ui {
+
+namespace {
+const char* const COURSE_NAMES[5] = {"Beginner Day", "Medium", "Beginner Night", "Expert", "Super Beginner"};   // Scud's course index
+std::string game_title(const std::string& set) {
+    return set == "dayto2pe" ? "Daytona USA 2" : set == "scudplus" ? "Scud Race Plus" : set;
+}
+std::string state_text(int st, float p) {
+    switch (st) {
+    case Preparer::WAITING: return "Waiting";
+    case Preparer::MAKING: return p < 0 ? std::string("Making") : std::to_string(int(p * 100.0f + 0.5f)) + "%";
+    case Preparer::DONE: return "Done";
+    default: return "Failed";
+    }
+}
+}
+
+bool Preparer::logo_missing(const std::string& set) const {
+    return logo_frame(set) != 0 && !logo_current(root_ + "/" + set, set);
+}
+
+bool Preparer::scud_missing() const {
+    if (!course_pictures_made(root_ + "/scudplus")) return true;
+    for (int n = 0; n < m3::SceneryPacks::COURSES; n++)
+        if (packs_.state(n) != m3::SceneryPacks::FAILED && !m3::DomePack::current(m3::scud_scenery_path(n))) return true;
+    return false;
+}
+
+Preparer::Job* Preparer::job(const std::string& key, const std::string& name) {
+    for (auto& j : jobs_) if (j->key == key) return nullptr;
+    jobs_.push_back(std::make_unique<Job>());
+    Job* j = jobs_.back().get();
+    j->key = key;
+    j->name = name;
+    return j;
+}
+
+void Preparer::add(const std::vector<std::string>& sets, bool scud) {
+    std::lock_guard<std::mutex> l(m_);
+    for (const std::string& set : sets) {
+        if (set == dome_set) {
+            if (dome_load && !m3::DomePack::current(m3::dome_pack_path()))
+                if (Job* j = job("dome", "Battle on the Edge's dome (Beginner's other scenery)"))
+                    std::thread([this, j]() { plat::name_thread("dome maker"); run_dome(j); }).detach();
+            continue;
+        }
+        if (logo_missing(set))
+            if (Job* j = job("logo " + set, game_title(set) + ": its logo, from the title screen"))
+                std::thread([this, j, set]() { plat::name_thread("logo maker"); run_logo(j, set); }).detach();
+    }
+    if (scud && !scud_) {
+        const std::string d = root_ + "/scudplus";
+        if (!course_pictures_made(d))
+            if (Job* j = job("pictures", "Scud Race: the course pictures"))
+                std::thread([this, j, d]() {
+                    plat::name_thread("course pictures");
+                    j->state = MAKING;
+                    std::string e;
+                    const bool ok = write_course_pictures(d, d, e);
+                    if (!ok) fprintf(stderr, "course pictures: %s\n", e.c_str());
+                    else { printf("course pictures: made\n"); pictures_new = true; }
+                    j->progress = 1;
+                    j->state = ok ? DONE : FAILED;
+                }).detach();
+        bool any = false;
+        for (int n = 0; n < m3::SceneryPacks::COURSES; n++)
+            any |= !m3::DomePack::current(m3::scud_scenery_path(n));
+        scud_ = any;   // rows for the packs only when some are made now
+        packs_.make_missing();
+    }
+}
+
+void Preparer::run_logo(Job* j, std::string set) {
+    j->state = MAKING;
+    auto lg = std::make_shared<Logo>();
+    lg->set = set;
+    std::string e;
+    j->progress = -1;   // no measure of the run to the title frame (~4400 frames): "Making"
+    if (!run_to_logo(root_ + "/" + set, lg->src, e)) {
+        fprintf(stderr, "logo: %s\n", e.c_str());
+        j->state = FAILED;
+        return;
+    }
+    printf("logo: %s's title reached\n", set.c_str());
+    std::lock_guard<std::mutex> l(m_);
+    logos_.push_back(lg);
+}
+
+std::shared_ptr<Preparer::Logo> Preparer::take_logo() {
+    std::lock_guard<std::mutex> l(m_);
+    if (logos_.empty()) return nullptr;
+    auto lg = logos_.front();
+    logos_.erase(logos_.begin());
+    return lg;
+}
+
+void Preparer::logo_written(const std::string& set, bool ok) {
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& j : jobs_)
+        if (j->key == "logo " + set) { j->progress = 1; j->state = ok ? DONE : FAILED; }
+}
+
+void Preparer::run_dome(Job* j) {
+    j->state = MAKING;
+    std::string e;
+    printf("the dome: making it (about a minute, once)\n");
+    const bool ok = m3::make_dome_pack(root_ + "/" + dome_set, m3::dome_pack_path(), e, [j](float p) { j->progress = p; })
+                 && dome_load(e);
+    if (!ok) { fprintf(stderr, "the dome: %s\n", e.c_str()); j->state = FAILED; return; }
+    printf("the dome: ready\n");
+    if (dome_ready) dome_ready();
+    j->progress = 1;
+    j->state = DONE;
+}
+
+std::vector<Preparer::Row> Preparer::rows() {
+    std::vector<Row> v;
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& j : jobs_) {
+        const int st = j->state;
+        v.push_back({j->name, state_text(st, j->progress), st == DONE || st == FAILED});
+    }
+    if (scud_)
+        for (int n = 0; n < m3::SceneryPacks::COURSES; n++) {
+            const auto st = packs_.state(n);
+            const int s = st == m3::SceneryPacks::MAKING ? MAKING : st == m3::SceneryPacks::MADE ? DONE
+                        : st == m3::SceneryPacks::FAILED ? FAILED : WAITING;
+            v.push_back({std::string("Scud Race: ") + COURSE_NAMES[n] + "'s scenery", state_text(s, packs_.progress(n)), s == DONE || s == FAILED});
+        }
+    return v;
+}
+
+int Preparer::count() { return int(rows().size()); }
+
+int Preparer::done_count() {
+    int k = 0;
+    for (const Row& r : rows()) k += r.done;
+    return k;
+}
+
+bool Preparer::busy() { return done_count() < count(); }
+
+float Preparer::progress() {
+    float sum = 0;
+    int k = 0;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto& j : jobs_) { const int st = j->state; sum += st == DONE || st == FAILED ? 1.0f : st == MAKING ? std::max(float(j->progress), 0.3f) : 0.0f; k++; }
+    }
+    if (scud_)
+        for (int n = 0; n < m3::SceneryPacks::COURSES; n++, k++) {
+            const auto st = packs_.state(n);
+            sum += st == m3::SceneryPacks::MADE || st == m3::SceneryPacks::FAILED ? 1.0f : st == m3::SceneryPacks::MAKING ? packs_.progress(n) : 0.0f;
+        }
+    return k ? sum / float(k) : 1.0f;
+}
+
+} // namespace ui

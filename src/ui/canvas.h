@@ -1,0 +1,105 @@
+// The front end's drawing: text (Outfit, packed into an atlas with
+// stb_truetype at the window's scale), rounded panels with soft shadows,
+// images from the atlas (the game's logo) and the animated background.
+// Builds a UiFrame of triangles for VkRenderer. Our code.
+#pragma once
+#include "../video/vk_renderer.h"
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ui {
+
+// text styles; sizes in pixels at 1080 lines (scaled with the window)
+enum Style { TITLE, HEADING, ITEM, BODY, SMALL, CAPTION, KEY, STYLE_COUNT };
+
+struct Color {
+    float r, g, b, a;
+    constexpr Color(float r_ = 1, float g_ = 1, float b_ = 1, float a_ = 1) : r(r_), g(g_), b(b_), a(a_) {}
+    Color alpha(float k) const { return Color(r, g, b, a * k); }
+    static constexpr Color hex(uint32_t rgb, float a = 1) {
+        return Color(float((rgb >> 16) & 255) / 255.0f, float((rgb >> 8) & 255) / 255.0f, float(rgb & 255) / 255.0f, a);
+    }
+};
+
+enum Align { LEFT, CENTER, RIGHT };
+
+struct Image { float u0 = 0, v0 = 0, u1 = 0, v1 = 0; int w = 0, h = 0; bool ok = false; };
+
+class Canvas {
+public:
+    // fonts are built into the program (assets/fonts, embedded at build time)
+    bool init(std::string& err);
+    // the logo in RGBA (0xAABBGGRR); may be empty (a text logo is drawn instead)
+    void set_logo(const std::vector<uint32_t>& rgba, int w, int h);
+    // more pictures for the atlas (Scud's course photos and cards), drawn
+    // from `pictures` in the same order; pixel art is doubled (Scale2x) first.
+    // An empty list takes them out. A picture that does not fit is not ok.
+    struct Picture { std::vector<uint32_t> rgba; int w = 0, h = 0; bool pixel_art = false; };
+    void set_pictures(std::vector<Picture> p);
+    std::vector<Image> pictures;
+    // the window size: re-packs the atlas when the scale changes; true when
+    // the atlas must be sent to the renderer again
+    bool layout(int width, int height);
+    const std::vector<uint32_t>& atlas() const { return atlas_px; }
+    int atlas_w() const { return AW; }
+    int atlas_h() const { return atlas_used_h; }
+
+    void begin(float time);
+    m3::UiFrame& frame() { return out; }
+
+    float W() const { return float(width); }
+    float H() const { return float(height); }
+    float s() const { return scale; }      // pixels per reference pixel (1080 lines)
+
+    // a multiplier on every colour's alpha (fades)
+    float fade = 1.0f;
+
+    void background(float alpha = 1.0f);
+    void rect(float x, float y, float w, float h, Color c, float radius = 0, float border = 0);
+    void rect_v(float x, float y, float w, float h, Color top, Color bottom, float radius = 0);
+    void rect_h(float x, float y, float w, float h, Color left, Color right, float radius = 0);
+    void shadow(float x, float y, float w, float h, float radius, float blur, Color c);
+    void circle(float cx, float cy, float r, Color c) { rect(cx - r, cy - r, 2 * r, 2 * r, c, r); }
+    void image(const Image& im, float x, float y, float w, float h, Color tint = Color());
+    // a part of it: fu0, fv0 - fu1, fv1 in 0..1 of the image (fu0 > fu1: flipped left to right)
+    void image_part(const Image& im, float x, float y, float w, float h, float fu0, float fv0, float fu1, float fv1, Color tint = Color());
+    // text: y is the top of the line box; returns the advance
+    float text(Style st, float x, float y, const std::string& utf8, Color c, Align al = LEFT, float tracking = 0);
+    float measure(Style st, const std::string& utf8, float tracking = 0) const;
+    float line_h(Style st) const;
+    // a keyboard key or pad button drawn as a key cap; returns its width
+    float keycap(float x, float y, const std::string& label, Color c, float h = 0);
+
+    Image logo;
+    bool logo_ok() const { return logo.ok; }
+
+private:
+    struct Glyph { float x0, y0, x1, y1, u0, v0, u1, v1, adv; bool ok; };
+    struct Face { std::vector<Glyph> glyphs; std::vector<int> map; float ascent, descent, size; int font; };
+    const Glyph* glyph(const Face& f, uint32_t cp) const;
+    void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color c, uint32_t mode,
+              float hw = 0, float hh = 0, float radius = 0, float feather = 0, float border = 0);
+    void quad4(const float* xy, const float* uv, const Color* c, uint32_t mode, float hw, float hh, float radius, float feather, float border);
+    uint32_t pack(Color c) const;
+
+    static constexpr int AW = 2048;
+    std::vector<uint32_t> atlas_px;
+    int atlas_used_h = 0;
+    int width = 0, height = 0;
+    float scale = 0;
+    Face faces[STYLE_COUNT];
+    std::vector<uint32_t> logo_src;
+    int logo_sw = 0, logo_sh = 0;
+    std::vector<Picture> picture_src;
+    m3::UiFrame out;
+    float time = 0;
+};
+
+// easing for animations
+inline float ease_out(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1 - (1 - t) * (1 - t) * (1 - t); }
+inline float ease_in_out(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t < 0.5f ? 4 * t * t * t : 1 - (-2 * t + 2) * (-2 * t + 2) * (-2 * t + 2) / 2; }
+// moves v towards target with a rate (1/s), frame-rate independent
+float approach(float v, float target, float rate, float dt);
+
+} // namespace ui

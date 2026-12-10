@@ -1,0 +1,205 @@
+// Our Vulkan renderer: draws the Real3D scene (scene.h) between the tile
+// generator's layers into an offscreen picture of any size, widescreen
+// included; reads it back (headless) or shows it on an SDL3 window's
+// swapchain. TECHNICAL.md 8.
+#pragma once
+#include <vulkan/vulkan.h>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <functional>
+#include "hud_spread.h"
+
+namespace m3 {
+struct Scene;
+struct Real3D;
+
+// the front end's 2D (src/ui/): pixel positions, y down
+struct UiVertex {
+    float x, y, u, v;       // mode 0: atlas UV; mode 1: position from the shape's centre; mode 2: 0..1 on screen
+    uint32_t color;         // RGBA8 (R in the low byte), interpolated
+    float hw, hh, radius, feather; // mode 1: half size, corner radius, edge softness (px)
+    float border;           // mode 1: > 0 draws an outline this thick
+    uint32_t mode;          // 0 texture, 1 rounded rectangle, 2 the background
+};
+struct UiFrame {
+    std::vector<UiVertex> verts; // triangles
+    float time = 0;
+    float background = 0;        // > 0: the animated background under everything, this opaque
+};
+
+struct RenderSettings {
+    int width = 992, height = 768;   // output picture
+    bool widescreen = false;          // full-screen viewports fill the output's width
+    float max_aspect = 0;             // widescreen: the picture no wider than this (16/9 ...), bars beyond; 0 the window's
+    bool hud_spread = true;           // widescreen: the race HUD out to the sides (hud_spread.h)
+    int lighting = 1;                 // 0 the arcade's (per vertex, as MAME), 1 enhanced (per pixel, specular)
+    int texture_filter = 1;           // 0 the arcade's bilinear, 1 smooth (the pixel's footprint: less shimmer), 2 sharp (smooth, and close textures bicubic)
+    int msaa = 4;                     // anti-aliasing samples: 1 (off), 2, 4, 8 (as the GPU allows)
+    bool bloom = true;                // a glow round the brightest things: lamps, flames, glints (TECHNICAL 5d "Bloom")
+    float bloom_strength = 1.0f;      // how much of the glow is added
+    float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
+                                      // viewports filling all of it (captures: the whole logo)
+};
+
+class VkRenderer {
+public:
+    // instance_exts: extra instance extensions (from SDL for a window)
+    bool init(const std::vector<const char*>& instance_exts, std::string& err);
+    // a window: the surface is made by the caller (SDL) from the instance
+    bool attach_surface(VkSurfaceKHR surface, int width, int height, std::string& err);
+    void resize_swapchain(int width, int height);
+    void shutdown();
+    VkInstance instance() const { return inst; }
+
+    void set_output(const RenderSettings& s);
+    const RenderSettings& output() const { return settings; }
+    // the 2D layers' width for this output (496: 4:3; wider for widescreen)
+    int layer_width() const;
+
+    // the 2D layers below and above the 3D: RGBA8 (0xAABBGGRR), layer_w x 384;
+    // layer_w > 496 for widescreen (centred, the extra on both sides)
+    // moving_rows (384 bytes, optional): lines of the above layers that
+    // scroll across (TileGen::draw), kept out of the HUD spread
+    // overlay: our own HUD (SB's bowling) over the above layer, spread
+    // by the same rules but never with the game's banner rows (TECHNICAL 11)
+    void set_layers(const uint32_t* below, const uint32_t* above, int layer_w, const uint8_t* moving_rows = nullptr,
+                    const uint32_t* overlay = nullptr);
+    // draw one frame; textures are updated from r's dirty cells.
+    // scene/r null: no game picture (the menu); ui: drawn over everything
+    void draw(const Scene* scene, Real3D* r, const UiFrame* ui);
+    void draw(const Scene& scene, Real3D& r) { draw(&scene, &r, nullptr); }
+    // the same with the texture sheets given apart (a copy the game thread
+    // made): uploaded when tex_changed or not yet sent
+    void draw(const Scene* scene, const uint16_t* sheet0, const uint16_t* sheet1, bool tex_changed, const UiFrame* ui);
+    // the dome (stage 9): a second game's texture sheets, pages 2-3 (scene tex0 page bits 20-21)
+    const uint16_t* graft_sheet[2] = {nullptr, nullptr};
+    bool graft_dirty = false;
+    // the UI's texture: RGBA8 up to ATLAS_W x ATLAS_H, uploaded with the next draw
+    static constexpr int ATLAS_W = 2048, ATLAS_H = 4096;
+    void set_ui_atlas(const uint32_t* rgba, int w, int h);
+    // after draw(): copy the picture to rgba (width*height)
+    void read_back(std::vector<uint32_t>& rgba);
+    // after draw(): show it on the window (letterboxed to the swapchain)
+    void present();
+    std::string device_name;
+
+private:
+    struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
+    struct Buffer { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
+
+    bool create_device(std::string& err);
+    bool create_pipelines(std::string& err);
+    void create_targets();
+    void destroy_targets();
+    uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags props);
+    Image make_image(uint32_t w, uint32_t h, uint32_t layers, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+                     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
+    void free_image(Image& i);
+    Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
+    void free_buffer(Buffer& b);
+    void ensure_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage);
+    void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect,
+                 VkPipelineStageFlags src, VkAccessFlags srca, VkPipelineStageFlags dst, VkAccessFlags dsta, uint32_t layers = 1);
+    void create_swapchain(int w, int h);
+    void destroy_swapchain();
+
+    VkInstance inst = VK_NULL_HANDLE;
+    VkPhysicalDevice phys = VK_NULL_HANDLE;
+    VkDevice dev = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t qfamily = 0;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    bool frame_pending = false;
+
+    RenderSettings settings;
+    Image color, depth;
+    Image color_ms;                // msaa > 1: the multisampled picture, resolved into color
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    VkSampleCountFlagBits samples_for(int want) const;
+    void destroy_pass_pipelines();
+    // bloom (TECHNICAL 5d "Bloom"; bloom.cpp): with it on, the frame is drawn
+    // in two passes: A the background layer and the 3D with a glow mask (a
+    // second colour target), the chain below, then B the glow added, the HUD
+    // layer and the UI. Off: one pass, as before (the pipelines above).
+    static constexpr VkFormat GLOW_FMT = VK_FORMAT_R8_UNORM, BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    static constexpr int BLOOM_LEVELS = 5;   // a quarter of the size, then 4 times halved
+    Image glow, glow_ms;           // the glow mask (glow_ms when msaa > 1, resolved into glow)
+    Image bloom_lv[BLOOM_LEVELS];
+    int bloom_w[BLOOM_LEVELS] = {}, bloom_h[BLOOM_LEVELS] = {};
+    VkPipeline pipe_opaque_g = VK_NULL_HANDLE, pipe_alpha_g = VK_NULL_HANDLE, pipe_alpha_z_g = VK_NULL_HANDLE, pipe_layer_g = VK_NULL_HANDLE;   // pass A: 2 targets
+    VkPipeline pipe_layer_1x = VK_NULL_HANDLE, pipe_ui_1x = VK_NULL_HANDLE;   // pass B: 1 sample, no depth
+    VkPipeline pipe_bloom = VK_NULL_HANDLE, pipe_bloom_add = VK_NULL_HANDLE, pipe_bloom_comp = VK_NULL_HANDLE;
+    VkDescriptorSetLayout bloom_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool bloom_dpool = VK_NULL_HANDLE;
+    VkPipelineLayout bloom_layout = VK_NULL_HANDLE;
+    VkDescriptorSet bloom_prefilter = VK_NULL_HANDLE;           // reads color and glow
+    VkDescriptorSet bloom_read[BLOOM_LEVELS] = {};              // reads level i
+    bool create_bloom_pipelines(std::string& err);              // with the pass pipelines (the sample count)
+    void create_bloom_targets();                                // with create_targets (the size)
+    void destroy_bloom_targets();
+    void destroy_bloom();                                       // shutdown
+    void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    Image sheets;                  // 4 layers 2048x1024 R16_UINT: the game's 2, then a graft's 2 (stage 9)
+    Image layer_img[2];            // below/above RGBA8
+    int layer_w = 0, layer_alloc_w = 0;
+    VkSampler sampler_nearest = VK_NULL_HANDLE, sampler_linear = VK_NULL_HANDLE;
+    Image ui_atlas;
+    std::vector<uint32_t> pending_atlas;
+    int atlas_w = 0, atlas_h = 0;
+    bool atlas_dirty = false, atlas_ready = false;
+    Buffer ui_vertices;
+    VkDescriptorSetLayout ui_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool ui_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet ui_dset = VK_NULL_HANDLE;
+    VkPipelineLayout ui_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_ui = VK_NULL_HANDLE, pipe_ui_bg = VK_NULL_HANDLE;
+    Image bg_img;                     // the background, drawn at a lower resolution
+    int bg_w = 0, bg_h = 0;
+    VkDescriptorSet bg_dset = VK_NULL_HANDLE;
+    bool create_ui_pipeline(std::string& err);
+    Buffer staging, vertices, readback;
+    Buffer lights;                       // point lights (flame light, TECHNICAL 5d), binding 2
+    static constexpr uint32_t MAX_LIGHTS = 256;
+    bool sheets_ready = false;
+    std::vector<uint32_t> pending_below, pending_above;
+    std::vector<uint8_t> pending_moving;
+    std::vector<uint32_t> pending_overlay;   // empty: none
+    bool layers_dirty = false;
+    bool above_spread = false;   // the above layer holds the spread HUD: drawn its whole width
+    std::vector<float> vp_shift;
+    std::vector<SpreadPiece> select_pieces;   // the car select's 2D pieces (hud_spread.h), from the last layer drawn
+
+    VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
+    VkDescriptorPool dpool = VK_NULL_HANDLE;
+    VkDescriptorSet dset = VK_NULL_HANDLE;
+    VkPipelineLayout model_layout = VK_NULL_HANDLE, layer_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_opaque = VK_NULL_HANDLE, pipe_alpha = VK_NULL_HANDLE, pipe_layer = VK_NULL_HANDLE;
+    // translucent contour polygons: blended, and writing depth where they pass the
+    // alpha test (MAME's contour drawing does; TECHNICAL.md 5 "Contour depth")
+    VkPipeline pipe_alpha_z = VK_NULL_HANDLE;
+    std::vector<uint32_t> alpha_contour;   // per viewport: its translucent contour vertices (drawn first)
+    // translucency layer 1 (scene flags bit 29): its nearest depth first, no
+    // colour; then its colour where that depth is met (TECHNICAL 5 "Translucency layers")
+    VkPipeline pipe_alpha_depth = VK_NULL_HANDLE, pipe_alpha_depth_g = VK_NULL_HANDLE;
+    std::vector<uint32_t> alpha_layer1;    // per viewport: where its layer-1 (non-contour) vertices start
+    // per scene instance: where its opaque vertices went in the vertex buffer
+    // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")
+    std::vector<uint32_t> inst_opaque_at;
+    static constexpr VkFormat COLOR_FMT = VK_FORMAT_R8G8B8A8_UNORM;
+    static constexpr VkFormat DEPTH_FMT = VK_FORMAT_D32_SFLOAT;
+
+    // window
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    std::vector<VkImage> sc_images;
+    VkFormat sc_format = VK_FORMAT_UNDEFINED;
+    VkExtent2D sc_extent{};
+    VkSemaphore sem_acquire = VK_NULL_HANDLE, sem_done = VK_NULL_HANDLE;
+    bool swapchain_bad = false;
+    int want_w = 0, want_h = 0;
+};
+
+} // namespace m3

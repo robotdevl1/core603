@@ -1,0 +1,24 @@
+# The player's ROMs and everything made from them: never committed or shared
+/roms/
+/data/
+*.zip
+# Build output, captures, saves, the code cache
+/build/
+/out/
+/save/
+/dist/
+/cache/
+# References (MAME source, reference runs), not ours
+/ref/
+__pycache__/
+*.pyc
+# Never commit a brief naming the maintainer
+/PROMPT.md
+/third_party/downloads/
+/build-prof/
+/.claude/settings.local.json
+build-win/
+# This machine's notes for Claude (local paths)
+/CLAUDE.local.md
+# The maintainer's working notes: hand-over log, finished plans (not in git)
+/local/
