@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 robotdevl1
+//
+// The drive board: the cabinet's force feedback. A Z80 with its own program
+// (drive_prog.bin, from the player's ROM) takes the main board's commands
+// (the I/O board's port E), reads the wheel's position and drives the
+// wheel's motor. Our code (MIT), written from the board's ports as TECHNICAL
+// 9c describes them; Supermodel (read only) was the first description.
+//
+// Step 0 of the force feedback plan: the board runs and its outputs are
+// recorded; its replies reach the game only with M3_DRIVE_REPLY=1.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+extern "C" {
+#include "z80.h"
+}
+
+namespace m3 {
+
+class DriveBoard {
+public:
+    static constexpr int CPU_HZ = 8000000;       // Supermodel's; to be checked (step 0)
+
+    // false (and no error) when the set has no drive board program
+    bool load(const std::string& dir);
+    bool present() const { return !prog.empty(); }
+    void unload() { prog.clear(); }
+    void reset();
+    // the main board's command (port E): a latch, read by the Z80
+    void command(uint8_t v);
+    // one video frame of the board; wheel: 0x00 full left .. 0x80 .. 0xFF full right
+    void run_frame(double frame_hz, uint8_t wheel);
+    uint8_t reply() const { return reply_; }
+
+    // the motor's last outputs (control port, data port) and the gain the
+    // program set; decoded in step 2
+    uint8_t motor_ctl = 0xff, motor_data = 0xff;
+    uint64_t frame = 0, commands = 0;
+    int log = 0;                    // M3_DRIVE_LOG: 1 port writes when they change, 2 every one
+
+private:
+    std::vector<uint8_t> prog;
+    std::array<uint8_t, 0x2000> ram{};
+    z80 cpu{};
+    uint8_t latch = 0xff, reply_ = 0xff;
+    uint8_t wheel_pos = 0x80;
+    uint8_t adc_port = 0;           // the ADC channel asked for (0x24-0x27) and the bit to give
+    int adc_bit = 0;
+    uint8_t dip1 = 0xcf, dip2 = 0xff;
+    // the Z80 CTC: four channels. On this board channel 0 runs from the clock
+    // and channel 1 counts its zeros (its trigger wired to channel 0's
+    // output; the program sets it so); channel 1's zero is the NMI
+    struct Ctc {
+        uint8_t control = 0, tc = 0;
+        bool tc_next = false, running = false;
+        long left = 0;              // timer: cycles to the next zero; counter: pulses
+        bool counter() const { return control & 0x40; }
+        long reload() const { return counter() ? (tc ? tc : 256) : long((control & 0x20) ? 256 : 16) * (tc ? tc : 256); }
+    };
+    void ctc_pulse(int ch);         // a counting channel's trigger
+    Ctc ctc[4];
+    std::array<int, 256> last_out;  // the log: the last value written to each port
+    std::array<bool, 256> seen_in{};   // the log: unknown ports read
+    double cycle_acc = 0;
+    void ctc_write(int ch, uint8_t v);
+    static uint8_t mem_r(void* u, uint16_t a);
+    static void mem_w(void* u, uint16_t a, uint8_t v);
+    static uint8_t port_r(z80* z, uint8_t p);
+    static void port_w(z80* z, uint8_t p, uint8_t v);
+};
+
+} // namespace m3

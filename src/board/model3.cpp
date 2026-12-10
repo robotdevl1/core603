@@ -87,6 +87,8 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (cfg.music != "dsb2") dsb.unload();
     if (cfg.music != "dsbz80") dsbz.unload();
     if (cfg.music == "dsb2" && !dsb.load(dir)) { err = dir + "/dsb_prog.bin or dsb_mpeg.bin missing (run tools/romtool.py)"; return false; }
+    if (!drive.load(dir)) drive.unload();   // no drive board program: none (a set without one)
+    drive_reply = getenv("M3_DRIVE_REPLY") != nullptr;
     if (cfg.music == "dsbz80" && !dsbz.load(dir)) { err = dir + "/dsb_prog.bin or dsb_mpeg.bin missing (run tools/romtool.py)"; return false; }
     // MAME's m_vrom: 16M words, little-endian in the file
     vrom.assign(0x1000000, 0);
@@ -250,6 +252,7 @@ void Model3::reset() {
     io.user = this;
     io.port_out_cb = [](void* u, int port, uint8_t v) {
         auto* b = static_cast<Model3*>(u);
+        if (port == 4) b->drive.command(v);   // port E: the drive board's command latch
         if (port == 0) { // port A: EEPROM lines and the controls bank
             // in MAME's order (model3.cpp eeprom_w): data, clock, then chip
             // select; a write raising CS and CLK together is no clock edge
@@ -270,7 +273,7 @@ void Model3::reset() {
             return b->inputs.in0;
         }
         case 2: return b->inputs.in2;
-        case 3: return b->inputs.in3;
+        case 3: return b->drive_reply && b->drive.present() ? b->drive.reply() : b->inputs.in3;   // port D: the drive board's answer
         case 6: return b->inputs.dsw;
         default: return 0xff;
         }
@@ -280,6 +283,7 @@ void Model3::reset() {
     sound.reset();
     dsb.reset();
     dsbz.reset();
+    drive.reset();
     audio.clear();
     sample_acc = 0;
 }
@@ -404,6 +408,7 @@ void Model3::run_frame() {
     }
     comm.end_frame();
     comm.log_end_frame();
+    drive.run_frame(FRAME_HZ, inputs.analog[0]);   // the wheel's place: our steering (no motor turns it here)
     frame++;
 }
 

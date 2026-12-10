@@ -11,6 +11,7 @@
 #include "../sound/sound_board.h"
 #include "../sound/dsb2.h"
 #include "../sound/dsbz80.h"
+#include "drive_board.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -124,6 +125,8 @@ public:
     float sfx_volume = 1.0f;         // the sound board's share of the mix (the player's setting)
     Dsb2 dsb;                        // the music board (sets whose romset.json says "music": "dsb2")
     DsbZ80 dsbz;                     // or the Z80 one (Scud Race: "dsbz80")
+    DriveBoard drive;                // the force feedback board (drive_prog.bin; TECHNICAL 9c)
+    bool drive_reply = false;        // M3_DRIVE_REPLY: its answers reach the game (port D); off until checked
     // a Scud course in Daytona 2 (TECHNICAL 15): Scud's own music board,
     // loaded by the caller from Scud's ROMs; while race_tune is set (the
     // graft on), the DSB2 stream dsb.swap_start plays as Scud's tune race_tune here
