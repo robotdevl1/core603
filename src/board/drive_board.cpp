@@ -31,6 +31,7 @@ void DriveBoard::reset() {
     motor_ctl = motor_data = 0xff;
     torque_raw = 0x80; gain_raw = reg_fd = 0; idle = true;
     for (uint8_t& s : sub) s = 0;
+    centre = 0;
     motor = Motor{};
     t_sum = t_n = t_peak = 0;
     adc_port = 0; adc_bit = 0;
@@ -105,8 +106,12 @@ void DriveBoard::port_w(z80* z, uint8_t p, uint8_t v) {
         }
         case 0xfb: d->gain_raw = v; break;
         case 0xfc:
-            if (v & 0x08) d->sub[v & 7] = v >> 4;
-            else if (v == 0x00) d->sub[4] = 0;      // with the 0x0X / 0x1X springs: the driver's centring off
+            // bit 2: the centring, its strength in bits 3-6 (Scud's table
+            // 0x0C-0x7C), 0xFC (bit 7) off: TECHNICAL 9c5. Else the shaker's
+            // nibbles (bit 3 set); 0x00 (Daytona's springs) taken as off too
+            if (v & 0x04) d->centre = (v & 0x80) ? 0 : (v >> 3) & 0x0f;
+            else if (v & 0x08) d->sub[v & 3] = v >> 4;
+            else if (v == 0x00) d->centre = 0;
             break;
         case 0xfd: d->reg_fd = v; break;
         case 0xff: d->idle = true; d->torque_raw = 0x80; break;
@@ -159,7 +164,7 @@ void DriveBoard::decode() {
     // gain: bit 7 on, the low 7 bits the level (0x2X: 0x85..0xE5, 0xE5 the
     // 80 % top MOTOR POWER gives; 0xFF before a race)
     m.gain = (gain_raw & 0x80) ? float(gain_raw & 0x7f) / 127.0f : 0.0f;
-    m.centring = float(sub[4]) / 15.0f;
+    m.centring = float(centre) / 15.0f;
     // the shaker: sub-registers 0-1 and 2-3 each make a byte (0x0E-0x12,
     // 0x0A-0x12); 0x30 zeroes them. Read here (a guess) as strength from the
     // second byte (its five levels), rate as if the two were times on and

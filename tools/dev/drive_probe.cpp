@@ -4,8 +4,9 @@
 // The drive board alone: boots its program as the game does, puts it in the
 // race mode, then sends one command and prints what the program does with
 // the motor (TECHNICAL 9c3). A developer's tool; build:
+//   gcc -O2 -c build/_deps/z80core-src/z80.c -o build/z80_probe.o
 //   g++ -O2 -std=c++17 -Isrc/board -Ibuild/_deps/z80core-src tools/dev/drive_probe.cpp \
-//       src/board/drive_board.cpp build/_deps/z80core-src/z80.c -o build/drive_probe
+//       src/board/drive_board.cpp build/z80_probe.o -o build/drive_probe
 //   build/drive_probe data/dayto2pe [WHEEL] [CMD...]   (no CMD: every 0x00-0xAF)
 #include "drive_board.h"
 #include <cstdio>

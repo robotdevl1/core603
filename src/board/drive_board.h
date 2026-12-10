@@ -41,9 +41,10 @@ public:
     uint8_t motor_ctl = 0xff, motor_data = 0xff;
     // the motor's registers as the program last set them (TECHNICAL 9c3):
     // control 0xFE torque (data 0x80 none), 0xFB gain, 0xFC the driver's
-    // sub-registers (vibration, centring), 0xFD not known; 0xFF motor off
+    // shaker and centring, 0xFD not known; 0xFF motor off
     uint8_t torque_raw = 0x80, gain_raw = 0, reg_fd = 0;
-    uint8_t sub[8] = {};            // 0xFC's nibbles: data's low 3 bits pick one (bit 3 set), the top 4 bits are its value
+    uint8_t sub[4] = {};            // the shaker's nibbles: 0xFC data with bit 2 clear, bit 3 set; bits 0-1 pick one, bits 4-7 its value
+    uint8_t centre = 0;             // the driver's centring, 0 off .. 15: 0xFC data with bit 2 set, bits 3-6 (bit 7: off)
     bool idle = true;
 
     // the motor decoded, one video frame (TECHNICAL 9c3). Wheel convention:
@@ -52,7 +53,7 @@ public:
         float torque = 0;           // -1..1, the frame's mean of the program's torque writes
         float peak = 0;             // -1..1, the frame's strongest write (jolts last a few ms)
         float gain = 0;             // 0..1, the program's gain (MOTOR POWER 80 % is 0.8)
-        float centring = 0;         // 0..1, the driver's own spring (0x4X commands; the program stops pushing)
+        float centring = 0;         // 0..1, the driver's own spring (Scud's 0x1X commands; Daytona never sets it)
         float vibration = 0;        // 0..1, the driver's shaker (0x3X commands; strength a guess)
         float vib_hz = 0;           // its rate (a guess: TECHNICAL 9c3)
         bool on = false;            // the motor driven at all
