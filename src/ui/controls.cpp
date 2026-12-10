@@ -23,6 +23,8 @@ Controls::~Controls() {
 
 void Controls::rebind(const Settings& s) {
     dead = float(s.dead_zone) / 100.0f;
+    wheel_dead = float(s.wheel_dead_zone) / 100.0f;
+    wheel_range = float(s.wheel_range) / 100.0f;
     steer_rate = float(s.steer_speed);
     for (int a = 0; a < ACTION_COUNT; a++) {
         key[a] = SDL_SCANCODE_UNKNOWN;
@@ -33,6 +35,7 @@ void Controls::rebind(const Settings& s) {
         }
         Source p;
         std::string t = s.bind[a].pad;
+        if (size_t at = t.find('@'); at != std::string::npos) { p.device = t.substr(at + 1); t.resize(at); }
         if (!t.empty()) {
             int n = 0;
             char tail[16] = {};
@@ -96,9 +99,10 @@ void Controls::event(const SDL_Event& e) {
     }
 }
 
-// how far an action is pressed, 0..1: keys are all or nothing; sticks and
-// wheel axes count from outside the dead zone; triggers and whole axes
-// (pedals) from a small one
+// how far an action is pressed, 0..1: keys are all or nothing; sticks
+// count from outside the dead zone, wheel axes (joysticks SDL does not map
+// as gamepads) from outside the wheel's, steering reaching 1 at the wheel's
+// range; triggers and whole axes (pedals) from a small one
 float Controls::value(int a, const bool* kb) const {
     float v = 0;
     if (kb && key[a] != SDL_SCANCODE_UNKNOWN && kb[key[a]]) v = 1;
@@ -117,12 +121,19 @@ float Controls::value(int a, const bool* kb) const {
         break;
     default:
         for (SDL_Joystick* j : sticks) {
+            if (!p.device.empty()) {   // bound on one device: others (a keyboard's joystick part, say) not read
+                const char* name = SDL_GetJoystickName(j);
+                if (!name || p.device != name) continue;
+            }
             if (p.kind == Source::J_BUTTON) { if (SDL_GetJoystickButton(j, p.index)) v = 1; }
             else if (p.kind == Source::J_HAT) { if (SDL_GetJoystickHat(j, p.index) & p.hat) v = 1; }
             else {
                 if (p.index >= SDL_GetNumJoystickAxes(j)) continue;
                 float x = float(SDL_GetJoystickAxis(j, p.index)) / 32767.0f;
-                if (p.kind == Source::J_AXIS_HALF) v = std::max(v, half(x * p.sign, dead));
+                if (p.kind == Source::J_AXIS_HALF) {
+                    const bool steer = a == STEER_LEFT || a == STEER_RIGHT;
+                    v = std::max(v, std::min(1.0f, half(x * p.sign, wheel_dead) / (steer ? wheel_range : 1.0f)));
+                }
                 else v = std::max(v, half((1.0f + x * p.sign) * 0.5f, 0.03f));
             }
         }
@@ -164,6 +175,16 @@ void Controls::update(m3::Inputs& in, float dt) {
     if (pressed[SHIFT_UP]) gear_ = std::min(4, gear_ + 1);
     if (pressed[SHIFT_DOWN]) gear_ = std::max(1, gear_ - 1);
     for (int g = 0; g < 4; g++) if (pressed[GEAR1 + g]) gear_ = g + 1;
+    {   // M3_LOG_PAD: what the cabinet gets, when it changes (steer 0x80 the middle)
+        static const bool log = getenv("M3_LOG_PAD") != nullptr;
+        static int last = -1;
+        const int now = in.analog[0] | in.analog[1] << 8 | in.analog[2] << 16 | gear_ << 24;
+        if (log && now != last) {
+            printf("cabinet: steer %02x gas %02x brake %02x gear %d\n", in.analog[0], in.analog[1], in.analog[2], gear_);
+            fflush(stdout);
+            last = now;
+        }
+    }
 
     // the view: one of the four buttons, held while the key is
     if (pressed[VIEW_CHANGE]) view = (view + 1) & 3;
@@ -217,6 +238,10 @@ std::string Controls::joystick_moved() {
                 got = b;
             }
             r.hat[size_t(i)] = h;
+        }
+        if (!got.empty() && got.find('@') == std::string::npos) {   // the device it came from
+            const char* name = SDL_GetJoystickName(j);
+            if (name && *name) got += std::string("@") + name;
         }
     }
     return got;

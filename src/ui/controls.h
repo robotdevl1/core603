@@ -53,10 +53,12 @@ private:
         int index = 0;        // button / axis / hat
         float sign = 1;       // axes: which half, or which end is "pressed"
         uint8_t hat = 0;      // hats: SDL_HAT_UP...
+        std::string device;   // joysticks: only the one of this name ("jaxis0+@NAME"); empty: any
     };
     SDL_Scancode key[ACTION_COUNT];
     Source src[ACTION_COUNT];
     float dead = 0.15f, steer_rate = 3;
+    float wheel_dead = 0.0f, wheel_range = 1.0f;   // wheels (joystick half axes): dead zone; full lock at this part of the turn
     std::vector<SDL_Gamepad*> pads;
     std::vector<SDL_Joystick*> sticks;   // the joysticks that are not gamepads
     float steer_keys = 0;                // eased keyboard steering, -1..1

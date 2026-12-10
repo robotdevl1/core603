@@ -31,7 +31,9 @@ struct Settings {
     int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)
     int menu_music = 18;       // the music board's tune behind the menus (MENU_TUNES), 0 none; 18 by default (the maintainer's choice, 2026-12-04)
     int scud_menu_music = 1;   // Scud Race Plus's (its DSBZ80's music 1-9), 0 none
-    int dead_zone = 15;        // sticks and wheel axes: percent ignored around the middle
+    int dead_zone = 15;        // gamepad sticks: percent ignored around the middle
+    int wheel_dead_zone = 0;   // wheels (joystick axes SDL does not map as a gamepad): percent ignored around the middle
+    int wheel_range = 100;     // wheels: full lock at this percent of the wheel's turn each way (20..100)
     int steer_speed = 3;       // keyboard steering: full lock in 1/N s (eased, 1..10)
     int link_port = 9178;      // linked play: TCP (the beacon on link_port + 1, UDP)
     std::string link_address; // the host last joined by its address

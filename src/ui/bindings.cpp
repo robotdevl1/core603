@@ -51,8 +51,9 @@ std::string key_label(const std::string& key) {
     return key;
 }
 
-std::string pad_label(const std::string& pad) {
-    if (pad.empty()) return "—";
+std::string pad_label(const std::string& bound) {
+    if (bound.empty()) return "—";
+    const std::string pad = bound.substr(0, bound.find('@'));   // "jaxis0+@DEVICE": the device not shown
     struct N { const char* id; const char* label; };
     static const N names[] = {
         {"a", "A"}, {"b", "B"}, {"x", "X"}, {"y", "Y"}, {"back", "Back"}, {"guide", "Guide"}, {"start", "Start"},
@@ -72,7 +73,7 @@ std::string pad_label(const std::string& pad) {
     if (sscanf(pad.c_str(), "jhat%d%15s", &n, tail) == 2) return "Hat " + std::string(tail);
     if (sscanf(pad.c_str(), "jaxis%d%15s", &n, tail) == 2) {
         bool whole = tail[0] == '~', minus = strchr(tail, '-') != nullptr;
-        return "Axis " + std::to_string(n) + (whole ? (minus ? " ⤓" : " ⤒") : (minus ? " −" : " +"));
+        return "Axis " + std::to_string(n) + (whole ? " pedal" : (minus ? " -" : " +"));   // the font has no minus sign or arrows to a bar
     }
     return pad;
 }

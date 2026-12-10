@@ -100,6 +100,10 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         auto bind = [&](int a) { v.push_back({action_label(a), bind_hint, BIND, BIND_ACTION, a}); };
         sec("Driving");
         for (int a : {STEER_LEFT, STEER_RIGHT, ACCEL, BRAKE}) bind(a);
+        sec("Wheel and stick");
+        v.push_back({"Wheel dead zone", "How much of the wheel's middle is ignored. 0 for most wheels; more only if the car drifts with the wheel let go.", CHOICE, WHEEL_DEAD});
+        v.push_back({"Wheel turn for full lock", "How far the wheel turns for the car's full lock: the whole turn, or part of it (a 900-degree wheel at 30%: 135 degrees each way). Many wheels' drivers can also set their own rotation.", CHOICE, WHEEL_RANGE});
+        v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
         sec("4-speed lever (MANUAL-4)");
         for (int a : {SHIFT_UP, SHIFT_DOWN, GEAR1, GEAR2, GEAR3, GEAR4}) bind(a);
         sec("View");
@@ -322,6 +326,9 @@ std::string FrontEnd::value_text(const Item& it) const {
     case VOLUME: return std::to_string(settings->volume);
     case MUSIC_VOLUME: return std::to_string(settings->music_volume);
     case SFX_VOLUME: return std::to_string(settings->sfx_volume);
+    case WHEEL_DEAD: return std::to_string(settings->wheel_dead_zone) + "%";
+    case STICK_DEAD: return std::to_string(settings->dead_zone) + "%";
+    case WHEEL_RANGE: return settings->wheel_range >= 100 ? "Whole turn" : std::to_string(settings->wheel_range) + "% of the turn";
     case MAX_ASPECT: {
         static const char* names[] = {"Whole screen", "16:9 at most", "21:9 at most"};
         return names[std::clamp(settings->max_aspect, 0, 2)];
@@ -527,6 +534,20 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case BAKED_LIGHT: settings->baked_light = !settings->baked_light; return Request::SettingsChanged;
     case FLAME_LIGHT: settings->flame_light = !settings->flame_light; return Request::SettingsChanged;
     case BLOOM: settings->bloom = !settings->bloom; return Request::SettingsChanged;
+    case WHEEL_DEAD: case STICK_DEAD: case WHEEL_RANGE: {
+        static const int dead_steps[] = {0, 2, 5, 10, 15, 20, 25, 30};
+        static const int range_steps[] = {20, 25, 30, 40, 50, 60, 70, 80, 90, 100};
+        const bool range = it.id == WHEEL_RANGE;
+        const int* steps = range ? range_steps : dead_steps;
+        const int n = range ? 10 : 8;
+        int& v = it.id == WHEEL_DEAD ? settings->wheel_dead_zone : it.id == STICK_DEAD ? settings->dead_zone : settings->wheel_range;
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        if (!dir) dir = 1;
+        int i = 0;
+        while (i < n - 1 && steps[i] < v) i++;   // the nearest step at or above
+        v = steps[(i + dir + n) % n];
+        return Request::ControlsChanged;
+    }
     case MAX_ASPECT:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->max_aspect = (settings->max_aspect + (dir ? dir : 1) + 3) % 3;
@@ -973,7 +994,7 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
     if (binds) {
         float hy = y - c.line_h(CAPTION) - 12 * s;
         c.text(CAPTION, key_x, hy, "KEYBOARD", ACCENT.alpha(0.9f * alpha), LEFT, 3.5f);
-        c.text(CAPTION, pad_x, hy, "GAMEPAD", ACCENT.alpha(0.9f * alpha), LEFT, 3.5f);
+        c.text(CAPTION, pad_x, hy, "PAD OR WHEEL", ACCENT.alpha(0.9f * alpha), LEFT, 3.5f);
     }
     for (size_t i = 0; i < it.size(); i++) {
         const Item& item = it[i];
