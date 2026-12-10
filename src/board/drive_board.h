@@ -8,7 +8,8 @@
 // 9c describes them; Supermodel (read only) was the first description.
 //
 // Step 0 of the force feedback plan: the board runs and its outputs are
-// recorded; its replies reach the game only with M3_DRIVE_REPLY=1.
+// recorded and decoded (Motor); its replies reach the game only with
+// M3_DRIVE_REPLY=1.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -36,11 +37,31 @@ public:
     void run_frame(double frame_hz, uint8_t wheel);
     uint8_t reply() const { return reply_; }
 
-    // the motor's last outputs (control port, data port) and the gain the
-    // program set; decoded in step 2
+    // the motor's last outputs (control port, data port)
     uint8_t motor_ctl = 0xff, motor_data = 0xff;
+    // the motor's registers as the program last set them (TECHNICAL 9c3):
+    // control 0xFE torque (data 0x80 none), 0xFB gain, 0xFC the driver's
+    // sub-registers (vibration, centring), 0xFD not known; 0xFF motor off
+    uint8_t torque_raw = 0x80, gain_raw = 0, reg_fd = 0;
+    uint8_t sub[8] = {};            // 0xFC's nibbles: data's low 3 bits pick one (bit 3 set), the top 4 bits are its value
+    bool idle = true;
+
+    // the motor decoded, one video frame (TECHNICAL 9c3). Wheel convention:
+    // + pushes the wheel to the right
+    struct Motor {
+        float torque = 0;           // -1..1, the frame's mean of the program's torque writes
+        float peak = 0;             // -1..1, the frame's strongest write (jolts last a few ms)
+        float gain = 0;             // 0..1, the program's gain (MOTOR POWER 80 % is 0.8)
+        float centring = 0;         // 0..1, the driver's own spring (0x4X commands; the program stops pushing)
+        float vibration = 0;        // 0..1, the driver's shaker (0x3X commands; strength a guess)
+        float vib_hz = 0;           // its rate (a guess: TECHNICAL 9c3)
+        bool on = false;            // the motor driven at all
+    };
+    Motor motor;
     uint64_t frame = 0, commands = 0;
-    int log = 0;                    // M3_DRIVE_LOG: 1 port writes when they change, 2 every one
+    int print = 0;                  // M3_PRINT_DRIVE: the motor state each frame it changes
+    std::vector<std::pair<uint8_t, uint8_t>>* trace = nullptr;   // tests: each (control, data) written to the motor
+    int log = 0;                    // M3_DRIVEBOARD_LOG: 1 port writes when they change, 2 every one
 
 private:
     std::vector<uint8_t> prog;
@@ -66,6 +87,8 @@ private:
     std::array<int, 256> last_out;  // the log: the last value written to each port
     std::array<bool, 256> seen_in{};   // the log: unknown ports read
     double cycle_acc = 0;
+    int t_sum = 0, t_n = 0, t_peak = 0;   // this frame's torque writes (signed, -128..127)
+    void decode();
     void ctc_write(int ch, uint8_t v);
     static uint8_t mem_r(void* u, uint16_t a);
     static void mem_w(void* u, uint16_t a, uint8_t v);

@@ -4,6 +4,7 @@
 #include "drive_board.h"
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 
 namespace m3 {
 
@@ -16,7 +17,8 @@ bool DriveBoard::load(const std::string& dir) {
     fclose(f);
     if (n == 0) { prog.clear(); return false; }
     prog.resize(n);
-    if (const char* l = getenv("M3_DRIVE_LOG")) log = atoi(l) > 0 ? atoi(l) : 1;
+    print = getenv("M3_PRINT_DRIVE") ? 1 : 0;
+    if (const char* l = getenv("M3_DRIVEBOARD_LOG")) log = atoi(l) > 0 ? atoi(l) : 1;
     return true;
 }
 
@@ -27,6 +29,10 @@ void DriveBoard::reset() {
     seen_in.fill(false);
     latch = reply_ = 0xff;
     motor_ctl = motor_data = 0xff;
+    torque_raw = 0x80; gain_raw = reg_fd = 0; idle = true;
+    for (uint8_t& s : sub) s = 0;
+    motor = Motor{};
+    t_sum = t_n = t_peak = 0;
     adc_port = 0; adc_bit = 0;
     cycle_acc = 0;
     frame = commands = 0;
@@ -86,7 +92,27 @@ void DriveBoard::port_w(z80* z, uint8_t p, uint8_t v) {
     case 0x10: case 0x11: case 0x12: case 0x13: d->ctc_write(p & 3, v); break;
     case 0x24: case 0x25: case 0x26: case 0x27: d->adc_port = p; d->adc_bit = 8; break;
     case 0x29: d->reply_ = v; break;
-    case 0x2a: d->motor_data = v; break;
+    case 0x2a:
+        d->motor_data = v;
+        if (d->trace) d->trace->push_back({d->motor_ctl, v});
+        switch (d->motor_ctl) {
+        case 0xfe: {
+            d->torque_raw = v; d->idle = false;
+            const int t = 0x80 - int(v);            // below 0x80 pushes right (TECHNICAL 9c3)
+            d->t_sum += t; d->t_n++;
+            if (std::abs(t) > std::abs(d->t_peak)) d->t_peak = t;
+            break;
+        }
+        case 0xfb: d->gain_raw = v; break;
+        case 0xfc:
+            if (v & 0x08) d->sub[v & 7] = v >> 4;
+            else if (v == 0x00) d->sub[4] = 0;      // with the 0x0X / 0x1X springs: the driver's centring off
+            break;
+        case 0xfd: d->reg_fd = v; break;
+        case 0xff: d->idle = true; d->torque_raw = 0x80; break;
+        default: break;
+        }
+        break;
     case 0x2e: d->motor_ctl = v; break;
     default: break;                 // 7-segment displays (0x20-0x23), lamps, watchdog (0xF0, 0xF1)
     }
@@ -120,9 +146,37 @@ void DriveBoard::ctc_pulse(int ch) {
     ctc_pulse(ch + 1);
 }
 
+// the frame's motor writes in the player's terms (TECHNICAL 9c3)
+void DriveBoard::decode() {
+    Motor m;
+    m.on = !idle;
+    if (t_n) {
+        m.torque = float(t_sum) / float(t_n) / 128.0f;
+        m.peak = float(t_peak) / 128.0f;
+    } else if (!idle) {
+        m.torque = m.peak = float(0x80 - int(torque_raw)) / 128.0f;
+    }
+    // gain: bit 7 on, the low 7 bits the level (0x2X: 0x85..0xE5, 0xE5 the
+    // 80 % top MOTOR POWER gives; 0xFF before a race)
+    m.gain = (gain_raw & 0x80) ? float(gain_raw & 0x7f) / 127.0f : 0.0f;
+    m.centring = float(sub[4]) / 15.0f;
+    // the shaker: sub-registers 0-1 and 2-3 each make a byte (0x0E-0x12,
+    // 0x0A-0x12); 0x30 zeroes them. Read here (a guess) as strength from the
+    // second byte (its five levels), rate as if the two were times on and
+    // off in the board's 2 ms ticks
+    const int a = sub[1] << 4 | sub[0], b = sub[3] << 4 | sub[2];
+    if (a && b) {
+        m.vibration = std::min(1.0f, float(b) / 18.0f);
+        m.vib_hz = 1000.0f / (2.0f * float(a + b));
+    }
+    if (!m.on) m.torque = m.peak = m.vibration = 0;
+    motor = m;
+}
+
 void DriveBoard::run_frame(double frame_hz, uint8_t wheel) {
     if (!present()) return;
     wheel_pos = wheel;
+    t_sum = t_n = t_peak = 0;
     cycle_acc += double(CPU_HZ) / frame_hz;
     while (cycle_acc > 0) {
         const unsigned long before = cpu.cyc;
@@ -139,6 +193,15 @@ void DriveBoard::run_frame(double frame_hz, uint8_t wheel) {
                 ctc_pulse(ch + 1);
             }
         }
+    }
+    decode();
+    if (print) {
+        static std::string last;
+        char b[160];
+        snprintf(b, sizeof b, "wheel %02x torque %+.2f peak %+.2f gain %.2f centring %.2f vibration %.2f %.0f Hz%s",
+                 wheel, motor.torque, motor.peak, motor.gain, motor.centring, motor.vibration, motor.vib_hz,
+                 motor.on ? "" : " off");
+        if (b != last) { printf("drive: frame %llu %s\n", (unsigned long long)frame, b); last = b; }
     }
     frame++;
 }
