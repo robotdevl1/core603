@@ -1337,7 +1337,7 @@ void pack_flames(const DomePack& pack, std::vector<float>& out) {
         for (size_t k = 0; k < out.size(); k += 3) fprintf(stderr, "  flame %.1f %.1f %.1f\n", out[k], out[k + 1], out[k + 2]);
     }
 }
-std::atomic<bool> scene_car_shadow{true};
+std::atomic<bool> scene_car_shadow{false};
 std::atomic<bool> scene_baked_light{true};
 std::atomic<bool> scene_flame_light{true};
 

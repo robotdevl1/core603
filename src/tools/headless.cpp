@@ -172,7 +172,7 @@ void usage() {
                     "            [--dump-3d]  (with each shot: the picture's memories, fNNNNN.pic)\n"
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
                     "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; on by default)\n"
-                    "            [--no-car-shadow]  (no shadow under the player's car, as in the arcade)\n"
+                    "            [--car-shadow]  (the AI cars' shadow under the player's car too; off by default, as in the arcade)\n"
                     "            [--from-3d FILE.pic]  (draw that frame again: no game run; --variants works)\n"
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
                     "            [--dump-ram FILE] [--break PC[:rN>HEX]] [--watch PC[:rN>HEX|:rN=HEX][@FRAME]]\n"
@@ -302,7 +302,8 @@ int main(int argc, char** argv) {
         else if (a == "--no-flame-light") m3::scene_flame_light = false;   // Scud's torches not lighting what is near (TECHNICAL 5d "Flame light")
         else if (a == "--bloom") bloom_opt = 1;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); default: RenderSettings'
         else if (a == "--no-bloom") bloom_opt = 0;
-        else if (a == "--no-car-shadow") m3::scene_car_shadow = false;   // the player's car without the AI cars' shadow (the arcade's; TECHNICAL 5d)
+        else if (a == "--car-shadow") m3::scene_car_shadow = true;   // the player's car gets the AI cars' shadow (off by default, as the arcade; TECHNICAL 5d)
+        else if (a == "--no-car-shadow") m3::scene_car_shadow = false;   // (the default)
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
