@@ -34,6 +34,9 @@ struct Settings {
     int dead_zone = 15;        // gamepad sticks: percent ignored around the middle
     int wheel_dead_zone = 0;   // wheels (joystick axes SDL does not map as a gamepad): percent ignored around the middle
     int wheel_range = 100;     // wheels: full lock at this percent of the wheel's turn each way (20..100)
+    int force_strength = 70;   // force feedback, percent (0 off, 25..100; 70 the maintainer's choice, 2026-12-10)
+    bool pad_rumble = true;    // gamepads rumble from the drive board's shaker and jolts
+    bool force_reverse = false; // a wheel pushed the wrong way: the other
     int steer_speed = 3;       // keyboard steering: full lock in 1/N s (eased, 1..10)
     int link_port = 9178;      // linked play: TCP (the beacon on link_port + 1, UDP)
     std::string link_address; // the host last joined by its address

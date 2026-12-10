@@ -247,6 +247,22 @@ std::string Controls::joystick_moved() {
     return got;
 }
 
+SDL_Joystick* Controls::steer_device() const {
+    for (int a : {STEER_LEFT, STEER_RIGHT}) {
+        const Source& p = src[a];
+        if (p.kind == Source::J_AXIS_HALF || p.kind == Source::J_AXIS_FULL) {
+            for (SDL_Joystick* j : sticks) {
+                const char* name = SDL_GetJoystickName(j);
+                if (!p.device.empty() && (!name || p.device != name)) continue;
+                if (p.index < SDL_GetNumJoystickAxes(j)) return j;
+            }
+        } else if (p.kind == Source::PAD_AXIS && !pads.empty()) {
+            return SDL_GetGamepadJoystick(pads.front());
+        }
+    }
+    return nullptr;
+}
+
 void list_controllers() {
     int n = 0;
     SDL_JoystickID* ids = SDL_GetJoysticks(&n);

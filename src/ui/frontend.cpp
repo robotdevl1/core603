@@ -104,6 +104,10 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         v.push_back({"Wheel dead zone", "How much of the wheel's middle is ignored. 0 for most wheels; more only if the car drifts with the wheel let go.", CHOICE, WHEEL_DEAD});
         v.push_back({"Wheel turn for full lock", "How far the wheel turns for the car's full lock: the whole turn, or part of it (a 900-degree wheel at 30%: 135 degrees each way). Many wheels' drivers can also set their own rotation.", CHOICE, WHEEL_RANGE});
         v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
+        sec("Force feedback");
+        v.push_back({"Force feedback strength", "How hard a wheel pushes back, from the cabinet's own drive board: it centres the wheel, pulls in the turns, shakes on the kerbs and kicks in a crash. The arcade's MOTOR POWER (Game options) still counts.", CHOICE, FORCE_STRENGTH});
+        v.push_back({"Gamepad rumble", "Gamepads rumble on the kerbs and in crashes (as strong as the force feedback).", TOGGLE, PAD_RUMBLE});
+        v.push_back({"Reverse the wheel's force", "On only if the wheel pushes away from the middle instead of back to it.", TOGGLE, FORCE_REVERSE});
         sec("4-speed lever (MANUAL-4)");
         for (int a : {SHIFT_UP, SHIFT_DOWN, GEAR1, GEAR2, GEAR3, GEAR4}) bind(a);
         sec("View");
@@ -328,6 +332,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case SFX_VOLUME: return std::to_string(settings->sfx_volume);
     case WHEEL_DEAD: return std::to_string(settings->wheel_dead_zone) + "%";
     case STICK_DEAD: return std::to_string(settings->dead_zone) + "%";
+    case FORCE_STRENGTH: return settings->force_strength <= 0 ? "Off" : std::to_string(settings->force_strength) + "%";
     case WHEEL_RANGE: return settings->wheel_range >= 100 ? "Whole turn" : std::to_string(settings->wheel_range) + "% of the turn";
     case MAX_ASPECT: {
         static const char* names[] = {"Whole screen", "16:9 at most", "21:9 at most"};
@@ -415,6 +420,8 @@ bool FrontEnd::toggle_value(Id id) const {
     case BAKED_LIGHT: return settings->baked_light;
     case FLAME_LIGHT: return settings->flame_light;
     case BLOOM: return settings->bloom;
+    case PAD_RUMBLE: return settings->pad_rumble;
+    case FORCE_REVERSE: return settings->force_reverse;
     case FREE_PLAY: return is_scud() ? settings->scud.free_play() : settings->game.free_play();
     case ATTRACT_SOUND: return is_scud() ? settings->scud.advertise : settings->game.advertise;
     default: return false;
@@ -548,6 +555,18 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         v = steps[(i + dir + n) % n];
         return Request::ControlsChanged;
     }
+    case FORCE_STRENGTH: {
+        static const int steps[] = {0, 25, 40, 55, 70, 85, 100};
+        const int n = 7;
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        if (!dir) dir = 1;
+        int i = 0;
+        while (i < n - 1 && steps[i] < settings->force_strength) i++;
+        settings->force_strength = steps[(i + dir + n) % n];
+        return Request::ControlsChanged;
+    }
+    case PAD_RUMBLE: settings->pad_rumble = !settings->pad_rumble; return Request::ControlsChanged;
+    case FORCE_REVERSE: settings->force_reverse = !settings->force_reverse; return Request::ControlsChanged;
     case MAX_ASPECT:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->max_aspect = (settings->max_aspect + (dir ? dir : 1) + 3) % 3;

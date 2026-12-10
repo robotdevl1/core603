@@ -69,6 +69,9 @@ bool Settings::load(const std::string& path) {
         else if (!strcmp(key, "dead_zone")) dead_zone = std::clamp(v, 0, 90);
         else if (!strcmp(key, "wheel_dead_zone")) wheel_dead_zone = std::clamp(v, 0, 50);
         else if (!strcmp(key, "wheel_range")) wheel_range = std::clamp(v, 20, 100);
+        else if (!strcmp(key, "force_strength")) force_strength = v <= 0 ? 0 : std::clamp(v, 25, 100);
+        else if (!strcmp(key, "pad_rumble")) pad_rumble = v != 0;
+        else if (!strcmp(key, "force_reverse")) force_reverse = v != 0;
         else if (!strcmp(key, "steer_speed")) steer_speed = std::clamp(v, 1, 10);
         else if (!strcmp(key, "link_port")) link_port = std::clamp(v, 1024, 65534);
         else if (!strcmp(key, "link_address")) link_address = sv.substr(0, 63);
@@ -109,6 +112,8 @@ bool Settings::save(const std::string& path) const {
     fprintf(f, "# gamepad sticks: percent ignored around the middle\ndead_zone = %d\n", dead_zone);
     fprintf(f, "# wheels and other joysticks: percent ignored around the middle\nwheel_dead_zone = %d\n", wheel_dead_zone);
     fprintf(f, "# wheels: full lock at this percent of the wheel's turn each way (20..100; a 900-degree wheel at 30: 135 degrees)\nwheel_range = %d\n", wheel_range);
+    fprintf(f, "# force feedback from the drive board: percent (0 off, 25..100), pads' rumble (0 / 1), a wheel's pushes reversed (0 / 1)\n"
+               "force_strength = %d\npad_rumble = %d\nforce_reverse = %d\n", force_strength, pad_rumble ? 1 : 0, force_reverse ? 1 : 0);
     fprintf(f, "# keyboard steering: full lock in 1/N seconds (1..10)\nsteer_speed = %d\n", steer_speed);
     fprintf(f, "# linked play: the TCP port (the host's beacon on the next one, UDP) and the address last joined\nlink_port = %d\nlink_address = %s\n", link_port, link_address.c_str());
     if (game_known) {

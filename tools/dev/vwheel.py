@@ -19,14 +19,29 @@ an H shifter), hat=up/down/left/right. Times are seconds from the launch of
 CMD; a point lasts 0.15 s. --ids VID:PID (hex) sets the device's ids (by
 default a test pair that names no maker). The wheel exists only while this
 script runs; CMD's output passes through.
+
+--ff FILE: the wheel declares force feedback (constant, spring, sine, gain,
+autocentre; TECHNICAL 9c4) and writes what the program asks of it to FILE,
+a line each: "T upload ID constant LEVEL dir D", "... spring COEFF",
+"... sine MAG period MS", "T play ID" / "T stop ID", "T gain G",
+"T autocenter A", "T erase ID" (T seconds from CMD's launch).
 """
-import argparse, fcntl, os, struct, subprocess, sys, time
+import argparse, fcntl, os, select, struct, subprocess, sys, time
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y = 0, 1, 2, 5, 0x10, 0x11
 BTN_FIRST, NBTN = 0x120, 16          # BTN_TRIGGER .. BTN_DEAD: SDL's jbutton0..15
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT = 0x40045564, 0x40045565, 0x40045567
 UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
+# force feedback (linux/input.h, linux/uinput.h; 64-bit layouts)
+EV_FF, EV_UINPUT, UI_FF_UPLOAD, UI_FF_ERASE = 0x15, 0x0101, 1, 2
+FF_CONSTANT, FF_PERIODIC, FF_SPRING, FF_SINE, FF_GAIN, FF_AUTOCENTER = 0x52, 0x51, 0x53, 0x5a, 0x60, 0x61
+UI_SET_FFBIT = 0x4004556b
+FF_EFFECT = 48                       # struct ff_effect; its union from byte 16
+UI_BEGIN_FF_UPLOAD = (3 << 30) | ((8 + 2 * FF_EFFECT) << 16) | (0x55 << 8) | 200
+UI_END_FF_UPLOAD = (1 << 30) | ((8 + 2 * FF_EFFECT) << 16) | (0x55 << 8) | 201
+UI_BEGIN_FF_ERASE = (3 << 30) | (12 << 16) | (0x55 << 8) | 202
+UI_END_FF_ERASE = (1 << 30) | (12 << 16) | (0x55 << 8) | 203
 BUTTONS = {"up": 4, "down": 5, "start": 9, "view": 10, "coin": 11,
            "gear1": 12, "gear2": 13, "gear3": 14, "gear4": 15}
 HATS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
@@ -35,8 +50,13 @@ AXES = {ABS_X: (0, 65535), ABS_Y: (0, 255), ABS_Z: (0, 255), ABS_RZ: (0, 255),
 
 
 class Wheel:
-    def __init__(self, vid, pid):
-        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    def __init__(self, vid, pid, ff=False):
+        self.fd = os.open("/dev/uinput", (os.O_RDWR if ff else os.O_WRONLY) | os.O_NONBLOCK)
+        self.ff = ff
+        if ff:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_FF)
+            for b in (FF_CONSTANT, FF_PERIODIC, FF_SPRING, FF_SINE, FF_GAIN, FF_AUTOCENTER):
+                fcntl.ioctl(self.fd, UI_SET_FFBIT, b)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
         for i in range(NBTN):
@@ -45,7 +65,7 @@ class Wheel:
         for a, (lo, hi) in AXES.items():
             fcntl.ioctl(self.fd, UI_SET_ABSBIT, a)
             absmin[a], absmax[a] = lo, hi
-        dev = struct.pack("80sHHHHI", b"Cab603 virtual wheel", 3, vid, pid, 1, 0)
+        dev = struct.pack("80sHHHHI", b"Cab603 virtual wheel", 3, vid, pid, 1, 16 if ff else 0)
         dev += struct.pack("64i", *absmax) + struct.pack("64i", *absmin)
         dev += struct.pack("64i", *([0] * 64)) * 2
         os.write(self.fd, dev)
@@ -64,6 +84,46 @@ class Wheel:
         for name, n in BUTTONS.items():
             self.ev(EV_KEY, BTN_FIRST + n, 1 if name in st["buttons"] else 0)
         self.ev(EV_SYN, 0, 0)
+
+    def ff_poll(self, out, t):
+        """the program's force feedback requests, answered and logged"""
+        while select.select([self.fd], [], [], 0)[0]:
+            try:
+                data = os.read(self.fd, 24)
+            except BlockingIOError:
+                return
+            if len(data) < 24:
+                return
+            _, _, typ, code, val = struct.unpack("llHHi", data)
+            if typ == EV_UINPUT and code == UI_FF_UPLOAD:
+                buf = bytearray(struct.pack("Ii", val, 0) + bytes(2 * FF_EFFECT))
+                fcntl.ioctl(self.fd, UI_BEGIN_FF_UPLOAD, buf)
+                kind, eid, direction = struct.unpack_from("HhH", buf, 8)
+                u = 8 + 16
+                if kind == FF_CONSTANT:
+                    what = "constant %d dir %04x" % (struct.unpack_from("h", buf, u)[0], direction)
+                elif kind == FF_SPRING:
+                    rs, ls, rc, lc = struct.unpack_from("HHhh", buf, u)
+                    what = "spring %d %d sat %d %d" % (rc, lc, rs, ls)
+                elif kind == FF_PERIODIC:
+                    wave, period, mag = struct.unpack_from("HHh", buf, u)
+                    what = "%s %d period %d dir %04x" % ("sine" if wave == FF_SINE else "wave%x" % wave, mag, period, direction)
+                else:
+                    what = "type %x" % kind
+                out.write("%.3f upload %d %s\n" % (t, eid, what))
+                struct.pack_into("i", buf, 4, 0)
+                fcntl.ioctl(self.fd, UI_END_FF_UPLOAD, buf)
+            elif typ == EV_UINPUT and code == UI_FF_ERASE:
+                buf = bytearray(struct.pack("IiI", val, 0, 0))
+                fcntl.ioctl(self.fd, UI_BEGIN_FF_ERASE, buf)
+                out.write("%.3f erase %d\n" % (t, struct.unpack_from("I", buf, 8)[0]))
+                fcntl.ioctl(self.fd, UI_END_FF_ERASE, buf)
+            elif typ == EV_FF and code == FF_GAIN:
+                out.write("%.3f gain %d\n" % (t, val))
+            elif typ == EV_FF and code == FF_AUTOCENTER:
+                out.write("%.3f autocenter %d\n" % (t, val))
+            elif typ == EV_FF:
+                out.write("%.3f %s %d\n" % (t, "play" if val else "stop", code))
 
     def close(self):
         try:
@@ -107,6 +167,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--press", default="")
     ap.add_argument("--ids", default="1209:0001", help="VID:PID in hex")
+    ap.add_argument("--ff", default="", help="declare force feedback; log its requests to this file")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -114,7 +175,8 @@ def main():
         sys.exit("vwheel: give the command after --")
     vid, pid = (int(x, 16) for x in a.ids.split(":"))
     events = parse_press(a.press)
-    w = Wheel(vid, pid)
+    w = Wheel(vid, pid, bool(a.ff))
+    ff_out = open(a.ff, "w", buffering=1) if a.ff else None
     try:
         w.set(state_at([], 0))
         time.sleep(0.5)                  # udev and SDL see it before the program starts
@@ -127,7 +189,9 @@ def main():
             if key != last:
                 w.set(st)
                 last = key
-            time.sleep(0.01)
+            if ff_out:
+                w.ff_poll(ff_out, time.monotonic() - t0)
+            time.sleep(0.005 if ff_out else 0.01)
         return p.returncode
     finally:
         w.close()

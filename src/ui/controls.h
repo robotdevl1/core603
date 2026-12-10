@@ -44,6 +44,11 @@ public:
     float wheel_alone() const { return wheel_; }
     bool go_pressed() const { return go_; }
     bool start_on() const { return start_on_; }
+    // force feedback (ui/force.h): the joystick the steering is bound to (a
+    // wheel; a gamepad's own when steering is on a pad's axis), else null;
+    // and the gamepads open now
+    SDL_Joystick* steer_device() const;
+    const std::vector<SDL_Gamepad*>& gamepads() const { return pads; }
 
 private:
     float wheel_ = 0;
