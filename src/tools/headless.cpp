@@ -1022,11 +1022,11 @@ int main(int argc, char** argv) {
             }
         }
         if (shots.count(fr) || (shot_every && fr % shot_every == 0)) take_shot(fr);
-        if (mem_every && fr % mem_every == 0) {   // one line, MB: frame rss heap_used heap_free heap_mmap code blocks
+        if (mem_every && fr % mem_every == 0) {   // one line, MB: frame rss heap_used heap_free heap_mmap code blocks; t: seconds since the start (speed per interval)
             const plat::MemUse m = plat::mem_use();
             const auto mb = [](int64_t b) { return b < 0 ? -1.0 : double(b) / (1 << 20); };
-            printf("mem %llu rss %.1f heap %.1f free %.1f mmap %.1f code %.2f blocks %llu asked %llu inval %llu\n",
-                   (unsigned long long)fr, mb(m.rss), mb(m.heap_used), mb(m.heap_free), mb(m.heap_mmap), mb(int64_t(rec::code_bytes())),
+            printf("mem %llu t %.2f rss %.1f heap %.1f free %.1f mmap %.1f code %.2f blocks %llu asked %llu inval %llu\n",
+                   (unsigned long long)fr, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), mb(m.rss), mb(m.heap_used), mb(m.heap_free), mb(m.heap_mmap), mb(int64_t(rec::code_bytes())),
                    (unsigned long long)(board->jit ? board->jit->blocks_ready : 0), (unsigned long long)(board->jit ? board->jit->blocks_asked : 0),
                    (unsigned long long)(board->jit ? board->jit->invalidations : 0));
             fflush(stdout);

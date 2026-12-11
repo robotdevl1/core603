@@ -18,6 +18,7 @@ __pycache__/
 /build-prof/
 /.claude/settings.local.json
 build-win/
+build-android/
 # This machine's notes for Claude (local paths)
 /CLAUDE.local.md
 # The maintainer's working notes: hand-over log, finished plans (not in git)
