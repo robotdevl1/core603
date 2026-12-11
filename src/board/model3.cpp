@@ -156,6 +156,7 @@ void Model3::power_on() {
         std::fill(v->begin(), v->end(), 0);
     for (auto& t : real3d.texture_ram) std::fill(t.begin(), t.end(), 0);
     std::fill(real3d.tex_dirty.begin(), real3d.tex_dirty.end(), 1);
+    real3d.touch_all();
     real3d.texture_fifo_pos = 0;
     vid_reg0 = 0;
     layer_priority = 0;
@@ -735,12 +736,14 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
         static const int64_t dl_watch = getenv("M3_DL_WATCH") ? strtoll(getenv("M3_DL_WATCH"), nullptr, 16) : -1;   // debug: CPU writes to a display-list word (hex), with pc / lr
         if (dl_watch >= 0 && (o == uint32_t(dl_watch) || o + 1 == uint32_t(dl_watch)))
             fprintf(stderr, "dl w %05x = %016llx pc %08x lr %08x frame %llu\n", o, (unsigned long long)data, cpu.s.pc, cpu.s.lr, (unsigned long long)frame);
+        real3d.touch(Real3D::DISPLAY_LIST, o);
         if (mask >> 32) real3d.display_list_ram[o] = bswap32(uint32_t(data >> 32));
         if (mask & 0xffffffffull) real3d.display_list_ram[o + 1] = bswap32(uint32_t(data));
         return;
     }
     if (a >= 0x98000000 && a <= 0x980fffff) {
         uint32_t o = (a - 0x98000000) / 4;
+        real3d.touch(Real3D::POLYGON, o);
         if (mask >> 32) real3d.polygon_ram[o] = bswap32(uint32_t(data >> 32));
         if (mask & 0xffffffffull) real3d.polygon_ram[o + 1] = bswap32(uint32_t(data));
         return;
@@ -945,8 +948,8 @@ void Model3::real3d_dma(uint32_t src, uint32_t dst, uint32_t len, bool swap) {
     auto rd = [&](uint32_t addr) { uint32_t w = cpu.bus->r32(addr); return swap ? bswap32(w) : w; };
     switch (dst >> 24) {
     case 0x88: display_list_end(); break;
-    case 0x8c: { uint32_t d = (dst & 0xffffff) / 4; for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.culling_ram.size()) real3d.culling_ram[d++] = rd(src); break; }
-    case 0x8e: { uint32_t d = (dst & 0xffffff) / 4; for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.display_list_ram.size()) real3d.display_list_ram[d++] = rd(src); break; }
+    case 0x8c: { uint32_t d = (dst & 0xffffff) / 4; if (len) real3d.touch(Real3D::CULLING, d, d + (len + 3) / 4); for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.culling_ram.size()) real3d.culling_ram[d++] = rd(src); break; }
+    case 0x8e: { uint32_t d = (dst & 0xffffff) / 4; if (len) real3d.touch(Real3D::DISPLAY_LIST, d, d + (len + 3) / 4); for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.display_list_ram.size()) real3d.display_list_ram[d++] = rd(src); break; }
     case 0x90:
         if ((dst & 0xff) == 0)
             for (uint32_t i = 0; i < len; i += 12) {
@@ -958,7 +961,7 @@ void Model3::real3d_dma(uint32_t src, uint32_t dst, uint32_t len, bool swap) {
         for (uint32_t i = 0; i < len; i += 4, src += 4)
             if (real3d.texture_fifo_pos < real3d.texture_fifo.size()) real3d.texture_fifo[real3d.texture_fifo_pos++] = rd(src);
         break;
-    case 0x98: { uint32_t d = (dst & 0xffffff) / 4; for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.polygon_ram.size()) real3d.polygon_ram[d++] = rd(src); break; }
+    case 0x98: { uint32_t d = (dst & 0xffffff) / 4; if (len) real3d.touch(Real3D::POLYGON, d, d + (len + 3) / 4); for (uint32_t i = 0; i < len; i += 4, src += 4) if (d < real3d.polygon_ram.size()) real3d.polygon_ram[d++] = rd(src); break; }
     case 0x9c: break;
     default:
         if (log_budget) { log_budget--; fprintf(stderr, "real3d dma to %08x (%u bytes)\n", dst, len); }

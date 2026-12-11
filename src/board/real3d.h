@@ -6,6 +6,7 @@
 // little-endian: the DMA byte-swaps the CPU's big-endian view).
 #pragma once
 #include <cstdint>
+#include <algorithm>
 #include <vector>
 
 namespace m3 {
@@ -24,6 +25,27 @@ struct Real3D {
     uint64_t texture_uploads = 0;
     // texture sheet regions changed since the renderer last looked (per page, 32x32 cells)
     std::vector<uint8_t> tex_dirty = std::vector<uint8_t>(2 * 32 * 64, 1);
+    // the pages of culling RAM, display list RAM and polygon RAM (4 KB each) as
+    // last written: a stamp per page, so a copy for the scene thread takes only
+    // what changed (refresh_from; TECHNICAL 5a "The scene thread"). The board
+    // never reads them.
+    static constexpr int PAGE_SHIFT = 10;   // in words
+    enum { CULLING, DISPLAY_LIST, POLYGON, MEMS };
+    std::vector<uint32_t> stamps[MEMS] = {std::vector<uint32_t>((0x400000 / 4) >> PAGE_SHIFT, 1),
+                                          std::vector<uint32_t>((0x100000 / 4) >> PAGE_SHIFT, 1),
+                                          std::vector<uint32_t>((0x400000 / 4) >> PAGE_SHIFT, 1)};
+    uint32_t stamp = 1;   // given to a page written now; raised by each refresh_from
+    void touch(int mem, uint32_t word) { stamps[mem][word >> PAGE_SHIFT] = stamp; }
+    void touch(int mem, uint32_t from, uint32_t to) {   // words [from, to)
+        for (uint32_t p = from >> PAGE_SHIFT; p <= (to - 1) >> PAGE_SHIFT && p < stamps[mem].size(); p++) stamps[mem][p] = stamp;
+    }
+    void touch_all() { for (auto& v : stamps) std::fill(v.begin(), v.end(), stamp); }
+
+    // a copy of what a scene is built from (the three memories, step, VROM): starts
+    // empty, then refresh_from copies the pages the live memories changed since;
+    // returns the bytes copied. Its texture memories stay empty.
+    static Real3D scene_copy();
+    size_t refresh_from(Real3D& live);
 
     void upload_texture(uint32_t header, const uint32_t* data);
     void flush_texture_fifo();

@@ -123,4 +123,36 @@ void Real3D::flush_texture_fifo() {
     texture_fifo_pos = 0;
 }
 
+Real3D Real3D::scene_copy() {
+    Real3D r;
+    for (auto& t : r.texture_ram) std::vector<uint16_t>().swap(t);
+    std::vector<uint32_t>().swap(r.texture_fifo);
+    std::vector<uint8_t>().swap(r.tex_dirty);
+    for (auto& v : r.stamps) std::fill(v.begin(), v.end(), 0u);   // none held: the first refresh copies all
+    return r;
+}
+
+size_t Real3D::refresh_from(Real3D& live) {
+    std::vector<uint32_t>* mine[MEMS] = {&culling_ram, &display_list_ram, &polygon_ram};
+    const std::vector<uint32_t>* theirs[MEMS] = {&live.culling_ram, &live.display_list_ram, &live.polygon_ram};
+    size_t bytes = 0;
+    for (int m = 0; m < MEMS; m++) {
+        auto& have = stamps[m];
+        const auto& now = live.stamps[m];
+        for (size_t p = 0; p < now.size(); p++) {
+            if (have[p] == now[p]) continue;
+            const size_t w = p << PAGE_SHIFT;
+            std::copy_n(theirs[m]->data() + w, size_t(1) << PAGE_SHIFT, mine[m]->data() + w);
+            have[p] = now[p];
+            bytes += size_t(4) << PAGE_SHIFT;
+        }
+    }
+    step = live.step;
+    vrom = live.vrom;
+    vrom_words = live.vrom_words;
+    frames = live.frames;
+    live.stamp++;   // later writes differ from every copy made so far
+    return bytes;
+}
+
 } // namespace m3
