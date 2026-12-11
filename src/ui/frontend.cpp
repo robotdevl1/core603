@@ -30,6 +30,17 @@ const Color INK = Color::hex(0xF4F1EA);
 const Color PANEL = Color::hex(0x0B1222, 0.74f);
 // the main menu: the logo's width at the top right, the list's top (reference pixels, 1080 lines)
 const float MENU_LOGO_W = 640, MENU_LIST_Y = 180;
+#ifdef __ANDROID__
+const char* const QUIT_HELP = "Close the app.";
+const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (the pad's Back) and press Start.";
+const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3.";
+const char* const DEVICE = "phone";
+#else
+const char* const QUIT_HELP = "Back to the desktop.";
+const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (5) and press start (1).";
+const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3. F9 also switches it.";
+const char* const DEVICE = "computer";
+#endif
 const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f, OUT_COURSE = 0.45f;
 // Scud Race's courses by its index (scud_graft, course_pictures) and the
 // order its own select shows them in, left to right
@@ -39,14 +50,14 @@ const int SCUD_COURSE_ORDER[5] = {4, 0, 2, 1, 3};
 
 const std::vector<FrontEnd::Item>& FrontEnd::items() const {
     static const std::vector<Item> main_items = {
-        {"Play", "The arcade board, booted and in its attract: insert a coin (5) and press start (1).", BUTTON, PLAY},
+        {"Play", PLAY_HELP, BUTTON, PLAY},
         {"Link play", "Race other PCs on your network, a cabinet each: host a race or join one.", BUTTON, OPEN_LINK},
         {"Settings", "Display and sound.", BUTTON, OPEN_SETTINGS},
         {"Game options", "The arcade's own settings: race, laps, difficulty, free play, region, the announcer.", BUTTON, OPEN_ARCADE},
         {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
         {"ROMs", "Add games from your zips: Battle on the Edge (its dome for the beginner course), Scud Race Plus.", BUTTON, OPEN_ROMS},
         {"Credits", "Who made what, and the licences.", BUTTON, OPEN_CREDITS},
-        {"Quit", "Back to the desktop.", BUTTON, QUIT},
+        {"Quit", QUIT_HELP, BUTTON, QUIT},
     };
     static const std::vector<Item> pause_items = {
         {"Resume", "Back to the race.", BUTTON, RESUME},
@@ -54,12 +65,14 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         {"Game options", "The arcade's own settings (they apply when the board next starts: Main menu).", BUTTON, OPEN_ARCADE},
         {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
         {"Main menu", "Leave this game: the board starts again behind the menu.", BUTTON, QUIT_TO_MENU},
-        {"Quit game", "Back to the desktop.", BUTTON, QUIT},
+        {"Quit game", QUIT_HELP, BUTTON, QUIT},
     };
     static const std::vector<Item> settings_items = {
         {"Display", "", SECTION, NONE},
+#ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
-        {"Widescreen", "The 3D fills a wide screen; the HUD keeps the arcade's 4:3. F9 also switches it.", TOGGLE, WIDESCREEN},
+#endif
+        {"Widescreen", WIDE_HELP, TOGGLE, WIDESCREEN},
         {"Picture width", "With widescreen: as wide as the screen, or no wider than 16:9 or 21:9 (bars beyond) on very wide screens.", CHOICE, MAX_ASPECT},
         {"Lighting", "Enhanced: light worked out for every pixel, and the Real3D's own shine on cars and glass. Arcade: as MAME draws it.", CHOICE, LIGHTING},
         {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
@@ -117,7 +130,11 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         for (int a : {START, SPECIAL, COIN, TEST, SERVICE}) bind(a);
         sec("");
         v.push_back({"Reset to defaults", "Every key and button back to how it came.", BUTTON, RESET_BINDS});
+#ifdef __ANDROID__
+        v.push_back({"Back", "The pad's Start held: pause menu (a tap is the cabinet's START). Back and Start held together: a state dump.", BUTTON, BACK});
+#else
         v.push_back({"Back", "Esc or the pad's Start held: pause menu (a tap is the cabinet's START). F9 widescreen, F11 fullscreen.", BUTTON, BACK});
+#endif
         return v;
     }();
     static const std::vector<Item> scud_arcade_items = {
@@ -774,7 +791,7 @@ void FrontEnd::rebuild_link() {
     std::vector<Item>& v = link_items;
     v.clear();
     if (screen == PREPARE) {
-        v.push_back({"Made from your ROMs once, on this computer; then kept.", "", NOTE, NONE});
+        v.push_back({std::string("Made from your ROMs once, on this ") + DEVICE + "; then kept.", "", NOTE, NONE});
         v.push_back({"", "", SECTION, NONE});
         for (const PrepareView::Row& r : prep.rows) v.push_back({r.name, r.state, STATUS, NONE, r.done ? 1 : 0});
         v.push_back({"", "", SECTION, NONE});
@@ -782,14 +799,19 @@ void FrontEnd::rebuild_link() {
         v.push_back({"Continue in the background", "Go on to the game now: these are finished meanwhile (the game runs slower until then; what is not made yet is waited for or left out).", BUTTON, PREPARE_CONTINUE});
     } else if (screen == ROMS) {
         if (roms_first) v.push_back({"No game is set up yet: give the program your arcade zips (MAME's sets).", "", NOTE, NONE});
-        v.push_back({"Each game is made from them once, on this computer; the zips are only read.", "", NOTE, NONE});
+        v.push_back({std::string("Each game is made from them once, on this ") + DEVICE + "; the zips are only read.", "", NOTE, NONE});
         v.push_back({"Games", "", SECTION, NONE});
         for (const RomsView::Game& g : roms.games) v.push_back({g.title, g.state, STATUS, NONE, g.ready ? 1 : 0});
         v.push_back({"", "", SECTION, NONE});
         if (!roms.status.empty()) v.push_back({roms.status, "", NOTE, NONE});
         const std::string wait = roms.busy ? " (when this one is done)" : "";
+#ifdef __ANDROID__
+        v.push_back({"Choose zips…", "Pick the zips in the phone's files (several at once; Downloads, a USB stick, a cloud drive): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. They are copied in, then removed once made." + wait, BUTTON, ROMS_CHOOSE});
+        v.push_back({"Look in " + roms.folder + "/ again", "The app's own folder Android/data/org.cab603.app/files/" + roms.folder + "/ (from a computer by USB) is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
+#else
         v.push_back({"Choose zips…", "Pick the zips (several at once, from any folder): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. Or drop them on this window." + wait, BUTTON, ROMS_CHOOSE});
         v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
+#endif
         v.push_back({roms_first ? "Quit" : "Back", "", BUTTON, roms_first ? QUIT : BACK});
     } else if (screen == LINK) {
         if (!notice.empty()) v.push_back({notice, "", NOTE, NONE});
