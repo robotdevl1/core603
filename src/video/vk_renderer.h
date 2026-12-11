@@ -48,6 +48,10 @@ public:
     bool init(const std::vector<const char*>& instance_exts, std::string& err);
     // a window: the surface is made by the caller (SDL) from the instance
     bool attach_surface(VkSurfaceKHR surface, int width, int height, std::string& err);
+    // the window's surface was lost (Android destroys the app's window when it is left):
+    // present() asks for a new one with this (nullptr while there is no window: tried
+    // again at the next present)
+    std::function<VkSurfaceKHR()> remake_surface;
     void resize_swapchain(int width, int height);
     void shutdown();
     VkInstance instance() const { return inst; }
@@ -211,6 +215,8 @@ private:
 
     // window
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+    bool surface_lost = false;
+    bool sc_turned = false;   // the compositor turns our pictures (Android sideways): SUBOPTIMAL every present, not a reason to remake
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     std::vector<VkImage> sc_images;
     VkFormat sc_format = VK_FORMAT_UNDEFINED;

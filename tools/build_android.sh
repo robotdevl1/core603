@@ -1,6 +1,7 @@
 #!/bin/bash
 # The Android board build (phase 1 of docs/ANDROID.md; TECHNICAL 17):
-#   tools/build_android.sh     build-android/cab603_headless for ARM64 phones
+#   tools/build_android.sh        build-android/cab603_headless for ARM64 phones
+#   tools/build_android.sh --app  the app (phase 3): build-android-app/cab603.apk, no game data
 # Only the headless program (no SDL, no app yet): it is run from `adb shell`
 # in /data/local/tmp/cab603/. Needs the Android NDK (version below) under
 # $ANDROID_HOME (default ~/Android/Sdk), cmake, ninja, glslc and a C
@@ -12,6 +13,30 @@ API=31   # Android 12; the Vulkan 1.3 calls are looked up at run time (TECHNICAL
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 NDK=${ANDROID_NDK_HOME:-$SDK/ndk/$NDK_VERSION}
 [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "NDK $NDK_VERSION not found at $NDK (TECHNICAL 17)."; exit 1; }
+if [ "$1" = "--app" ]; then
+    # libmain.so (cab603 with SDL static inside) by our CMake, then the APK by Gradle (android/):
+    # SDL's own Java and Gradle wrapper, taken from the fetched SDL source so they match it
+    BUILD=build-android-app
+    cmake -S . -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
+        -DD2_FETCH_SDL=ON >/dev/null
+    ninja -C $BUILD cab603
+    SDL_SRC=$PWD/$BUILD/_deps/sdl3-src
+    mkdir -p $BUILD/jniLibs/arm64-v8a
+    # stripped (41 MB -> 6 MB); Gradle does not strip it without an NDK of its own
+    "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
+        -o $BUILD/jniLibs/arm64-v8a/libmain.so $BUILD/libmain.so
+    rm -f $BUILD/gradle/app/outputs/apk/debug/app-debug.apk   # (else Gradle updates it in place, keeping holes)
+    JDK=${JAVA17_HOME:-/usr/lib/jvm/java-17-openjdk}
+    [ -x "$JDK/bin/java" ] || { echo "JDK 17 not found at $JDK (set JAVA17_HOME; TECHNICAL 17)."; exit 1; }
+    JAVA_HOME=$JDK ANDROID_HOME=$SDK "$SDL_SRC/android-project/gradlew" -q -p android \
+        -Pcab603.jniLibs="$PWD/$BUILD/jniLibs" -Pcab603.sdlJava="$SDL_SRC/android-project/app/src/main/java" \
+        -Pcab603.buildDir="$PWD/$BUILD/gradle" assembleDebug
+    cp $BUILD/gradle/app/outputs/apk/debug/app-debug.apk $BUILD/cab603.apk
+    echo "$BUILD/cab603.apk"
+    exit 0
+fi
 BUILD=build-android
 cmake -S . -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \

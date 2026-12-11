@@ -1089,7 +1089,8 @@ bool VkRenderer::attach_surface(VkSurfaceKHR s, int w, int h, std::string& err) 
 
 void VkRenderer::create_swapchain(int w, int h) {
     VkSurfaceCapabilitiesKHR caps;
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys, surface, &caps);
+    VkResult cr = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys, surface, &caps);
+    if (cr != VK_SUCCESS) { surface_lost = cr == VK_ERROR_SURFACE_LOST_KHR; swapchain_bad = true; return; }
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(phys, surface, &n, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(n);
@@ -1098,12 +1099,19 @@ void VkRenderer::create_swapchain(int w, int h) {
     for (auto& x : fmts)
         if ((x.format == VK_FORMAT_B8G8R8A8_UNORM || x.format == VK_FORMAT_R8G8B8A8_UNORM) && x.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { f = x; break; }
     sc_format = f.format;
+    // not pre-rotated: a phone held sideways is turned by the compositor (its size
+    // already comes the sideways way round: the Pixel 3 gives 2160x1080, transform 90)
+    const bool turned = caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR);
+    const bool identity_ok = caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     VkExtent2D ext = caps.currentExtent;
     if (ext.width == UINT32_MAX) ext = {uint32_t(w), uint32_t(h)};
     ext.width = std::clamp(ext.width, caps.minImageExtent.width, caps.maxImageExtent.width);
     ext.height = std::clamp(ext.height, caps.minImageExtent.height, caps.maxImageExtent.height);
     if (ext.width == 0 || ext.height == 0) { swapchain_bad = true; return; }
     sc_extent = ext;
+    printf("swapchain %ux%u (surface %ux%u, transform %u, window %dx%d)\n", ext.width, ext.height,
+           caps.currentExtent.width, caps.currentExtent.height, unsigned(caps.currentTransform), w, h);
+    sc_turned = turned && identity_ok;
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.surface = surface;
     ci.minImageCount = std::max(caps.minImageCount, 2u);
@@ -1112,7 +1120,7 @@ void VkRenderer::create_swapchain(int w, int h) {
     ci.imageExtent = ext; ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = caps.currentTransform;
+    ci.preTransform = identity_ok ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
     ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     ci.clipped = VK_TRUE;
@@ -1146,12 +1154,25 @@ void VkRenderer::present() {
     if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
     if (swapchain_bad) {
         vkDeviceWaitIdle(dev);
+        if (surface_lost) {
+            if (!remake_surface) return;
+            VkSurfaceKHR s = remake_surface();
+            if (!s) return;   // no window yet (the app in the background)
+            destroy_swapchain();
+            vkDestroySurfaceKHR(inst, surface, nullptr);
+            surface = s;
+            surface_lost = false;
+            VkBool32 ok = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(phys, qfamily, surface, &ok);
+            if (!ok) { surface_lost = true; return; }
+        }
         create_swapchain(want_w ? want_w : settings.width, want_h ? want_h : settings.height);
         if (swapchain_bad) return;
     }
     uint32_t idx = 0;
     VkResult ar = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, sem_acquire, VK_NULL_HANDLE, &idx);
-    if (ar == VK_ERROR_OUT_OF_DATE_KHR) { swapchain_bad = true; return; }
+    if (ar == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
+    if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_ERROR_SURFACE_LOST_KHR) { swapchain_bad = true; return; }
     vkResetFences(dev, 1, &fence);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1191,7 +1212,8 @@ void VkRenderer::present() {
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sem_done[idx];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &idx;
     VkResult pr = vkQueuePresentKHR(queue, &pi);
-    if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) swapchain_bad = true;
+    if (pr == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
+    if (pr == VK_ERROR_OUT_OF_DATE_KHR || (pr == VK_SUBOPTIMAL_KHR && !sc_turned) || pr == VK_ERROR_SURFACE_LOST_KHR) swapchain_bad = true;
 }
 
 void VkRenderer::shutdown() {

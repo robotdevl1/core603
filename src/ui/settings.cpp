@@ -57,6 +57,7 @@ bool Settings::load(const std::string& path) {
         else if (!strcmp(key, "lighting")) lighting = std::clamp(v, 0, 1);
         else if (!strcmp(key, "texture_filter")) texture_filter = std::clamp(v, 0, 2);
         else if (!strcmp(key, "msaa")) msaa = v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 1;
+        else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
         else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
@@ -99,7 +100,7 @@ bool Settings::save(const std::string& path) const {
     fprintf(f, "# BEGINNER's scenery: 0 outdoor, 1 the dome (Battle on the Edge's)\nbeginner = %d\n", beginner);
     fprintf(f, "# the courses: 0 Daytona USA 2's, 1 Scud Race's (our select; needs scudplus)\nscud_courses = %d\n", scud_courses);
     fprintf(f, "# Scud's courses' start: 0 each its own (MEDIUM and EXPERT standing), 1 all rolling\nscud_start = %d\n", scud_rolling);
-    fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, volume);
+    fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 540, 720, 1080\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
     fprintf(f, "# the player's car: 1 a shadow under it as the AI cars have, 0 none (the arcade's)\ncar_shadow = %d\n", car_shadow);
     fprintf(f, "# Scud Race's courses: 1 the cars darken in tunnels and under bridges (light baked with the course), 0 the arcade's light everywhere\nbaked_light = %d\n", baked_light);
     fprintf(f, "# Scud Race's courses: 1 the torches light the cars and walls near them, 0 the arcade's light\nflame_light = %d\n", flame_light);

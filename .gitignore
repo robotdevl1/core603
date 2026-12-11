@@ -19,6 +19,11 @@ __pycache__/
 /.claude/settings.local.json
 build-win/
 build-android/
+build-android-app/
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties
 # This machine's notes for Claude (local paths)
 /CLAUDE.local.md
 # The maintainer's working notes: hand-over log, finished plans (not in git)

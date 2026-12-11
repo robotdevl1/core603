@@ -9,12 +9,18 @@
 namespace ui {
 
 struct Settings {
+#ifdef __ANDROID__
+    // a phone's GPU (the Pixel 3's Adreno 630, TECHNICAL 17 "Phase 2: the Pixel 3's frame
+    // time"): drawn at 720 lines, no multisampling, no bloom, the arcade's texture filter
+    Settings() { texture_filter = 0; msaa = 1; render_height = 720; bloom = false; }
+#endif
     bool fullscreen = true;
     bool widescreen = true;
     bool show_fps = false;
     int lighting = 1;          // 0 the arcade's (per vertex), 1 enhanced (per pixel, specular highlights)
     int texture_filter = 1;    // 0 the arcade's bilinear, 1 smooth (less shimmer far away), 2 sharp (smooth + close textures upscaled, bicubic)
     int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
+    int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (0: the window's own; 540, 720, 1080)
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
     bool baked_light = true;   // light along the track on Scud's courses (m3::scene_baked_light)
     bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")

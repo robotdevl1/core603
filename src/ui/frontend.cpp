@@ -64,6 +64,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         {"Lighting", "Enhanced: light worked out for every pixel, and the Real3D's own shine on cars and glass. Arcade: as MAME draws it.", CHOICE, LIGHTING},
         {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
         {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
+        {"Resolution", "The picture drawn at fewer lines and scaled up to the screen: much faster on a phone or a small graphics chip, a little softer. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
         {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
         {"Car shadow", "Your car gets the shadow the arcade draws under the other cars. Off: none under yours, as in the arcade.", TOGGLE, CAR_SHADOW},
         {"Baked light", "On Scud Race's courses the cars and the scenery darken in tunnels, halls and under bridges, and buildings cast shadows, from light worked out when the course is made. Off: the same light everywhere, as in the arcade.", TOGGLE, BAKED_LIGHT},
@@ -347,6 +348,7 @@ std::string FrontEnd::value_text(const Item& it) const {
         return names[std::clamp(settings->texture_filter, 0, 2)];
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
+    case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
     case MENU_COLOUR: {
         static const char* names[] = {"Yellow", "Blue", "Red"};
         return names[std::clamp(settings->menu_colour, 0, 2)];
@@ -599,6 +601,13 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         int i = settings->msaa >= 8 ? 3 : settings->msaa >= 4 ? 2 : settings->msaa >= 2 ? 1 : 0;
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->msaa = steps[(i + (dir ? dir : 1) + 4) % 4];
+        return Request::SettingsChanged;
+    }
+    case RENDER_HEIGHT: {
+        static const int steps[] = {0, 1080, 720, 540};
+        int i = settings->render_height <= 0 ? 0 : settings->render_height >= 1080 ? 1 : settings->render_height >= 720 ? 2 : 3;
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        settings->render_height = steps[(i + (dir ? dir : 1) + 4) % 4];
         return Request::SettingsChanged;
     }
     case MENU_COLOUR:

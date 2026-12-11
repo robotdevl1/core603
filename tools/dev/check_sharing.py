@@ -5,6 +5,9 @@
    only pieces with more than 8 distinct byte values, not counting runs) looked for at every
    offset of each git-tracked file and of the built programs (build/cab603,
    build/cab603_headless, build-win/*.exe when built, or those given). Any copy of 4 KB or more is found.
+   Android packages (build-android-app/cab603.apk, dist/*.apk) are opened and every file
+   inside looked through the same way; a file in one named like game data (.bin, .zip,
+   data/, roms/, cache/) is reported too.
 2. Long runs of hex digits in tracked text files (32 or more, i.e. 16 bytes
    or more written out), their bytes looked for in the game files too, so a
    ROM dump written as text is found; short ones (addresses, constants) are
@@ -13,7 +16,7 @@
 Prints a few lines; exit status 1 when anything is found.
 Usage: tools/dev/check_sharing.py [PROGRAM ...]   (from the project folder)
 """
-import glob, os, re, subprocess, sys
+import glob, os, re, subprocess, sys, zipfile
 
 STEP, PIECE = 0x1000, 32
 
@@ -66,7 +69,17 @@ def main():
         for o, (f, ro) in scan(path, data, ps):
             print(f"FOUND {path} +{o:#x}: {f} +{ro:#x}")
             bad += 1
-    print(f"pieces: {len(tracked)} tracked files and {len(progs)} programs looked through, {bad} found")
+    apks = [p for p in ["build-android-app/cab603.apk"] + sorted(glob.glob("dist/*.apk")) if os.path.isfile(p) and not sys.argv[1:]]
+    for apk in apks:
+        with zipfile.ZipFile(apk) as z:
+            for name in z.namelist():
+                if re.search(r"(^|/)(data|roms|cache)/|\.(bin|zip)$", name):
+                    print(f"FOUND {apk}: {name} (named like game data)")
+                    bad += 1
+                for o, (f, ro) in scan(name, z.read(name), ps):
+                    print(f"FOUND {apk}!{name} +{o:#x}: {f} +{ro:#x}")
+                    bad += 1
+    print(f"pieces: {len(tracked)} tracked files, {len(progs)} programs and {len(apks)} Android packages looked through, {bad} found")
     found = bad
     hexrun = re.compile(rb"(?:[0-9A-Fa-f]{2}[ ,]?(?:0x)?){16,}")
     runs = 0
