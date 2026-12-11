@@ -46,6 +46,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     ici.enabledExtensionCount = uint32_t(instance_exts.size());
     ici.ppEnabledExtensionNames = instance_exts.data();
     if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) { err = "Vulkan instance could not be created"; return false; }
+    for (const char* e : instance_exts) if (!strcmp(e, VK_KHR_SURFACE_EXTENSION_NAME)) want_swapchain = true;
     if (!create_device(err)) return false;
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa);
     if (!create_pipelines(err)) return false;
@@ -75,7 +76,8 @@ bool VkRenderer::create_device(std::string& err) {
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(phys, &props);
     device_name = props.deviceName;
-    rp_path = props.apiVersion < VK_API_VERSION_1_3 || getenv("M3_VK11");
+    const char* vk11 = getenv("M3_VK11");   // set and not "0"
+    rp_path = props.apiVersion < VK_API_VERSION_1_3 || (vk11 && *vk11 && strcmp(vk11, "0"));
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &n, nullptr);
     std::vector<VkQueueFamilyProperties> qf(n);
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &n, qf.data());
@@ -94,12 +96,13 @@ bool VkRenderer::create_device(std::string& err) {
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
-    // the swapchain extension only when the device has it (headless lavapipe may not)
+    // the swapchain extension only with a window (it needs VK_KHR_surface on the instance)
+    // and when the device has it (headless lavapipe may not)
     uint32_t ne = 0;
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &ne, nullptr);
     std::vector<VkExtensionProperties> exts(ne);
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &ne, exts.data());
-    for (auto& e : exts) if (!strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) { dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dexts; }
+    for (auto& e : exts) if (want_swapchain && !strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) { dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dexts; }
     if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) { err = "Vulkan device could not be created"; return false; }
     vkGetDeviceQueue(dev, qfamily, 0, &queue);
     if (!rp_path) {   // looked up, not linked: the program also starts where only 1.1 is (Android before API 33)
@@ -118,7 +121,6 @@ bool VkRenderer::create_device(std::string& err) {
     vkCreateFence(dev, &fci, nullptr, &fence);
     VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     vkCreateSemaphore(dev, &sci, nullptr, &sem_acquire);
-    vkCreateSemaphore(dev, &sci, nullptr, &sem_done);
     VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     smp.magFilter = smp.minFilter = VK_FILTER_NEAREST;
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -1122,6 +1124,10 @@ void VkRenderer::create_swapchain(int w, int h) {
     vkGetSwapchainImagesKHR(dev, swapchain, &n, nullptr);
     sc_images.resize(n);
     vkGetSwapchainImagesKHR(dev, swapchain, &n, sc_images.data());
+    for (VkSemaphore x : sem_done) vkDestroySemaphore(dev, x, nullptr);   // the device is idle here
+    sem_done.assign(n, VK_NULL_HANDLE);
+    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (VkSemaphore& x : sem_done) vkCreateSemaphore(dev, &sci, nullptr, &x);
     swapchain_bad = false;
 }
 
@@ -1129,6 +1135,8 @@ void VkRenderer::destroy_swapchain() {
     if (swapchain) vkDestroySwapchainKHR(dev, swapchain, nullptr);
     swapchain = VK_NULL_HANDLE;
     sc_images.clear();
+    for (VkSemaphore x : sem_done) vkDestroySemaphore(dev, x, nullptr);
+    sem_done.clear();
 }
 
 void VkRenderer::resize_swapchain(int w, int h) { want_w = w; want_h = h; swapchain_bad = true; }
@@ -1176,11 +1184,11 @@ void VkRenderer::present() {
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = 1; si.pWaitSemaphores = &sem_acquire; si.pWaitDstStageMask = &wait;
     si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
-    si.signalSemaphoreCount = 1; si.pSignalSemaphores = &sem_done;
+    si.signalSemaphoreCount = 1; si.pSignalSemaphores = &sem_done[idx];
     vkQueueSubmit(queue, 1, &si, fence);
     frame_pending = true;
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sem_done;
+    pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sem_done[idx];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &idx;
     VkResult pr = vkQueuePresentKHR(queue, &pi);
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) swapchain_bad = true;
@@ -1208,7 +1216,6 @@ void VkRenderer::shutdown() {
     vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
     vkDestroySampler(dev, sampler_nearest, nullptr);
     vkDestroySemaphore(dev, sem_acquire, nullptr);
-    vkDestroySemaphore(dev, sem_done, nullptr);
     vkDestroyFence(dev, fence, nullptr);
     vkDestroyCommandPool(dev, pool, nullptr);
     vkDestroyDevice(dev, nullptr);

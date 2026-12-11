@@ -108,6 +108,7 @@ private:
     // Vulkan 1.1 (vk_passes.cpp; TECHNICAL 17): render passes in place of
     // dynamic rendering. rp_path: a GPU without 1.3, or M3_VK11=1 (testing)
     bool rp_path = false;
+    bool want_swapchain = false;   // the instance has VK_KHR_surface (a window), not headless
     PFN_vkCmdBeginRendering pfn_begin_rendering = nullptr;
     PFN_vkCmdEndRendering pfn_end_rendering = nullptr;
     void begin_rendering(VkCommandBuffer cb, const VkRenderingInfo& ri);
@@ -214,7 +215,10 @@ private:
     std::vector<VkImage> sc_images;
     VkFormat sc_format = VK_FORMAT_UNDEFINED;
     VkExtent2D sc_extent{};
-    VkSemaphore sem_acquire = VK_NULL_HANDLE, sem_done = VK_NULL_HANDLE;
+    // sem_done: one per swapchain image (the presentation may still hold the last one: Vulkan's
+    // validation layer, 2026-12-11); sem_acquire is free again once the frame's fence is waited
+    VkSemaphore sem_acquire = VK_NULL_HANDLE;
+    std::vector<VkSemaphore> sem_done;
     bool swapchain_bad = false;
     int want_w = 0, want_h = 0;
 };
