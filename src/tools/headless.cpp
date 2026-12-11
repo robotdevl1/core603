@@ -581,6 +581,7 @@ int main(int argc, char** argv) {
     if (use_dome) {
         std::string e;
         const bool scud = scenery >= 0;
+        dome.fill_flipbook_holes = !scud;   // (as the window: the dome's pack only)
         const std::string pack = getenv("M3_PACK_IN") ? getenv("M3_PACK_IN") : scud ? m3::scud_scenery_path(scenery) : m3::dome_pack_path();   // debug: another pack
         if (!dome.load(pack, scud ? "data/scudplus/vrom.bin" : "data/daytona2/vrom.bin", e)) {
             fprintf(stderr, "--dome / --scenery: %s (make it with --make-dome / --make-scenery N)\n", e.c_str());

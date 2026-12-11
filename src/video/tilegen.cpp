@@ -74,6 +74,37 @@ void one_copy_unless_marquee(uint32_t* row, int width, int xoff, int lsx, uint32
         if ((x < x0 || x >= x0 + len) && row[x] != bg) row[x] = bg;
 }
 
+// Widescreen: a marquee kept going through the game's resets. ROLLING
+// START!!'s lines climb 5 a frame round the map's 512, but at the rolling
+// start's camera cut the game puts them back to 0 (453 -> 0, frame 3472 of
+// the dome run): in 4:3 the stencil has the banner hidden then, but wide
+// (every copy shown, the stencil left out) all the copies jumped ~58 pixels
+// on the third pass or so, and that frame, its value equal to the layer's
+// own x, the line was not taken as moved and the banner went out (the
+// maintainer, 2026-12-11). Per layer and line: the last value, its step,
+// and an offset that takes up a jump so the copies go on in step; one frame
+// whose value equals the register's keeps a moving line moving.
+//
+// Its end: after the last pass the game holds the lines' value (453) with
+// the stencil hiding the whole line for about a second (3666-3724), then
+// turns the line scroll off. Wide, the copies stood still wherever they
+// were. Now (the maintainer: "nice if it ended in the centre") a held line
+// whose stencil hides it all goes on at its own speed until a copy's art
+// is in the middle of the picture (`art`: measured once from the line as
+// drawn wide), stops there and stays till the game takes the line down
+// (3684-3723; under a step short). The maintainer: the speed must not change (an easing in was
+// tried first). Only a line the board once showed whole
+// (`centre`: the values while its stencil was all open, 485-510; also the
+// fallback target) and only while the board hides it all: a held line the
+// board still shows is left as it is.
+struct MarqueeTrack {
+    int last = -1, step = 0, offset = 0, still = 0;
+    bool moving = false;
+    int open_first = -1, open_last = -1, centre = -1;   // values while the stencil showed the whole line
+    int art = -1;      // the line's art in the map: its middle (the widest gap's opposite), once seen drawn wide
+};
+MarqueeTrack marquee[4][TileGen::H];
+
 // wrap: the tile map's width as the sides of a wide picture see it: 512
 // (the map itself), or 496 (the arcade's picture again, its 16 hidden
 // columns skipped)
@@ -108,12 +139,53 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
         // off its box; TECHNICAL.md 11). The table keeps stale values once
         // it is off.
         const bool line_mode = (data & 0x8000) && !(debug & 24);
-        const int lsx = line_mode ? le16(chars + 0xf6000 + 2 * (layer * 0x200 + y)) & 0x1ff : sx;
-        const bool rs = lsx != sx;   // moved by its line
+        int lsx = line_mode ? le16(chars + 0xf6000 + 2 * (layer * 0x200 + y)) & 0x1ff : sx;
+        bool rs = lsx != sx;   // moved by its line
         uint32_t m = le32(chars + 0xf7000 + 4 * (y & 0x1ff));
         uint16_t rowmask = uint16_t((layer & 2) ? m : (m >> 16));
         if (layer & 1) rowmask ^= 0xffff;
         if (debug & 2) rowmask = 0xffff;
+        if (row_lsx) {   // widescreen, the layer's own drawing: the marquee kept in step (MarqueeTrack)
+            MarqueeTrack& m = marquee[layer & 3][y];
+            if (!line_mode) m = {};
+            else {
+                if (lsx != m.last) {
+                    const int d = (lsx - m.last) & 0x1ff;
+                    if (m.last >= 0 && m.moving && m.step && std::abs(d - m.step) > 2)
+                        m.offset = (m.offset + m.last + m.step - lsx) & 0x1ff;   // a jump: the copies go on where they were going
+                    else if (m.last >= 0) m.step = d;
+                    m.last = lsx;
+                    if (rowmask == 0xffff && rs) {   // the board shows the whole line: where a copy is whole on the screen
+                        if (m.open_first < 0) m.open_first = lsx;
+                        m.open_last = lsx;
+                    } else if (m.open_first >= 0) {
+                        m.centre = (m.open_first + (((m.open_last - m.open_first) & 0x1ff) >> 1)) & 0x1ff;
+                        m.open_first = m.open_last = -1;
+                    }
+                } else if (m.moving && m.step && rs && !rowmask && m.centre >= 0) {
+                    // held, all hidden: on to the centre, then still. The
+                    // centre: the art's middle in the middle of the picture
+                    // (or, not yet seen, the stencil's open values, to its
+                    // 32-pixel columns)
+                    const int target = m.art >= 0 ? (m.art - TileGen::W / 2) & 0x1ff : m.centre;
+                    const int at = (lsx + m.offset) & 0x1ff;
+                    const bool back = m.step > 256;   // (a line going the other way)
+                    const int left = back ? (at - target) & 0x1ff : (target - at) & 0x1ff;
+                    // at its own speed throughout (the maintainer: no change of
+                    // speed), stopping on the last whole step before the art
+                    // is centred (under a step short: no shorter step at the end)
+                    const int step = back ? 512 - m.step : m.step;
+                    const int go = left >= step ? step : 0;
+                    m.offset = (m.offset + (back ? -go : go)) & 0x1ff;
+                }
+                // (drawn once a game frame, and again for a picture or a new width)
+                m.still = rs ? 0 : m.still + 1;
+                m.moving = rs || (m.moving && m.still <= 1);
+                if (!m.moving) m.offset = 0, m.step = 0;
+            }
+            rs = m.moving;
+            if (rs) lsx = (lsx + m.offset) & 0x1ff;
+        }
         // widescreen: a line the line scroll moves (ROLLING START!!, a
         // marquee repeating every 512) is drawn whole, its stencil left out:
         // the stencil's own 512 repeat would cut it into pieces past the
@@ -180,7 +252,21 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
             }
             dx += run;
         }
-        if (moving && rs && row_lsx) row_lsx[y] = lsx;
+        if (moving && rs && row_lsx) {
+            row_lsx[y] = lsx;
+            MarqueeTrack& mt = marquee[layer & 3][y];
+            if (mt.art == -1 && line_mode && width >= 512) {   // the art's middle, from the row as drawn (every map column in it)
+                bool on[512] = {};
+                for (int x = 0; x < width; x++) on[(lsx + x - xoff) & 0x1ff] |= dst[x] != 0;
+                int best = 0, best_end = -1;   // the widest run of empty columns, round the map
+                for (int x = 0, run = 0; x < 1024; x++) {
+                    run = on[x & 0x1ff] ? 0 : run + 1;
+                    if (run > best && run <= 512) best = run, best_end = x;
+                }
+                if (best >= 512) mt.art = -2;   // (nothing drawn: not looked at again)
+                else if (best > 0) mt.art = (best_end - best / 2 + 256) & 0x1ff;
+            }
+        }
     }
 }
 }
