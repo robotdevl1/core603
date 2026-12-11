@@ -38,6 +38,7 @@ static std::vector<uint8_t> read_file(const std::string& p) {
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
 }
 #include <chrono>
+#include <thread>
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -666,7 +667,19 @@ int main(int argc, char** argv) {
                 // M3_DRAW_NO_READ: only the last read back (the window's case: each draw waits for the one before)
                 static const bool no_read = getenv("M3_DRAW_NO_READ") != nullptr;
                 double cpu = 0;
-                for (int i = 0; i < n; i++) { gpu.draw(shown, &board->real3d, nullptr); cpu += gpu.cpu_ms; if (!no_read || i == n - 1) gpu.read_back(rgba); }
+                // M3_DRAW_GAP_MS: the CPU idle that long after each picture is done (the GPU's clock under a window's load)
+                static const int gap_ms = getenv("M3_DRAW_GAP_MS") ? atoi(getenv("M3_DRAW_GAP_MS")) : 0;
+                double gpu_ms = 0;
+                for (int i = 0; i < n; i++) {
+                    const auto d0 = std::chrono::steady_clock::now();
+                    gpu.draw(shown, &board->real3d, nullptr); cpu += gpu.cpu_ms;
+                    if (i == 0) gpu.gpu_draw_mean();
+                    if (!no_read || i == n - 1) gpu.read_back(rgba);
+                    gpu_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - d0).count();
+                    if (gap_ms) std::this_thread::sleep_for(std::chrono::milliseconds(gap_ms));
+                }
+                (void)gpu_ms;
+                if (const double g = gpu.gpu_draw_mean()) fprintf(stderr, "draw: the GPU's own time %.2f ms a picture (%d ms gaps; M3_LOG_GPU_TIME)\n", g, gap_ms);
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / std::max(n, 1);
                 fprintf(stderr, "draw: %.2f ms a picture (%dx%d, %s); the CPU's part %.2f ms\n", ms, gpu_w, gpu_h,
                         no_read ? "read back once" : "read back included", cpu / std::max(n, 1));

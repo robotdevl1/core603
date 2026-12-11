@@ -119,6 +119,15 @@ bool VkRenderer::create_device(std::string& err) {
     vkAllocateCommandBuffers(dev, &cai, &cmd);
     VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     vkCreateFence(dev, &fci, nullptr, &fence);
+    if (getenv("M3_LOG_GPU_TIME")) {   // debug: where a picture's time goes
+        VkPhysicalDeviceProperties pp;
+        vkGetPhysicalDeviceProperties(phys, &pp);
+        VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = 4;
+        if (pp.limits.timestampComputeAndGraphics && vkCreateQueryPool(dev, &qi, nullptr, &gt.pool) == VK_SUCCESS) {
+            gt.on = true; gt.period_ns = pp.limits.timestampPeriod;
+        } else fprintf(stderr, "gpu time: no timestamps on this GPU\n");
+    }
     VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     vkCreateSemaphore(dev, &sci, nullptr, &sem_acquire);
     VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -252,6 +261,10 @@ bool VkRenderer::create_pipelines(std::string& err) {
   }
 
     VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
+    pipe_filter = filter_now();
+    const VkSpecializationMapEntry spec_entry{0, 0, sizeof(int32_t)};
+    const int32_t spec_filter = pipe_filter;
+    const VkSpecializationInfo spec{1, &spec_entry, sizeof spec_filter, &spec_filter};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
@@ -260,6 +273,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = model ? mv : lv; st[0].pName = "main";
         st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = model ? mf : lf; st[1].pName = "main";
+        if (model) st[1].pSpecializationInfo = &spec;
         VkVertexInputBindingDescription vb{0, sizeof(SceneVertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription va[9] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, pos)},
@@ -475,6 +489,11 @@ void VkRenderer::destroy_pass_pipelines() {
     }
 }
 
+int VkRenderer::filter_now() const {
+    static const int filter_env = getenv("M3_TEX_FILTER") ? atoi(getenv("M3_TEX_FILTER")) : -1;   // debug: RenderSettings::texture_filter
+    return std::clamp(filter_env >= 0 ? filter_env : settings.texture_filter, 0, 2);
+}
+
 void VkRenderer::set_output(const RenderSettings& s) {
     static const int msaa_env = getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : -1;   // debug: RenderSettings::msaa
     const VkSampleCountFlagBits want = samples_for(msaa_env >= 0 ? msaa_env : s.msaa);
@@ -531,6 +550,33 @@ void VkRenderer::set_layers(const uint32_t* below, const uint32_t* above, int w,
     layers_dirty = true;
 }
 
+static double gt_now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+void VkRenderer::gt_collect() {
+    if (!gt.on) return;
+    uint64_t t[2];
+    if (gt.draw_q && vkGetQueryPoolResults(dev, gt.pool, 0, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        gt.gpu_draw += double(t[1] - t[0]) * gt.period_ns * 1e-6; gt.gpu_draws++;
+    }
+    if (gt.blit_q && vkGetQueryPoolResults(dev, gt.pool, 2, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        gt.gpu_blit += double(t[1] - t[0]) * gt.period_ns * 1e-6; gt.gpu_blits++;
+    }
+    gt.draw_q = gt.blit_q = false;
+}
+
+void VkRenderer::gt_report() {
+    const double now = gt_now();
+    if (gt.t_start < 0) { gt = GpuTiming{gt.on, gt.pool, gt.period_ns, gt.draw_q, gt.blit_q}; gt.t_start = now; return; }
+    if (now - gt.t_start < 5000) return;
+    const double d = std::max<double>(1, double(gt.draws)), p = std::max<double>(1, double(gt.presents));
+    fprintf(stderr, "gpu time %dx%d msaa %d: %.1f pictures a second; draw: wait %.1f record %.1f ms, GPU %.1f ms; present: wait %.1f acquire %.1f call %.1f ms, GPU blit %.1f ms; sheets uploaded %llu times\n",
+            settings.width, settings.height, int(samples), double(gt.presents) * 1000 / (now - gt.t_start),
+            gt.wait_draw / d, gt.record / d, gt.gpu_draw / std::max<double>(1, double(gt.gpu_draws)),
+            gt.wait_present / p, gt.acquire / p, gt.present_call / p, gt.gpu_blit / std::max<double>(1, double(gt.gpu_blits)), (unsigned long long)gt.sheet_uploads);
+    gt.t_start = -1;
+    gt_report();
+}
+
 void VkRenderer::draw(const Scene* scene_p, Real3D* r_p, const UiFrame* ui) {
     bool changed = false;
     if (r_p) for (auto d : r_p->tex_dirty) if (d) { changed = true; break; }
@@ -539,8 +585,16 @@ void VkRenderer::draw(const Scene* scene_p, Real3D* r_p, const UiFrame* ui) {
 }
 
 void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16_t* sheet1, bool tex_changed, const UiFrame* ui) {
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
+    const double gt0 = gt.on ? gt_now() : 0;
+    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
+    if (filter_now() != pipe_filter) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
+        vkDeviceWaitIdle(dev);
+        destroy_pass_pipelines();
+        std::string err;
+        if (!create_pipelines(err) || !create_ui_pipeline(err)) fprintf(stderr, "%s\n", err.c_str());
+    }
     const auto cpu_t0 = std::chrono::steady_clock::now();   // cpu_ms
+    if (gt.on) { gt.wait_draw += gt_now() - gt0; gt.draws++; }
     // layer images (re)made at the needed width
     if (scene_p && layer_w > 0 && layer_w != layer_alloc_w) {
         vkDeviceWaitIdle(dev);
@@ -593,6 +647,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     uint8_t* sp = static_cast<uint8_t*>(staging.map);
     if (sheet_bytes) {
+        gt.sheet_uploads++;
         memcpy(sp, sheet0, 2048 * 1024 * 2);
         memcpy(sp + 2048 * 1024 * 2, sheet1, 2048 * 1024 * 2);
         if (graft) {
@@ -680,6 +735,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkResetCommandBuffer(cmd, 0);
     vkBeginCommandBuffer(cmd, &bi);
+    if (gt.on) { vkCmdResetQueryPool(cmd, gt.pool, 0, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, gt.pool, 0); }
     if (sheet_bytes) {
         barrier(cmd, sheets.img, sheets_ready ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 VK_IMAGE_ASPECT_COLOR_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, 4);
@@ -941,8 +997,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         static const float near_z = getenv("M3_NEAR") ? float(atof(getenv("M3_NEAR"))) : 0.001f;
         static const int light_env = getenv("M3_LIGHTING") ? atoi(getenv("M3_LIGHTING")) : -1;   // debug: RenderSettings::lighting
         const int lighting = light_env >= 0 ? light_env : settings.lighting;
-        static const int filter_env = getenv("M3_TEX_FILTER") ? atoi(getenv("M3_TEX_FILTER")) : -1;   // debug: RenderSettings::texture_filter
-        const int filter = filter_env >= 0 ? filter_env : settings.texture_filter;
+        const int filter = pipe_filter;   // (model.frag's FILTER; the push constant for its tests only)
         // the spotlight's ellipse in output pixels: the viewport keeps the
         // 4:3 picture's scale (kx, ky) about its centre however it is widened
         const bool spot_on = v.spot_rgb[0] + v.spot_rgb[1] + v.spot_rgb[2] > 0.0f;
@@ -1046,16 +1101,18 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     end_rendering(cmd);
     barrier(cmd, color.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    if (gt.on) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, 1); gt.draw_q = true; }
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
     VKCHECK(vkQueueSubmit(queue, 1, &si, fence));
     frame_pending = true;
     cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpu_t0).count();
+    if (gt.on) gt.record += cpu_ms;
 }
 
 void VkRenderer::read_back(std::vector<uint32_t>& rgba) {
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
+    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
     VkDeviceSize bytes = VkDeviceSize(settings.width) * settings.height * 4;
     ensure_buffer(readback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     vkResetFences(dev, 1, &fence);
@@ -1151,7 +1208,9 @@ void VkRenderer::resize_swapchain(int w, int h) { want_w = w; want_h = h; swapch
 
 void VkRenderer::present() {
     if (!surface) return;
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
+    double gt0 = gt.on ? gt_now() : 0;
+    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
+    if (gt.on) { const double t = gt_now(); gt.wait_present += t - gt0; gt0 = t; }
     if (swapchain_bad) {
         vkDeviceWaitIdle(dev);
         if (surface_lost) {
@@ -1171,6 +1230,7 @@ void VkRenderer::present() {
     }
     uint32_t idx = 0;
     VkResult ar = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, sem_acquire, VK_NULL_HANDLE, &idx);
+    if (gt.on) { const double t = gt_now(); gt.acquire += t - gt0; gt0 = t; }
     if (ar == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
     if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_ERROR_SURFACE_LOST_KHR) { swapchain_bad = true; return; }
     vkResetFences(dev, 1, &fence);
@@ -1178,6 +1238,7 @@ void VkRenderer::present() {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkResetCommandBuffer(cmd, 0);
     vkBeginCommandBuffer(cmd, &bi);
+    if (gt.on) { vkCmdResetQueryPool(cmd, gt.pool, 2, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, gt.pool, 2); }
     VkImage img = sc_images[idx];
     barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -1200,6 +1261,7 @@ void VkRenderer::present() {
     vkCmdBlitImage(cmd, color.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
     barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0);
+    if (gt.on) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, 3); gt.blit_q = true; }
     vkEndCommandBuffer(cmd);
     VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -1212,6 +1274,7 @@ void VkRenderer::present() {
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sem_done[idx];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &idx;
     VkResult pr = vkQueuePresentKHR(queue, &pi);
+    if (gt.on) { gt.present_call += gt_now() - gt0; gt.presents++; gt_report(); }
     if (pr == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || (pr == VK_SUBOPTIMAL_KHR && !sc_turned) || pr == VK_ERROR_SURFACE_LOST_KHR) swapchain_bad = true;
 }
@@ -1233,6 +1296,7 @@ void VkRenderer::shutdown() {
     vkDestroyDescriptorSetLayout(dev, ui_dsl, nullptr);
     vkDestroySampler(dev, sampler_linear, nullptr);
     vkDestroyPipelineLayout(dev, model_layout, nullptr);
+    if (gt.pool) vkDestroyQueryPool(dev, gt.pool, nullptr);
     vkDestroyPipelineLayout(dev, layer_layout, nullptr);
     vkDestroyDescriptorPool(dev, dpool, nullptr);
     vkDestroyDescriptorSetLayout(dev, dsl, nullptr);

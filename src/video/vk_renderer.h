@@ -88,6 +88,8 @@ public:
     void present();
     std::string device_name;
     bool vulkan11() const { return rp_path; }
+    // M3_LOG_GPU_TIME: the GPU's mean time on draw()'s work since the last call (0: not measured); restarts the mean
+    double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; return m; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
 private:
@@ -96,6 +98,8 @@ private:
 
     bool create_device(std::string& err);
     bool create_pipelines(std::string& err);
+    int filter_now() const;     // the texture filter drawn with (settings or M3_TEX_FILTER)
+    int pipe_filter = -1;       // the filter the model pipelines were made for (model.frag's FILTER)
     void create_targets();
     void destroy_targets();
     uint32_t mem_type(uint32_t bits, VkMemoryPropertyFlags props);
@@ -135,6 +139,18 @@ private:
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     bool frame_pending = false;
+    // M3_LOG_GPU_TIME=1 (TECHNICAL 17 "Phase 5c"): where a picture's time goes,
+    // a line every 5 s: the GPU's own time by timestamps, the CPU's waits
+    struct GpuTiming {
+        bool on = false;
+        VkQueryPool pool = VK_NULL_HANDLE;
+        double period_ns = 1;
+        bool draw_q = false, blit_q = false;   // queries written in the pending submit
+        double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0;
+        uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0;
+    } gt;
+    void gt_collect();          // after the fence: the finished submit's timestamps
+    void gt_report();
 
     RenderSettings settings;
     Image color, depth;

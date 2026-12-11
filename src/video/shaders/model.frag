@@ -14,13 +14,17 @@ layout(location = 6) in vec3 i_normal;
 layout(location = 8) in vec3 i_vpos;      // view space (point lights)
 layout(location = 9) flat in uint i_lights;   // the point lights within reach of this polygon (bits)
 layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and ambient's scales (TECHNICAL 5d)
-// opt: x texture filter (0 the arcade's bilinear, 1 smooth: the pixel's footprint,
+// opt: x texture filter (FILTER below decides; 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
 // z, w the spotlight's start and extent (depth); spot: its ellipse's centre
 // (output pixels) and 1 / radii; spotc: its colour, w 1 when on
 // lights: x the viewport's first point light, y how many (flame light, TECHNICAL 5d),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
+// the texture filter (opt.x's meaning) fixed when the pipelines are made: only
+// that filter's code is compiled in (the smooth and sharp filters' code made
+// the Adreno 630 take 1.6-3 times as long with the arcade filter; TECHNICAL 17 "Phase 5c")
+layout(constant_id = 0) const int FILTER = 0;
 layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
 // point lights: per light its view-space place and radius, its colour
 layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
@@ -224,9 +228,9 @@ void main() {
         vec2 dx = dFdx(i_uv), dy = dFdy(i_uv);
         float lx = length(dx), ly = length(dy);
         // sharp: wholly bicubic where a texel is 3 pixels or more, back to bilinear at 2
-        float up = pc.opt.x > 1.5 ? clamp(3.0 - 6.0 * max(lx, ly), 0.0, 1.0) : 0.0;
+        float up = FILTER == 2 ? clamp(3.0 - 6.0 * max(lx, ly), 0.0, 1.0) : 0.0;
         if (up > 0.0) t = mix(t, bicubic(i_uv, base, size, page, fmt), up);
-        if (pc.opt.x > 0.5 && max(lx, ly) > 1.25) {
+        if (FILTER >= 1 && max(lx, ly) > 1.25) {
             int nx = clamp(int(ceil(lx)), 1, 8), ny = clamp(int(ceil(ly)), 1, 8);
             while (nx * ny > 16) { if (nx >= ny) nx--; else ny--; }
             vec4 sum = vec4(0.0);
