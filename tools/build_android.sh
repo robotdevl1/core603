@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")/.."
 NDK_VERSION=30.0.16248370
-API=33   # Vulkan 1.3 names are in the NDK's libvulkan.so from 33 (TECHNICAL 17)
+API=31   # Android 12; the Vulkan 1.3 calls are looked up at run time (TECHNICAL 17)
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 NDK=${ANDROID_NDK_HOME:-$SDK/ndk/$NDK_VERSION}
 [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "NDK $NDK_VERSION not found at $NDK (TECHNICAL 17)."; exit 1; }

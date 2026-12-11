@@ -87,7 +87,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &fmt;
         VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-        gp.pNext = &ri;
+        pipeline_target(gp, ri, VK_SAMPLE_COUNT_1_BIT);
         gp.stageCount = 2; gp.pStages = st;
         gp.pVertexInputState = &vi; gp.pInputAssemblyState = &ia; gp.pViewportState = &vp;
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
@@ -163,7 +163,7 @@ void VkRenderer::draw_bloom(VkCommandBuffer cb) {
         VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         ri.renderArea = {{0, 0}, {uint32_t(bloom_w[level]), uint32_t(bloom_h[level])}};
         ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &a;
-        vkCmdBeginRendering(cb, &ri);
+        begin_rendering(cb, ri);
         VkViewport vp{0, 0, float(bloom_w[level]), float(bloom_h[level]), 0, 1};
         vkCmdSetViewport(cb, 0, 1, &vp);
         vkCmdSetScissor(cb, 0, 1, &ri.renderArea);
@@ -172,7 +172,7 @@ void VkRenderer::draw_bloom(VkCommandBuffer cb) {
         BloomPC pc{{1.0f / tw, 1.0f / th}, strength, mode};
         vkCmdPushConstants(cb, bloom_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdDraw(cb, 3, 1, 0, 0);
-        vkCmdEndRendering(cb);
+        end_rendering(cb);
     };
     const VkPipelineStageFlags ATT = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, FRAG = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     const VkAccessFlags W = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, RW = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,

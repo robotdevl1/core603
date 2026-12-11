@@ -83,6 +83,8 @@ public:
     // after draw(): show it on the window (letterboxed to the swapchain)
     void present();
     std::string device_name;
+    bool vulkan11() const { return rp_path; }
+    double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
 private:
     struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
@@ -103,6 +105,21 @@ private:
                  VkPipelineStageFlags src, VkAccessFlags srca, VkPipelineStageFlags dst, VkAccessFlags dsta, uint32_t layers = 1);
     void create_swapchain(int w, int h);
     void destroy_swapchain();
+    // Vulkan 1.1 (vk_passes.cpp; TECHNICAL 17): render passes in place of
+    // dynamic rendering. rp_path: a GPU without 1.3, or M3_VK11=1 (testing)
+    bool rp_path = false;
+    PFN_vkCmdBeginRendering pfn_begin_rendering = nullptr;
+    PFN_vkCmdEndRendering pfn_end_rendering = nullptr;
+    void begin_rendering(VkCommandBuffer cb, const VkRenderingInfo& ri);
+    void end_rendering(VkCommandBuffer cb);
+    void pipeline_target(VkGraphicsPipelineCreateInfo& gp, const VkPipelineRenderingCreateInfo& ri, VkSampleCountFlagBits s);
+    VkRenderPass render_pass(const void* key);
+    VkFormat view_format(VkImageView v) const;
+    void destroy_framebuffers();
+    void destroy_render_passes();
+    struct Framebuffer { VkFramebuffer fb; VkRenderPass rp; uint32_t n, w, h; VkImageView views[5]; };
+    std::vector<std::pair<std::string, VkRenderPass>> rp_cache;
+    std::vector<Framebuffer> fb_cache;
 
     VkInstance inst = VK_NULL_HANDLE;
     VkPhysicalDevice phys = VK_NULL_HANDLE;

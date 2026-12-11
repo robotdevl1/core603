@@ -603,7 +603,7 @@ int main(int argc, char** argv) {
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
         gpu.set_output(rs);
-        printf("GPU: %s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu_w, gpu_h, wide ? " widescreen" : "");
+        printf("GPU: %s%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
     }
     uint64_t last_3d = 0, frames_3d = 0;
     board->on_3d_frame = [&]() { frames_3d++; last_3d = board->frame; };
@@ -663,9 +663,13 @@ int main(int argc, char** argv) {
             if (const char* rep = getenv("M3_DRAW_REPEAT")) {   // debug: the time a picture takes to draw (GPU included)
                 int n = atoi(rep);
                 auto t0 = std::chrono::steady_clock::now();
-                for (int i = 0; i < n; i++) { gpu.draw(shown, &board->real3d, nullptr); gpu.read_back(rgba); }
+                // M3_DRAW_NO_READ: only the last read back (the window's case: each draw waits for the one before)
+                static const bool no_read = getenv("M3_DRAW_NO_READ") != nullptr;
+                double cpu = 0;
+                for (int i = 0; i < n; i++) { gpu.draw(shown, &board->real3d, nullptr); cpu += gpu.cpu_ms; if (!no_read || i == n - 1) gpu.read_back(rgba); }
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / std::max(n, 1);
-                fprintf(stderr, "draw: %.2f ms a picture (%dx%d, read back included)\n", ms, gpu_w, gpu_h);
+                fprintf(stderr, "draw: %.2f ms a picture (%dx%d, %s); the CPU's part %.2f ms\n", ms, gpu_w, gpu_h,
+                        no_read ? "read back once" : "read back included", cpu / std::max(n, 1));
             }
             write_png(name, rgba.data(), gpu_w, gpu_h);
             if (variants) {

@@ -1,4 +1,5 @@
-// Our Vulkan renderer (see vk_renderer.h). Vulkan 1.3, dynamic rendering.
+// Our Vulkan renderer (see vk_renderer.h). Vulkan 1.3, dynamic rendering;
+// on 1.1 GPUs render passes (vk_passes.cpp; TECHNICAL 17).
 #include "vk_renderer.h"
 #include "hud_spread.h"
 #include "scene.h"
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+#include <chrono>
 
 namespace m3 {
 
@@ -43,7 +45,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = uint32_t(instance_exts.size());
     ici.ppEnabledExtensionNames = instance_exts.data();
-    if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) { err = "Vulkan 1.3 instance could not be created"; return false; }
+    if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) { err = "Vulkan instance could not be created"; return false; }
     if (!create_device(err)) return false;
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa);
     if (!create_pipelines(err)) return false;
@@ -62,16 +64,18 @@ bool VkRenderer::create_device(std::string& err) {
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(devs[i], &p);
-        if (p.apiVersion < VK_API_VERSION_1_3) continue;
+        if (p.apiVersion < VK_API_VERSION_1_1) continue;   // 1.1: render passes (vk_passes.cpp)
         int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
         if (getenv("M3_GPU_CPU") && p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) score = 10;
+        score = score * 2 + (p.apiVersion >= VK_API_VERSION_1_3);   // a 1.3 GPU first among its kind
         if (score > best_score) { best = int(i); best_score = score; }
     }
-    if (best < 0) { err = "no Vulkan 1.3 GPU found"; return false; }
+    if (best < 0) { err = "no Vulkan 1.1 GPU found"; return false; }
     phys = devs[best];
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(phys, &props);
     device_name = props.deviceName;
+    rp_path = props.apiVersion < VK_API_VERSION_1_3 || getenv("M3_VK11");
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &n, nullptr);
     std::vector<VkQueueFamilyProperties> qf(n);
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &n, qf.data());
@@ -85,7 +89,7 @@ bool VkRenderer::create_device(std::string& err) {
     f13.dynamicRendering = VK_TRUE;
     f13.synchronization2 = VK_TRUE;
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    f2.pNext = &f13;
+    f2.pNext = rp_path ? nullptr : &f13;
     const char* dexts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
@@ -98,6 +102,11 @@ bool VkRenderer::create_device(std::string& err) {
     for (auto& e : exts) if (!strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) { dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dexts; }
     if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) { err = "Vulkan device could not be created"; return false; }
     vkGetDeviceQueue(dev, qfamily, 0, &queue);
+    if (!rp_path) {   // looked up, not linked: the program also starts where only 1.1 is (Android before API 33)
+        pfn_begin_rendering = PFN_vkCmdBeginRendering(vkGetDeviceProcAddr(dev, "vkCmdBeginRendering"));
+        pfn_end_rendering = PFN_vkCmdEndRendering(vkGetDeviceProcAddr(dev, "vkCmdEndRendering"));
+        if (!pfn_begin_rendering || !pfn_end_rendering) { err = "vkCmdBeginRendering not found"; return false; }
+    }
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pci.queueFamilyIndex = qfamily;
@@ -298,7 +307,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         ri.colorAttachmentCount = uint32_t(ncol); ri.pColorAttachmentFormats = cf;
         ri.depthAttachmentFormat = single ? VK_FORMAT_UNDEFINED : DEPTH_FMT;
         VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-        gp.pNext = &ri;
+        pipeline_target(gp, ri, ms.rasterizationSamples);
         gp.stageCount = 2; gp.pStages = st;
         gp.pVertexInputState = &vi; gp.pInputAssemblyState = &ia; gp.pViewportState = &vp;
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
@@ -385,7 +394,7 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &cf; ri.depthAttachmentFormat = DEPTH_FMT;
     VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-    gp.pNext = &ri;
+    pipeline_target(gp, ri, ms.rasterizationSamples);
     gp.stageCount = 2; gp.pStages = st;
     gp.pVertexInputState = &vi; gp.pInputAssemblyState = &ia; gp.pViewportState = &vp;
     gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
@@ -395,6 +404,7 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     // bloom's pass B (1 sample, no depth: TECHNICAL 5d "Bloom")
     ri.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    pipeline_target(gp, ri, ms.rasterizationSamples);
     ok = ok && vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe_ui_1x) == VK_SUCCESS;
     // the same for the background's own pass (no depth, no blending)
     cb.blendEnable = VK_FALSE;
@@ -437,6 +447,7 @@ void VkRenderer::create_targets() {
 }
 
 void VkRenderer::destroy_targets() {
+    destroy_framebuffers();   // (the 1.1 path's: they name the targets' views)
     free_image(color); free_image(depth); free_image(bg_img);
     if (color_ms.img) free_image(color_ms);
     color_ms = Image{};
@@ -527,6 +538,7 @@ void VkRenderer::draw(const Scene* scene_p, Real3D* r_p, const UiFrame* ui) {
 
 void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16_t* sheet1, bool tex_changed, const UiFrame* ui) {
     if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
+    const auto cpu_t0 = std::chrono::steady_clock::now();   // cpu_ms
     // layer images (re)made at the needed width
     if (scene_p && layer_w > 0 && layer_w != layer_alloc_w) {
         vkDeviceWaitIdle(dev);
@@ -729,7 +741,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         VkRenderingInfo bri{VK_STRUCTURE_TYPE_RENDERING_INFO};
         bri.renderArea = {{0, 0}, {uint32_t(bg_w), uint32_t(bg_h)}};
         bri.layerCount = 1; bri.colorAttachmentCount = 1; bri.pColorAttachments = &ba;
-        vkCmdBeginRendering(cmd, &bri);
+        begin_rendering(cmd, bri);
         VkViewport bvp{0, 0, float(bg_w), float(bg_h), 0, 1};
         VkRect2D bsc{{0, 0}, {uint32_t(bg_w), uint32_t(bg_h)}};
         vkCmdSetViewport(cmd, 0, 1, &bvp);
@@ -741,7 +753,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         VkDeviceSize bz = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &bz);
         vkCmdDraw(cmd, 6, 1, 0, 0);   // the first six vertices: the background quad
-        vkCmdEndRendering(cmd);
+        end_rendering(cmd);
         barrier(cmd, bg_img.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
@@ -750,7 +762,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (color_ms.img)
         barrier(cmd, color_ms.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-    barrier(cmd, depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT,
+    barrier(cmd, depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT,
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, 0, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
 
@@ -796,14 +808,14 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     static const float glow_self = getenv("M3_BLOOM_SELF") ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
     static const float glow_lit = getenv("M3_BLOOM_LIT") ? float(atof(getenv("M3_BLOOM_LIT"))) : 0.05f;
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {0.0f, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {uint32_t(settings.width), uint32_t(settings.height)}};
     ri.layerCount = 1;
     ri.colorAttachmentCount = bloom_on ? 2 : 1; ri.pColorAttachments = cas; ri.pDepthAttachment = &da;
-    vkCmdBeginRendering(cmd, &ri);
+    begin_rendering(cmd, ri);
 
     const float W = float(settings.width), H = float(settings.height);
     // the picture's box: the window, or narrower (max_aspect: bars at the sides)
@@ -986,7 +998,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     }
     if (bloom_on) {
         // pass A ends; the chain; pass B: the glow added, then the HUD and the UI
-        vkCmdEndRendering(cmd);
+        end_rendering(cmd);
         for (VkImage im : {color.img, glow.img})
             barrier(cmd, im, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
@@ -1000,7 +1012,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         VkRenderingInfo rb{VK_STRUCTURE_TYPE_RENDERING_INFO};
         rb.renderArea = ri.renderArea;
         rb.layerCount = 1; rb.colorAttachmentCount = 1; rb.pColorAttachments = &cb;
-        vkCmdBeginRendering(cmd, &rb);
+        begin_rendering(cmd, rb);
         vkCmdSetViewport(cmd, 0, 1, &full);
         vkCmdSetScissor(cmd, 0, 1, &full_sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_bloom_comp);
@@ -1029,7 +1041,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
         if (ui_n > first) vkCmdDraw(cmd, uint32_t(ui_n) - first, 1, first, 0);
     }
-    vkCmdEndRendering(cmd);
+    end_rendering(cmd);
     barrier(cmd, color.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     vkEndCommandBuffer(cmd);
@@ -1037,6 +1049,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
     VKCHECK(vkQueueSubmit(queue, 1, &si, fence));
     frame_pending = true;
+    cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpu_t0).count();
 }
 
 void VkRenderer::read_back(std::vector<uint32_t>& rgba) {
@@ -1184,6 +1197,7 @@ void VkRenderer::shutdown() {
     free_image(ui_atlas);
     destroy_pass_pipelines();
     destroy_bloom();
+    destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);
     vkDestroyDescriptorPool(dev, ui_dpool, nullptr);
     vkDestroyDescriptorSetLayout(dev, ui_dsl, nullptr);
