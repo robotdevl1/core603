@@ -5,6 +5,10 @@
 #include "d2_patches.h"
 #include "d2_eeprom.h"
 #include "../recomp/jit.h"
+#include "../platform/threads.h"
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <sys/stat.h>
 #include <cmath>
@@ -293,6 +297,9 @@ void Model3::reset() {
     drive.reset();
     audio.clear();
     sample_acc = 0;
+    snd_writes.clear();
+    snd_replies_due.clear();
+    snd_replies.clear();
 }
 
 void Model3::set_crom_bank(uint8_t v) {
@@ -359,12 +366,135 @@ namespace {
 double prof_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 
+// ---- the sound boards on a thread of their own: started at a frame's beginning
+// with the last frame's bytes, waited for at its end (so idle between frames)
+struct Model3::SoundWorker {
+    std::thread th;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool go = false, busy = false, quit = false;
+    std::vector<std::pair<int, uint8_t>> writes;    // the frame to run: the main CPU's bytes (line, byte)
+    std::vector<std::pair<int, uint8_t>> replies;   // its replies (line, byte)
+    std::vector<int16_t> out;                       // its samples
+};
+
+Model3::Model3() = default;
+
+Model3::~Model3() {
+    if (snd_worker) {
+        { std::lock_guard<std::mutex> l(snd_worker->mu); snd_worker->quit = true; }
+        snd_worker->cv.notify_all();
+        snd_worker->th.join();
+    }
+}
+
+void Model3::sound_line(int l, std::vector<int16_t>& out) {
+    // the sound board keeps pace, a line at a time (44100 / (57.52 * 424) samples)
+    const bool pr = profile;
+    double pt = pr ? prof_now() : 0;
+    auto lap = [&](double& part) { if (pr) { const double t = prof_now(); part += t - pt; pt = t; } };
+    sample_acc += double(SoundBoard::SAMPLE_RATE) / (FRAME_HZ * LINES);
+    int n = int(sample_acc);
+    sample_acc -= n;
+    size_t first = out.size() / 2;
+    sound.run(n, out);
+    if (sfx_volume < 0.999f)
+        for (size_t i = first * 2; i < out.size(); i++) out[i] = int16_t(float(out[i]) * sfx_volume);
+    lap(prof.sound);
+    dsb.run(n, out, first);   // the music board adds its stream on top
+    dsbz.run(n, out, first);
+    if (race_music.present()) {
+        const int want = race_tune && dsb.race_swapped() ? race_tune : 0;
+        if (want != race_tune_on) { race_music.next_track(want); race_tune_on = want; printf("music: Scud race tune %d (frame %llu, line %d)\n", want, (unsigned long long)frame, l); }
+        race_music.volume = dsb.volume * dsb.swap_level() * 2.0f;   // Scud's tunes ~half Daytona's level (1260-1790 rms against 2970)
+        race_music.run(n, out, first);
+    }
+    lap(prof.music);
+    if (special_sound && special_sound->alone() && (!special_sound->ready() || special_quiet < SPECIAL_QUIET)) {
+        special_mix.clear();
+        special_sound->run(n, special_mix);
+        special_quiet += uint64_t(n);
+        const float k = sfx_volume * special_volume;
+        for (size_t i = 0; i < special_mix.size() && first * 2 + i < out.size(); i++)
+            out[first * 2 + i] = int16_t(std::clamp(int(out[first * 2 + i]) + int(float(special_mix[i]) * k), -32768, 32767));
+    }
+    lap(prof.special);
+}
+
+uint8_t Model3::uart_reply() {
+    if (!snd_async) return sound.reply();
+    if (snd_replies.empty()) return 0;
+    const uint8_t b = snd_replies.front();
+    snd_replies.pop_front();
+    return b;
+}
+
+void Model3::sound_wait() {
+    if (!snd_async || !snd_worker) return;
+    SoundWorker& w = *snd_worker;
+    std::unique_lock<std::mutex> l(w.mu);
+    w.cv.wait(l, [&] { return !w.busy; });
+    audio.insert(audio.end(), w.out.begin(), w.out.end());
+    w.out.clear();
+    snd_replies_due.insert(snd_replies_due.end(), w.replies.begin(), w.replies.end());   // seen from the same lines next frame
+    w.replies.clear();
+}
+
 void Model3::run_frame() {
     const bool pr = profile;
     double pt = pr ? prof_now() : 0;
     auto lap = [&](double& part) { if (pr) { const double t = prof_now(); part += t - pt; pt = t; } };
     if (pr) prof.frames++;
+    const bool async = sound_thread && sound_enabled;
+    if (async != snd_async) {   // switched (the sound turned off for an unseen run): nothing carried over
+        snd_writes.clear();
+        snd_replies_due.clear();
+        snd_replies.clear();
+        snd_async = async;
+    }
+    if (snd_async) {
+        if (!snd_worker) {
+            snd_worker = std::make_unique<SoundWorker>();
+            snd_worker->th = std::thread([this] {
+                plat::name_thread("sound");
+                SoundWorker& w = *snd_worker;
+                std::unique_lock<std::mutex> l(w.mu);
+                for (;;) {
+                    w.cv.wait(l, [&] { return w.go || w.quit; });
+                    if (w.quit) return;
+                    w.go = false;
+                    l.unlock();
+                    size_t k = 0;
+                    for (int sl = 0; sl < LINES; sl++) {
+                        for (; k < w.writes.size() && w.writes[k].first <= sl; k++) {
+                            const uint8_t v = w.writes[k].second;
+                            sound.from_main(v); dsb.from_main(v); dsbz.from_main(v);
+                        }
+                        sound_line(sl, w.out);
+                        while (sound.reply_ready()) w.replies.push_back({sl, sound.reply()});
+                    }
+                    l.lock();
+                    w.busy = false;
+                    w.cv.notify_all();
+                }
+            });
+        }
+        // the last frame's bytes to the sound thread, which runs that frame while this one runs
+        SoundWorker& w = *snd_worker;
+        {
+            std::lock_guard<std::mutex> l(w.mu);
+            w.writes.swap(snd_writes);
+            w.go = w.busy = true;
+        }
+        w.cv.notify_all();
+        snd_writes.clear();
+    }
     for (line = 0; line < LINES; line++) {
+        // the sound board's replies from two frames back, at the line after the one that made them (as inline)
+        while (!snd_replies_due.empty() && snd_replies_due.front().first < line) {
+            snd_replies.push_back(snd_replies_due.front().second);
+            snd_replies_due.pop_front();
+        }
         // MAME: line 384 raises 0x02 (vblank), every other line raises 0x0C
         if (line == VISIBLE_LINES) { set_irq(0x02, true); vblank = true; }
         else set_irq(0x0c, true);
@@ -376,43 +506,21 @@ void Model3::run_frame() {
             if (sound_irq_enable && sound_timer_next < stop) stop = sound_timer_next;
             cpu.run(stop);
             if (pc_samples) { pc_samples->push_back(cpu.s.pc); if (pc_samples_cycles) pc_samples->push_back(uint32_t(cpu.cycles)); }
-            if (halted) return;
+            if (halted) { sound_wait(); return; }
             if (sound_irq_enable && cpu.cycles >= sound_timer_next) {
                 set_irq(0x40, true);
                 sound_timer_next += cpu_hz / 1000;
             }
         }
         lap(prof.cpu);
-        // the sound board keeps pace, a line at a time (44100 / (57.52 * 424) samples)
-        if (sound_enabled) {
-            sample_acc += double(SoundBoard::SAMPLE_RATE) / (FRAME_HZ * LINES);
-            int n = int(sample_acc);
-            sample_acc -= n;
-            size_t first = audio.size() / 2;
-            sound.run(n, audio);
-            if (sfx_volume < 0.999f)
-                for (size_t i = first * 2; i < audio.size(); i++) audio[i] = int16_t(float(audio[i]) * sfx_volume);
-            lap(prof.sound);
-            dsb.run(n, audio, first);   // the music board adds its stream on top
-            dsbz.run(n, audio, first);
-            if (race_music.present()) {
-                const int want = race_tune && dsb.race_swapped() ? race_tune : 0;
-                if (want != race_tune_on) { race_music.next_track(want); race_tune_on = want; printf("music: Scud race tune %d (frame %llu)\n", want, (unsigned long long)frame); }
-                race_music.volume = dsb.volume * dsb.swap_level() * 2.0f;   // Scud's tunes ~half Daytona's level (1260-1790 rms against 2970)
-                race_music.run(n, audio, first);
-            }
-            lap(prof.music);
-            if (special_sound && special_sound->alone() && (!special_sound->ready() || special_quiet < SPECIAL_QUIET)) {
-                special_mix.clear();
-                special_sound->run(n, special_mix);
-                special_quiet += uint64_t(n);
-                const float k = sfx_volume * special_volume;
-                for (size_t i = 0; i < special_mix.size() && first * 2 + i < audio.size(); i++)
-                    audio[first * 2 + i] = int16_t(std::clamp(int(audio[first * 2 + i]) + int(float(special_mix[i]) * k), -32768, 32767));
-            }
-            lap(prof.special);
+        if (sound_enabled && !snd_async) {
+            sound_line(line, audio);
+            if (pr) pt = prof_now();
         }
     }
+    for (auto& r : snd_replies_due) snd_replies.push_back(r.second);   // made on the last line
+    snd_replies_due.clear();
+    sound_wait();
     comm.end_frame();
     comm.log_end_frame();
     drive.run_frame(FRAME_HZ, inputs.analog[0]);   // the wheel's place: our steering (no motor turns it here)
@@ -541,8 +649,8 @@ uint64_t Model3::read64(uint32_t a, uint64_t mask) {
             for (int i = 0; i < 8; i++)
                 if ((mask >> (56 - i * 8)) & 0xff) {
                     uint8_t v;
-                    if (i & 1) v = uint8_t(0x85 | (sound.reply_ready() ? 0x02 : 0)); // TxRDY TxEMPTY DSR (+RxRDY)
-                    else v = sound.reply();
+                    if (i & 1) v = uint8_t(0x85 | (uart_ready() ? 0x02 : 0)); // TxRDY TxEMPTY DSR (+RxRDY)
+                    else v = uart_reply();
                     if (getenv("M3_LOG_UART")) fprintf(stderr, "uart r +%u = %02x frame %llu pc %08x\n", unsigned(b - 0xf0080000) + i, v, (unsigned long long)frame, cpu.s.pc);
                     r |= uint64_t(v) << (56 - i * 8);
                 }
@@ -665,7 +773,11 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
                 uint8_t v = uint8_t(data >> (56 - i * 8));
                 uint32_t off = (b - 0xf0080000) + uint32_t(i);
                 if (getenv("M3_LOG_UART")) fprintf(stderr, "uart w +%u = %02x frame %llu pc %08x\n", off, v, (unsigned long long)frame, cpu.s.pc);
-                if (off == 0) { set_irq(0x40, false); sound.from_main(v); dsb.from_main(v); dsbz.from_main(v); }
+                if (off == 0) {
+                    set_irq(0x40, false);
+                    if (snd_async) snd_writes.push_back({line, v});   // to the sound thread with the next frame
+                    else { sound.from_main(v); dsb.from_main(v); dsbz.from_main(v); }
+                }
                 else if (off == 4) {
                     if (v & 0x20) {
                         if (!sound_irq_enable) sound_timer_next = cpu.cycles + cpu_hz / 1000;

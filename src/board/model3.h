@@ -4,6 +4,9 @@
 // (Daytona USA 2) first, Step 1.5 (Scud Race Plus) later. TECHNICAL.md 2.
 #pragma once
 #include "../cpu/ppc.h"
+#include <cstdlib>
+#include <deque>
+#include <memory>
 #include "devices.h"
 #include "real3d.h"
 #include "sega5881.h"
@@ -147,6 +150,14 @@ public:
     bool sound_enabled = true;
     std::vector<int16_t> audio;      // stereo 44.1 kHz, filled by run_frame, drained by the app
     double sample_acc = 0;
+    // the sound boards on a thread of their own (TECHNICAL "The sound on its own
+    // thread"): they run frame N while the main CPU runs frame N+1; the main CPU's
+    // bytes reach them at the same line one frame later, their replies reach the main
+    // CPU at the same line two frames later. Idle outside run_frame, so everything
+    // else may touch them between frames. Off: M3_SOUND_INLINE=1 (the old way, as MAME).
+    bool sound_thread = !std::getenv("M3_SOUND_INLINE");
+    Model3();
+    ~Model3();
 
     // ppc::Bus
     uint8_t  io_r8(uint32_t a) override;
@@ -172,6 +183,17 @@ public:
     // (0 = never; frame + 1)
     std::vector<uint32_t> crom_touch;
 private:
+    // the sound thread's state (model3.cpp)
+    struct SoundWorker;
+    std::unique_ptr<SoundWorker> snd_worker;
+    bool snd_async = false;                                // this frame: the sound boards on their thread
+    std::vector<std::pair<int, uint8_t>> snd_writes;       // the main CPU's bytes this frame (line, byte)
+    std::deque<std::pair<int, uint8_t>> snd_replies_due;   // the sound board's replies for this frame (line, byte)
+    std::deque<uint8_t> snd_replies;                       // replies the main CPU may read
+    void sound_line(int l, std::vector<int16_t>& out);     // the sound boards run one line's samples into out
+    void sound_wait();                                     // the sound thread's frame finished, its output taken
+    bool uart_ready() const { return snd_async ? !snd_replies.empty() : sound.reply_ready(); }
+    uint8_t uart_reply();
     uint64_t read64(uint32_t a, uint64_t mask);
     uint32_t ram_watch = 0, ram_watch_len = 0;   // debug (M3_RAM_WATCH, interpreter only): accesses logged
     uint32_t rom_watch = 0, rom_watch_len = 0; unsigned long long rom_watch_from = 0;   // debug (M3_ROM_WATCH, interpreter only): fixed program ROM reads logged
