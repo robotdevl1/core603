@@ -128,6 +128,13 @@ struct NativeCtx {
     void (*wr)(NativeCtx*, uint32_t ea, uint64_t v, uint32_t size, uint32_t idx, uint32_t pc);
     uint32_t synced;   // instructions already ticked by rd / wr
     uint32_t io;       // the block left after a device access
+    // what translated code calls and the float constants it reads, here
+    // rather than as imports or data items: no address outside the code is
+    // baked into it, so it can be kept between starts (TECHNICAL 8 "The kept code")
+    double (*sqrt_fn)(double);
+    uint32_t (*fctiw_fn)(double, uint32_t);
+    double k[4] = {0.0, 1.0, 2147483648.0, -2147483649.0};
+    const void* helpers;   // rec::helper_table(): the prelude's helpers, for blocks that call them (ppc_emit.h)
 };
 struct NativeEntry {
     uint32_t (*fn)(NativeCtx*) = nullptr;   // runs k instructions, returns k (ppc_emit.h)

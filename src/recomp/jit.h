@@ -33,6 +33,10 @@ public:
     uint64_t blocks_ready = 0, blocks_asked = 0, blocks_dropped = 0, invalidations = 0;
     uint64_t checked = 0, check_failures = 0, from_cache = 0;
     double compile_seconds = 0;   // on the worker thread
+    // the kept code (code-<os>-<arch>.bin beside the cache): blocks loaded at
+    // start, blocks whose code could not be kept, the load's time
+    uint64_t code_loaded = 0, code_not_kept = 0;
+    double code_load_seconds = 0;
     void wait_idle();             // tests: until every request is compiled
     // the board powers on again (before its RAM is cleared): every block
     // made goes back to waiting (parked) with its code compiled, ready again
@@ -46,11 +50,23 @@ public:
     uint32_t run_checked(ppc::Cpu& c, ppc::NativeEntry& e, uint32_t pc) override;
 
 private:
-    struct Request { uint32_t pc, serial; std::vector<uint32_t> ops; };
+    // indirect: compiled with the helpers called through the context (ppc_emit.h)
+    struct Request { uint32_t pc, serial; std::vector<uint32_t> ops; bool indirect = false; };
     struct Result { uint32_t pc, serial; std::vector<uint32_t> ops; void* fn; };
     // blocks compiled ahead from the cache, waiting for their code to be in memory
     std::unordered_map<uint32_t, std::vector<Result>> parked;
     std::string cache_path;
+    // the machine code of every block made, kept between starts (TECHNICAL 8
+    // "The kept code"): the code areas (MIR's maps, or the one map loaded),
+    // and per block where its code starts in them
+    struct KeptBlock { uint32_t pc; std::vector<uint32_t> ops; uint32_t region, off; uint64_t hash; bool indirect; };
+    struct Region { const uint8_t* p; size_t len; };
+    std::string code_path;   // empty: none (M3_NO_CODE_CACHE)
+    std::vector<Region> regions;
+    std::vector<KeptBlock> kept;
+    bool kept_new = false;   // code made since the file was read: written at the end
+    void load_code();
+    void save_code();
     std::unordered_map<uint32_t, std::vector<std::vector<uint32_t>>> known;   // every block made (pc -> its words)
     std::vector<uint32_t> order;   // the pcs of `known`, in the order first made
     bool remember(uint32_t pc, const std::vector<uint32_t>& ops);

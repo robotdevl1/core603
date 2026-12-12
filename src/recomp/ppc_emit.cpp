@@ -6,6 +6,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 namespace rec {
 
@@ -124,8 +125,15 @@ std::string prelude(const Layout& L) {
     auto def = [&](const char* n, uint32_t v) { snprintf(b, sizeof b, "#define %s %u\n", n, v); s += b; };
     s += "typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;\n"
          "typedef signed char s8; typedef short s16; typedef int s32; typedef long long s64;\n"
+         "struct hp { u32 (*bs32)(u32); u32 (*bs16)(u32); u64 (*bs64)(u64); u32 (*ld32)(u8*); u32 (*ld16)(u8*); u64 (*ld64)(u8*);\n"
+         "  void (*st32)(u8*, u32); void (*st16)(u8*, u32); void (*st64)(u8*, u64); double (*fromf)(u32); u32 (*tof)(double);\n"
+         "  u64 (*dbits)(double); double (*bitsd)(u64); double (*rs)(double); u32 (*fprf)(double); u32 (*clz32)(u32);\n"
+         "  int (*codehit)(const u8*, u32, u32); };\n"
          "struct ctx { u8* st; u8** rp; u8** wp; const u8* cb; u32 tbf; void* cpu;\n"
-         "  u64 (*rd)(struct ctx*, u32, u32, u32, u32); void (*wr)(struct ctx*, u32, u64, u32, u32, u32); u32 synced, io; };\n";
+         "  u64 (*rd)(struct ctx*, u32, u32, u32, u32); void (*wr)(struct ctx*, u32, u64, u32, u32, u32); u32 synced, io;\n"
+         "  double (*sqrt_fn)(double); u32 (*fctiw_fn)(double, u32); double k[4]; const struct hp* h; };\n"
+         "#define sqrt(x) c->sqrt_fn(x)\n"
+         "#define K0 (c->k[0])\n#define K1 (c->k[1])\n#define K2P31 (c->k[2])\n#define KM2P31M1 (c->k[3])\n";
     def("O_R", L.r); def("O_F", L.f); def("O_PC", L.pc); def("O_LR", L.lr); def("O_CTR", L.ctr); def("O_CR", L.cr);
     def("O_MSR", L.msr); def("O_FPSCR", L.fpscr); def("O_SO", L.xer_so); def("O_OV", L.xer_ov); def("O_CA", L.xer_ca);
     def("O_BC", L.xer_bc); def("O_SRR0", L.srr0); def("O_SRR1", L.srr1); def("O_SPRG", L.sprg); def("O_DAR", L.dar);
@@ -137,36 +145,72 @@ std::string prelude(const Layout& L) {
          "#define SD(o) (*(double*)(st + (o)))\n"
          "union fu { u32 u; float f; };\n"
          "union du { u64 u; double d; };\n"
-         "double sqrt(double);\n"
-         "u32 d2_fctiw(double, u32);\n"
-         "static inline u32 bs32(u32 v) { return (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24); }\n"
-         "static inline u32 bs16(u32 v) { return ((v >> 8) & 0xffu) | ((v << 8) & 0xff00u); }\n"
-         "static inline u64 bs64(u64 v) { return ((u64)bs32((u32)v) << 32) | bs32((u32)(v >> 32)); }\n"
-         "static inline u32 ld32(u8* p) { return bs32(*(u32*)p); }\n"
-         "static inline u32 ld16(u8* p) { return bs16(*(u16*)p); }\n"
-         "static inline u64 ld64(u8* p) { return bs64(*(u64*)p); }\n"
-         "static inline void st32(u8* p, u32 v) { *(u32*)p = bs32(v); }\n"
-         "static inline void st16(u8* p, u32 v) { *(u16*)p = (u16)bs16(v); }\n"
-         "static inline void st64(u8* p, u64 v) { *(u64*)p = bs64(v); }\n"
-         "static inline double fromf(u32 u) { union fu x; x.u = u; return (double)x.f; }\n"
-         "static inline u32 tof(double d) { union fu x; x.f = (float)d; return x.u; }\n"
-         "static inline u64 dbits(double d) { union du x; x.d = d; return x.u; }\n"
-         "static inline double bitsd(u64 u) { union du x; x.u = u; return x.d; }\n"
-         "static inline double rs(double d) { return (double)(float)d; }\n"
-         "static inline u32 fprf(double d) {\n"
+         "#define AI static inline\n"
+         "AI u32 bs32(u32 v) { return (v >> 24) | ((v >> 8) & 0xff00u) | ((v << 8) & 0xff0000u) | (v << 24); }\n"
+         "AI u32 bs16(u32 v) { return ((v >> 8) & 0xffu) | ((v << 8) & 0xff00u); }\n"
+         "AI u64 bs64(u64 v) { return ((u64)bs32((u32)v) << 32) | bs32((u32)(v >> 32)); }\n"
+         "AI u32 ld32(u8* p) { return bs32(*(u32*)p); }\n"
+         "AI u32 ld16(u8* p) { return bs16(*(u16*)p); }\n"
+         "AI u64 ld64(u8* p) { return bs64(*(u64*)p); }\n"
+         "AI void st32(u8* p, u32 v) { *(u32*)p = bs32(v); }\n"
+         "AI void st16(u8* p, u32 v) { *(u16*)p = (u16)bs16(v); }\n"
+         "AI void st64(u8* p, u64 v) { *(u64*)p = bs64(v); }\n"
+         "AI double fromf(u32 u) { union fu x; x.u = u; return (double)x.f; }\n"
+         "AI u32 tof(double d) { union fu x; x.f = (float)d; return x.u; }\n"
+         "AI u64 dbits(double d) { union du x; x.d = d; return x.u; }\n"
+         "AI double bitsd(u64 u) { union du x; x.u = u; return x.d; }\n"
+         "AI double rs(double d) { return (double)(float)d; }\n"
+         "AI u32 fprf(double d) {\n"
          "  u64 b = dbits(d); u32 e = (u32)(b >> 52) & 0x7ffu; u64 m = b & 0xfffffffffffffull; u32 ng = (u32)(b >> 63);\n"
          "  if (e == 0x7ffu) return m ? 0x11u : (ng ? 0x09u : 0x05u);\n"
          "  if (e == 0) return m == 0 ? (ng ? 0x12u : 0x02u) : (ng ? 0x18u : 0x14u);\n"
          "  return ng ? 0x08u : 0x04u;\n}\n"
-         "static inline u32 clz32(u32 v) { u32 n = 0; if (!v) return 32; while (!(v & 0x80000000u)) { v <<= 1; n++; } return n; }\n"
-         "static inline int codehit(const u8* cb, u32 ea, u32 len) {\n"
-         "  u32 l, e; if (ea >= 0x800000u) return 0; e = (ea + len - 1) >> 6;\n"
-         "  for (l = ea >> 6; l <= e; l++) if ((cb[l >> 3] >> (l & 7)) & 1) return 1;\n"
-         "  return 0;\n}\n";
+         "AI u32 clz32(u32 v) { u32 n = 0; if (!v) return 32; while (!(v & 0x80000000u)) { v <<= 1; n++; } return n; }\n"
+         // len <= 128 (stmw's most): three 64-byte lines at most, so no loop
+         "AI int codehit(const u8* cb, u32 ea, u32 len) {\n"
+         "  u32 a = ea >> 6, b = (ea + len - 1) >> 6, m = (a + b) >> 1; if (ea >= 0x800000u) return 0;\n"
+         "  return ((cb[a >> 3] >> (a & 7)) | (cb[m >> 3] >> (m & 7)) | (cb[b >> 3] >> (b & 7))) & 1;\n}\n";
     return s;
 }
 
 namespace {
+// the prelude's helpers, the same in C++ (helper_table)
+struct Hp {
+    uint32_t (*bs32)(uint32_t); uint32_t (*bs16)(uint32_t); uint64_t (*bs64)(uint64_t);
+    uint32_t (*ld32)(uint8_t*); uint32_t (*ld16)(uint8_t*); uint64_t (*ld64)(uint8_t*);
+    void (*st32)(uint8_t*, uint32_t); void (*st16)(uint8_t*, uint32_t); void (*st64)(uint8_t*, uint64_t);
+    double (*fromf)(uint32_t); uint32_t (*tof)(double); uint64_t (*dbits)(double); double (*bitsd)(uint64_t);
+    double (*rs)(double); uint32_t (*fprf)(double); uint32_t (*clz32)(uint32_t); int (*codehit)(const uint8_t*, uint32_t, uint32_t);
+};
+uint32_t h_bs32(uint32_t v) { return __builtin_bswap32(v); }
+uint32_t h_bs16(uint32_t v) { return ((v >> 8) & 0xffu) | ((v << 8) & 0xff00u); }
+uint64_t h_bs64(uint64_t v) { return __builtin_bswap64(v); }
+uint32_t h_ld32(uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return __builtin_bswap32(v); }
+uint32_t h_ld16(uint8_t* p) { uint16_t v; memcpy(&v, p, 2); return h_bs16(v); }
+uint64_t h_ld64(uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return __builtin_bswap64(v); }
+void h_st32(uint8_t* p, uint32_t v) { v = __builtin_bswap32(v); memcpy(p, &v, 4); }
+void h_st16(uint8_t* p, uint32_t v) { uint16_t w = uint16_t(h_bs16(v)); memcpy(p, &w, 2); }
+void h_st64(uint8_t* p, uint64_t v) { v = __builtin_bswap64(v); memcpy(p, &v, 8); }
+double h_fromf(uint32_t u) { float f; memcpy(&f, &u, 4); return double(f); }
+uint32_t h_tof(double d) { float f = float(d); uint32_t u; memcpy(&u, &f, 4); return u; }
+uint64_t h_dbits(double d) { uint64_t u; memcpy(&u, &d, 8); return u; }
+double h_bitsd(uint64_t u) { double d; memcpy(&d, &u, 8); return d; }
+double h_rs(double d) { return double(float(d)); }
+uint32_t h_fprf(double d) {
+    uint64_t b = h_dbits(d); uint32_t e = uint32_t(b >> 52) & 0x7ffu; uint64_t m = b & 0xfffffffffffffull; uint32_t ng = uint32_t(b >> 63);
+    if (e == 0x7ffu) return m ? 0x11u : (ng ? 0x09u : 0x05u);
+    if (e == 0) return m == 0 ? (ng ? 0x12u : 0x02u) : (ng ? 0x18u : 0x14u);
+    return ng ? 0x08u : 0x04u;
+}
+uint32_t h_clz32(uint32_t v) { return v ? uint32_t(__builtin_clz(v)) : 32u; }
+int h_codehit(const uint8_t* cb, uint32_t ea, uint32_t len) {
+    uint32_t a = ea >> 6, b = (ea + len - 1) >> 6, m = (a + b) >> 1;
+    if (ea >= 0x800000u) return 0;
+    return ((cb[a >> 3] >> (a & 7)) | (cb[m >> 3] >> (m & 7)) | (cb[b >> 3] >> (b & 7))) & 1;
+}
+const Hp hp_table{h_bs32, h_bs16, h_bs64, h_ld32, h_ld16, h_ld64, h_st32, h_st16, h_st64, h_fromf, h_tof,
+                  h_dbits, h_bitsd, h_rs, h_fprf, h_clz32, h_codehit};
+const char* const hp_names[] = {"bs32", "bs16", "bs64", "ld32", "ld16", "ld64", "st32", "st16", "st64", "fromf", "tof", "dbits", "bitsd", "rs", "fprf", "clz32", "codehit"};
 
 struct Emitter {
     const Layout& L;
@@ -720,7 +764,7 @@ void Emitter::op59(uint32_t op) {
     case 20: d = "rs(" + a + " - " + b + ")"; break;
     case 21: d = "rs(" + a + " + " + b + ")"; break;
     case 22: d = "rs(sqrt(" + b + "))"; break;
-    case 24: d = "rs(1.0 / " + b + ")"; break;
+    case 24: d = "rs(K1 / " + b + ")"; break;
     case 25: d = "rs(" + a + " * " + c + ")"; break;
     case 28: d = "rs(" + a + " * " + c + " - " + b + ")"; break;
     case 29: d = "rs(" + a + " * " + c + " + " + b + ")"; break;
@@ -744,11 +788,11 @@ void Emitter::op63(uint32_t op) {
         case 21: d = a + " + " + b; break;
         case 22: d = "sqrt(" + b + ")"; break;
         case 23:   // fsel: no flags
-            E("%s = (%s >= 0.0) ? %s : %s;", fw(rd).c_str(), a.c_str(), c.c_str(), b.c_str());
+            E("%s = (%s >= K0) ? %s : %s;", fw(rd).c_str(), a.c_str(), c.c_str(), b.c_str());
             if (op & 1) set_cr1();
             return;
         case 25: d = a + " * " + c; break;
-        case 26: d = "1.0 / sqrt(" + b + ")"; break;
+        case 26: d = "K1 / sqrt(" + b + ")"; break;
         case 28: d = a + " * " + c + " - " + b; break;
         case 29: d = a + " * " + c + " + " + b; break;
         case 30: d = "-(" + a + " * " + c + " - " + b + ")"; break;
@@ -773,11 +817,11 @@ void Emitter::op63(uint32_t op) {
     case 12: E("%s = rs(%s);", fw(rd).c_str(), fr(rb).c_str()); fpres(fr(rd)); break;
     case 14:
         flush_fl();   // reads RN
-        E("%s = bitsd(0xfff8000000000000ull | d2_fctiw(%s, %s & 3u));", fw(rd).c_str(), fr(rb).c_str(), FPSCR());
+        E("%s = bitsd(0xfff8000000000000ull | c->fctiw_fn(%s, %s & 3u));", fw(rd).c_str(), fr(rb).c_str(), FPSCR());
         break;
     case 15:
-        E("{ double b = %s; s32 v; if (b != b) v = (s32)0x80000000u; else if (b >= 2147483648.0) v = 0x7fffffff;", fr(rb).c_str());
-        E("  else if (b <= -2147483649.0) v = (s32)0x80000000u; else v = (s32)(s64)b; %s = bitsd(0xfff8000000000000ull | (u32)v); }",
+        E("{ double b = %s; s32 v; if (b != b) v = (s32)0x80000000u; else if (b >= K2P31) v = 0x7fffffff;", fr(rb).c_str());
+        E("  else if (b <= KM2P31M1) v = (s32)0x80000000u; else v = (s32)(s64)b; %s = bitsd(0xfff8000000000000ull | (u32)v); }",
           fw(rd).c_str());
         break;
     case 38: flush_fl(); E("fpscr |= %s;", hex(0x80000000u >> rd).c_str()); FPSCRW(); break;
@@ -817,7 +861,11 @@ void Emitter::op63(uint32_t op) {
 
 } // namespace
 
-void emit_block(std::string& out, const char* name, uint32_t pc, const uint32_t* ops, int n, const Layout& L) {
+const void* helper_table() { return &hp_table; }
+
+void emit_block(std::string& out, const char* name, uint32_t pc, const uint32_t* ops, int n, const Layout& L, bool indirect) {
+    if (indirect)
+        for (const char* h : hp_names) { out += "#define "; out += h; out += " c->h->"; out += h; out += "\n"; }
     Emitter e(L, pc);
     for (int i = 0; i < n; i++) {
         e.idx = i;
@@ -861,6 +909,8 @@ void emit_block(std::string& out, const char* name, uint32_t pc, const uint32_t*
     if (e.ctr_w) out += "  S32(O_CTR) = ctr;\n";
     if (e.fpscr_w) out += "  S32(O_FPSCR) = fpscr;\n";
     out += "  S32(O_PC) = npc;\n  return n;\n}\n";
+    if (indirect)
+        for (const char* h : hp_names) { out += "#undef "; out += h; out += "\n"; }
 }
 
 } // namespace rec

@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Windows build checked under Wine against the Linux build (TECHNICAL 16).
 # Needs build/ (Linux) and build-win/ (tools/build_windows.sh), wine, roms/.
-#   tools/dev/win_check.sh [import|race|jit|window|all]   (default all)
+#   tools/dev/win_check.sh [import|race|jit|kept|window|all]   (default all)
 # Prints one line a check: same / DIFFERENT; work in out/win/.
 cd "$(dirname "$0")/../.."
 W=out/win; mkdir -p $W
@@ -33,6 +33,11 @@ if [ $what = import ] || [ $what = all ]; then
 fi
 if [ $what = race ] || [ $what = all ]; then echo "race, interpreter:"; race interp M3_NO_JIT=1; fi
 if [ $what = jit ] || [ $what = all ]; then echo "race, recompiler (all compiled first):"; race jit M3_JIT_WAIT=1 M3_NO_JIT_CACHE=1; fi
+if [ $what = kept ] || [ $what = all ]; then   # the kept code (cache/<set>/code-win-x86_64.bin): made, then loaded
+    echo "race, recompiler, the kept code made:"; race kept1 M3_JIT_WAIT=1
+    echo "race, recompiler, the kept code loaded:"; race kept2 M3_JIT_WAIT=1 M3_JIT_TIMES=1
+    grep -h "kept code" $W/kept2-win.log | tr -d '\r'
+fi
 if [ $what = window ] || [ $what = all ]; then
     echo "window (menu at 3 s, race picture at frame 3400): $W/window/"
     rm -rf $W/window; mkdir -p $W/window/s/dayto2pe
