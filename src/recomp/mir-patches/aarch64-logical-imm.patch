@@ -1,0 +1,137 @@
+diff --git a/mir-gen-aarch64.c b/mir-gen-aarch64.c
+index 61ae678f..c4ede70c 100644
+--- a/mir-gen-aarch64.c
++++ b/mir-gen-aarch64.c
+@@ -1303,6 +1303,8 @@ struct pattern {
+      Sr -- any immediate for right 32-bit shift (0-31)
+      SL -- any immediate for left 64-bit shift (0-63)
+      Sl -- any immediate for left 32-bit shift (0-31)
++     G -- immediate for 64-bit logical insn (and/orr/eor bitmask immediate)
++     g -- immediate for 32-bit logical insn (and/orr/eor bitmask immediate)
+      L - reference or label as the 1st or 2nd op which can be present by signed 26-bit pc offset
+      (in 4 insn bytes) l - label as the 1st op which can be present by signed 19-bit pc offset (in
+      4 insn bytes)
+@@ -1325,6 +1327,7 @@ struct pattern {
+      M = 1st or 2nd operand is (8-,16-,32-,64-bit) mem with base, scaled imm12 disp [10..21]
+      S - immr[16..21]  for right shift SR/Sr
+      SL, Sl - immr[16..21] and imms[10..15] for left shift SL/Sl
++     G, g - N[22], immr[16..21] and imms[10..15] of the 3rd op 64-bit/32-bit bitmask immediate
+ 
+      Z[0-3] -- n-th 16-bit immediate[5..20] from Z[0-3] and its shift [21..22]
+      N[0-3] -- n-th 16-bit immediate[5..20] from N[0-3] and its shift [21..22]
+@@ -1799,13 +1802,19 @@ static const struct pattern patterns[] = {
+ 
+   // ??? adding shift, negate, immediate
+   {MIR_AND, "r r r", "8a000000:ffe0fc00 rd0 rn1 rm2"},  /* and Rd,Rn,Rm */
++  {MIR_AND, "r r G", "92000000:ff800000 rd0 rn1 G"}, /* and Rd,Rn,#bitmask */
+   {MIR_ANDS, "r r r", "0a000000:ffe0fc00 rd0 rn1 rm2"}, /* and Wd,Wn,Wm */
++  {MIR_ANDS, "r r g", "12000000:ff800000 rd0 rn1 g"}, /* and Wd,Wn,#bitmask */
+ 
+   {MIR_OR, "r r r", "aa000000:ffe0fc00 rd0 rn1 rm2"},  /* orr Rd,Rn,Rm */
++  {MIR_OR, "r r G", "b2000000:ff800000 rd0 rn1 G"}, /* orr Rd,Rn,#bitmask */
+   {MIR_ORS, "r r r", "2a000000:ffe0fc00 rd0 rn1 rm2"}, /* orr Wd,Wn,Wm */
++  {MIR_ORS, "r r g", "32000000:ff800000 rd0 rn1 g"}, /* orr Wd,Wn,#bitmask */
+ 
+   {MIR_XOR, "r r r", "ca000000:ffe0fc00 rd0 rn1 rm2"},  /* eor Rd,Rn,Rm */
++  {MIR_XOR, "r r G", "d2000000:ff800000 rd0 rn1 G"}, /* eor Rd,Rn,#bitmask */
+   {MIR_XORS, "r r r", "4a000000:ffe0fc00 rd0 rn1 rm2"}, /* eor Wd,Wn,Wm */
++  {MIR_XORS, "r r g", "52000000:ff800000 rd0 rn1 g"}, /* eor Wd,Wn,#bitmask */
+ 
+   // ??? can we add scale
+   {MIR_I2F, "r r", "9e220000:ffff0000 vd0 rn1"},  /* scvtf Sd,Rn */
+@@ -1959,6 +1968,43 @@ static int rshift_const (int64_t v, int short_p) {
+   return v < 0 || v > 63 || (short_p && v > 31) ? -1 : v;
+ }
+ 
++/* Return TRUE if V (its low 32 bits if SHORT_P) is a logical insn bitmask
++   immediate: a rotated run of ones repeated in elements of 2, 4, ..., 64 bits.
++   Return its N, immr and imms fields then.  */
++static int mask_ones_p (uint64_t v) { return v != 0 && ((v + 1) & v) == 0; }
++static int shifted_mask_p (uint64_t v) { return v != 0 && mask_ones_p ((v - 1) | v); }
++static int logical_const_p (uint64_t v, int short_p, int *n, int *immr, int *imms) {
++  unsigned size = 64, rot, ones;
++  uint64_t mask;
++
++  if (short_p) {
++    v &= 0xffffffff;
++    v |= v << 32;
++  }
++  if (v == 0 || v == ~(uint64_t) 0) return FALSE;
++  while (size > 2) {
++    unsigned half = size / 2;
++    uint64_t hmask = ((uint64_t) 1 << half) - 1;
++    if ((v & hmask) != ((v >> half) & hmask)) break;
++    size = half;
++  }
++  mask = size == 64 ? ~(uint64_t) 0 : ((uint64_t) 1 << size) - 1;
++  v &= mask;
++  if (shifted_mask_p (v)) {
++    rot = __builtin_ctzll (v);
++    ones = __builtin_popcountll (v);
++  } else {
++    v |= ~mask;
++    if (!shifted_mask_p (~v)) return FALSE;
++    rot = 64 - __builtin_clzll (~v); /* the run of ones wraps: it starts after the zeros */
++    ones = __builtin_popcountll (v) - (64 - size);
++  }
++  *immr = (size - rot) & (size - 1);
++  *imms = ((~(size - 1) << 1) | (ones - 1)) & 0x3f;
++  *n = size == 64;
++  return TRUE;
++}
++
+ /* Return immr and imms for left 64-bit or 32-bit (if SHORT_P) shift
+    by V.  If the shift can not be represented, return FALSE. */
+ static int lshift_const_p (int64_t v, int short_p, int *immr, int *imms) {
+@@ -2132,6 +2178,14 @@ static int pattern_match_p (gen_ctx_t gen_ctx, const struct pattern *pat, MIR_in
+       }
+       break;
+     }
++    case 'G':
++    case 'g': {
++      int n, immr, imms;
++
++      if (op.mode != MIR_OP_INT && op.mode != MIR_OP_UINT) return FALSE;
++      if (!logical_const_p (op.u.u, start_ch == 'g', &n, &immr, &imms)) return FALSE;
++      break;
++    }
+     case 'l':
+       if (op.mode != MIR_OP_LABEL) return FALSE;
+       break;
+@@ -2249,7 +2303,7 @@ static void out_insn (gen_ctx_t gen_ctx, MIR_insn_t insn, const char *replacemen
+     int d; /* hex_value () result: -1 ends a digit run, so not a char (unsigned on linux) */
+     uint32_t opcode = 0, opcode_mask = 0xffffffff;
+     int rd = -1, rn = -1, rm = -1, ra = -1, disp = -1, scale = -1;
+-    int immr = -1, imms = -1, imm16 = -1, imm16_shift = -1, imm12 = -1, imm12_shift = -1;
++    int bitmask_n = -1, immr = -1, imms = -1, imm16 = -1, imm16_shift = -1, imm12 = -1, imm12_shift = -1;
+     MIR_op_t op;
+     int label_ref_num = -1, switch_table_addr_p = FALSE;
+ 
+@@ -2402,6 +2456,16 @@ static void out_insn (gen_ctx_t gen_ctx, MIR_insn_t insn, const char *replacemen
+         }
+         break;
+       }
++      case 'G':
++      case 'g': {
++        int flag;
++
++        op = insn->ops[2];
++        gen_assert (op.mode == MIR_OP_INT || op.mode == MIR_OP_UINT);
++        flag = logical_const_p (op.u.u, start_ch == 'g', &bitmask_n, &immr, &imms);
++        gen_assert (flag);
++        break;
++      }
+       case 'i': {
+         p++;
+         gen_assert (hex_value (*p) >= 0);
+@@ -2469,6 +2533,10 @@ static void out_insn (gen_ctx_t gen_ctx, MIR_insn_t insn, const char *replacemen
+       opcode |= immr << 16;
+       opcode_mask = check_and_set_mask (opcode_mask, 0x3f << 16);
+     }
++    if (bitmask_n >= 0) {
++      opcode |= bitmask_n << 22;
++      opcode_mask = check_and_set_mask (opcode_mask, 1 << 22);
++    }
+     if (imms >= 0) {
+       gen_assert (imms < (1 << 6));
+       opcode |= imms << 10;
