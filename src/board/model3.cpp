@@ -374,6 +374,7 @@ struct Model3::SoundWorker {
     std::mutex mu;
     std::condition_variable cv;
     bool go = false, busy = false, quit = false;
+    double work_s = 0;   // this frame's work (under mu)
     std::vector<std::pair<int, uint8_t>> writes;    // the frame to run: the main CPU's bytes (line, byte)
     std::vector<std::pair<int, uint8_t>> replies;   // its replies (line, byte)
     std::vector<int16_t> out;                       // its samples
@@ -434,7 +435,13 @@ void Model3::sound_wait() {
     if (!snd_async || !snd_worker) return;
     SoundWorker& w = *snd_worker;
     std::unique_lock<std::mutex> l(w.mu);
-    w.cv.wait(l, [&] { return !w.busy; });
+    if (w.busy) {
+        const double t = prof_now();
+        w.cv.wait(l, [&] { return !w.busy; });
+        snd_wait_s += prof_now() - t;
+    }
+    snd_work_s += w.work_s;
+    w.work_s = 0;
     audio.insert(audio.end(), w.out.begin(), w.out.end());
     w.out.clear();
     snd_replies_due.insert(snd_replies_due.end(), w.replies.begin(), w.replies.end());   // seen from the same lines next frame
@@ -458,6 +465,7 @@ void Model3::run_frame() {
             snd_worker = std::make_unique<SoundWorker>();
             snd_worker->th = std::thread([this] {
                 plat::name_thread("sound");
+                plat::pin_thread(plat::parse_cpus(getenv("M3_SOUND_CPU")));
                 SoundWorker& w = *snd_worker;
                 std::unique_lock<std::mutex> l(w.mu);
                 for (;;) {
@@ -465,6 +473,7 @@ void Model3::run_frame() {
                     if (w.quit) return;
                     w.go = false;
                     l.unlock();
+                    const double t0 = prof_now();
                     size_t k = 0;
                     for (int sl = 0; sl < LINES; sl++) {
                         for (; k < w.writes.size() && w.writes[k].first <= sl; k++) {
@@ -474,7 +483,9 @@ void Model3::run_frame() {
                         sound_line(sl, w.out);
                         while (sound.reply_ready()) w.replies.push_back({sl, sound.reply()});
                     }
+                    const double t1 = prof_now();
                     l.lock();
+                    w.work_s += t1 - t0;
                     w.busy = false;
                     w.cv.notify_all();
                 }

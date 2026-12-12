@@ -9,6 +9,10 @@
 namespace plat {
 // this thread's name, as tools (top -H, the dump) show it (15 characters at most on Linux)
 void name_thread(const char* name);
+// keep this thread on these cores (Linux / Android; false where not done, Windows)
+bool pin_thread(const std::vector<int>& cpus);
+// a list of cores "4,5-7" (an M3_*_CPU switch); empty when none or not readable
+std::vector<int> parse_cpus(const char* s);
 
 struct ThreadTime {
     long id = 0;

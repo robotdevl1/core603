@@ -192,6 +192,10 @@ private:
     std::deque<uint8_t> snd_replies;                       // replies the main CPU may read
     void sound_line(int l, std::vector<int16_t>& out);     // the sound boards run one line's samples into out
     void sound_wait();                                     // the sound thread's frame finished, its output taken
+public:
+    double snd_wait_s = 0;   // seconds the board waited for the sound thread so far (the slow-play report)
+    double snd_work_s = 0;   // seconds the sound thread worked so far (its frames)
+private:
     bool uart_ready() const { return snd_async ? !snd_replies.empty() : sound.reply_ready(); }
     uint8_t uart_reply();
     uint64_t read64(uint32_t a, uint64_t mask);

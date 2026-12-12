@@ -1,6 +1,7 @@
 // Threads and the machine's load (threads.h).
 #include "threads.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -11,6 +12,7 @@
 #include <malloc.h>
 #include <dirent.h>
 #include <pthread.h>
+#include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -28,6 +30,8 @@ void name_thread(const char* name) {
     MultiByteToWideChar(CP_UTF8, 0, name, -1, w, 64);
     fn(GetCurrentThread(), w);
 }
+
+bool pin_thread(const std::vector<int>&) { return false; }
 
 std::vector<ThreadTime> thread_times() { return {}; }
 
@@ -64,6 +68,13 @@ void name_thread(const char* name) {
     char n[16];
     snprintf(n, sizeof n, "%s", name);
     pthread_setname_np(pthread_self(), n);
+}
+
+bool pin_thread(const std::vector<int>& cpus) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int c : cpus) if (c >= 0 && c < CPU_SETSIZE) CPU_SET(c, &set);
+    return !cpus.empty() && sched_setaffinity(0, sizeof set, &set) == 0;   // 0: this thread
 }
 
 namespace {
@@ -187,4 +198,21 @@ std::string machine_report() {
 
 #endif
 
+} // namespace plat
+
+namespace plat {
+std::vector<int> parse_cpus(const char* s) {
+    std::vector<int> v;
+    while (s && *s) {
+        char* e;
+        long a = strtol(s, &e, 10);
+        if (e == s) return {};
+        long b = a;
+        if (*e == '-') { s = e + 1; b = strtol(s, &e, 10); if (e == s) return {}; }
+        for (long c = a; c <= b && c < 1024; c++) v.push_back(int(c));
+        s = *e == ',' ? e + 1 : e;
+        if (*e && *e != ',') return {};
+    }
+    return v;
+}
 } // namespace plat

@@ -460,6 +460,7 @@ void Jit::wait_idle() {
 }
 
 void Jit::work() {
+    plat::pin_thread(plat::parse_cpus(getenv("M3_JIT_CPU")));
 #ifdef __linux__
     // below the game: compiling may wait, the game may not
     setpriority(PRIO_PROCESS, pid_t(syscall(SYS_gettid)), getenv("M3_JIT_NICE") ? atoi(getenv("M3_JIT_NICE")) : 10);
