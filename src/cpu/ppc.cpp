@@ -172,10 +172,12 @@ void Cpu::run(uint64_t target) {
                             if (b->last_bc) {
                                 uint32_t bpc = bpc0 + 4 * (b->len - 1u);
                                 // a short branch back: maybe a poll loop, which the skip must see turn by turn
+                                // (a loop the skip can never take, a CTR loop or one not
+                                // pure, has last_bc cleared: the chain goes through it)
                                 if (npc < bpc && bpc - npc <= 32) {
                                     tick(pending);
                                     pending = 0;
-                                    if (skip_polls) skip_poll_loop(bpc, target);
+                                    if (skip_polls && skip_poll_loop(bpc, target)) b->last_bc = 0;
                                     break;
                                 }
                             }
@@ -246,41 +248,50 @@ void Cpu::run(uint64_t target) {
 // changes, which happen at the end of the run slice (the board's events),
 // at DEC passing zero, or at `wake_at` (a device's busy end). Jump the time
 // there in whole turns; the loop then runs on and sees it.
-void Cpu::skip_poll_loop(uint32_t branch_pc, uint64_t target) {
+// A rotated loop (a register read before the turn writes it, e.g. `cmplw
+// r2,r0; lbz r2,0(r3); beq`) is pure too once a turn leaves every register
+// and CR as they were (a fixed point, tested before each skip), if it reads
+// no timer: every turn after is the same one until memory changes.
+// Returns true if the loop can never be skipped (a CTR loop, a bcl, not pure).
+bool Cpu::skip_poll_loop(uint32_t branch_pc, uint64_t target) {
     const uint32_t head = s.pc;
     const uint64_t n = (branch_pc - head) / 4 + 1;
     const uint32_t op = bus->r32(branch_pc);
-    if (!(((op >> 21) & 31) & 4) || (op & 1)) { poll_branch = 0; return; }   // CTR loops, bcl
+    if (!(((op >> 21) & 31) & 4) || (op & 1)) { poll_branch = 0; return true; }   // CTR loops, bcl
     bool again = poll_branch == branch_pc && cycles - poll_cycles == n && bus->io_reads == poll_io;
     poll_branch = branch_pc;
     poll_cycles = cycles;
     poll_io = bus->io_reads;
-    if (!again) return;
+    if (!again) return false;
     // an exception waiting to be taken (DEC passed zero in this very turn,
     // or the line is up): it comes first, at the next instruction
-    if ((s.msr & MSR_EE) && (dec_pending || irq_line)) return;
-    bool pure;
+    if ((s.msr & MSR_EE) && (dec_pending || irq_line)) return false;
+    uint8_t pure;
     if (head == last_verdict_head) pure = last_verdict;
     else {
     auto it = poll_verdict.find(head);
     if (it == poll_verdict.end()) {
         static const char* only = getenv("M3_POLL_ONLY");   // debug: skip only the loop at this head (hex)
-        bool ok = poll_loop_pure(head, branch_pc) && (!only || strtoul(only, nullptr, 16) == head);
-        if (getenv("M3_POLL_LOG")) fprintf(stderr, "poll loop %08x-%08x: %s\n", head, branch_pc, ok ? "skipped" : "not pure");
-        it = poll_verdict.emplace(head, ok).first;
+        uint8_t v = poll_loop_pure(head, branch_pc);
+        if (only && strtoul(only, nullptr, 16) != head) v = POLL_NO;
+        static const bool log = getenv("M3_POLL_LOG") != nullptr;
+        if (log) fprintf(stderr, "poll loop %08x-%08x: %s\n", head, branch_pc,
+                         v == POLL_PURE ? "skipped" : v == POLL_FIXED ? "skipped when at a fixed point" : "not pure");
+        it = poll_verdict.emplace(head, v).first;
     }
     pure = it->second;
     last_verdict_head = head;
     last_verdict = pure;
     }
-    if (!pure) return;
+    if (pure == POLL_NO) return true;
+    if (pure == POLL_FIXED && !fixed_point(head, branch_pc)) return false;
     uint64_t limit = target;
     if (wake_at > cycles && wake_at < limit) limit = wake_at;
     if ((s.msr & MSR_EE) && int32_t(s.dec) >= 0)
         limit = std::min<uint64_t>(limit, cycles + uint64_t(s.dec) * tb_divider);
-    if (limit <= cycles + n) return;
+    if (limit <= cycles + n) return false;
     uint64_t k = (limit - cycles) / n;
-    if (k == 0) return;
+    if (k == 0) return false;
     // The exit may come from time alone (a delay on the time base, a
     // timeout): the body is pure, so try one turn as if k turns had passed
     // and put everything back. The first exiting turn is found by halving;
@@ -293,7 +304,7 @@ void Cpu::skip_poll_loop(uint32_t branch_pc, uint64_t target) {
             if (exits_after(head, branch_pc, mid)) hi = mid; else lo = mid;
         }
         k = lo;
-        if (k == 0) return;
+        if (k == 0) return false;
     }
     static const uint64_t log_from = getenv("M3_SKIP_LOG") ? strtoull(getenv("M3_SKIP_LOG"), nullptr, 0) : ~0ull;   // debug: from this cycle
     if (cycles >= log_from)
@@ -303,6 +314,7 @@ void Cpu::skip_poll_loop(uint32_t branch_pc, uint64_t target) {
     tick(uint32_t(std::min<uint64_t>(k * n, 0x7fffffffu)));
     poll_skipped += k * n;
     poll_cycles = cycles;
+    return false;
 }
 
 // would the loop leave on the turn after `turns` more turns? (state restored)
@@ -329,55 +341,79 @@ bool Cpu::exits_after(uint32_t head, uint32_t branch_pc, uint64_t turns) {
     return out;
 }
 
-bool Cpu::poll_loop_pure(uint32_t head, uint32_t branch_pc) {
+// does one turn from here leave every register and CR unchanged, without a
+// device read or an exit? (state restored; no tick: the loop reads no timer)
+bool Cpu::fixed_point(uint32_t head, uint32_t branch_pc) {
+    State saved = s;
+    uint64_t io = bus->io_reads;
+    s.pc = head;
+    while (s.pc >= head && s.pc <= branch_pc) {
+        uint32_t pc = s.pc, op = bus->r32(pc);
+        s.pc = pc + 4;
+        step(op);
+        if (pc == branch_pc) break;
+    }
+    bool same = s.pc == head && bus->io_reads == io && s.cr == saved.cr &&
+                memcmp(s.r, saved.r, sizeof s.r) == 0;
+    s = saved;
+    bus->io_reads = io;
+    return same;
+}
+
+uint8_t Cpu::poll_loop_pure(uint32_t head, uint32_t branch_pc) {
     // pass 0 finds every register the loop writes; pass 1 checks each read:
     // a register the loop writes must already be written this turn (else it
     // carries a value from turn to turn: a counter, a pointer)
+    // (or, with no timer read, carried: pure at a fixed point)
     uint32_t written = 0;
+    bool carried = false, timer = false;
     for (int pass = 0; pass < 2; pass++) {
         uint32_t fresh = 0;
         for (uint32_t a = head; a < branch_pc; a += 4) {
             uint32_t w = bus->r32(a);
             uint32_t po = w >> 26, d = (w >> 21) & 31, ra = (w >> 16) & 31, rb = (w >> 11) & 31;
-            auto src_ok = [&](uint32_t r) { return pass == 0 || !(written & (1u << r)) || (fresh & (1u << r)); };
+            auto src_ok = [&](uint32_t r) {
+                if (pass == 1 && (written & (1u << r)) && !(fresh & (1u << r))) carried = true;
+                return true;
+            };
             auto set = [&](uint32_t r) { if (pass == 0) written |= 1u << r; fresh |= 1u << r; };
             switch (po) {
             case 16: {                                                                 // bc: only an exit out of the loop
                 uint32_t t = a + uint32_t(int32_t(int16_t(w & 0xfffc)));
-                if ((w & 3) || !(d & 4) || (t >= head && t <= branch_pc)) return false;
+                if ((w & 3) || !(d & 4) || (t >= head && t <= branch_pc)) return POLL_NO;
                 break;
             }
-            case 10: case 11: if (!src_ok(ra)) return false; break;                   // cmpli, cmpi
-            case 14: case 15: if (ra && !src_ok(ra)) return false; set(d); break;     // addi, addis (li, lis)
+            case 10: case 11: if (!src_ok(ra)) return POLL_NO; break;                   // cmpli, cmpi
+            case 14: case 15: if (ra && !src_ok(ra)) return POLL_NO; set(d); break;     // addi, addis (li, lis)
             case 24: case 25: case 28: case 29: case 21:                              // ori, oris, andi., andis., rlwinm
-                if (!src_ok(d)) return false;
+                if (!src_ok(d)) return POLL_NO;
                 set(ra);
                 break;
             case 32: case 34: case 40: case 42:                                       // lwz, lbz, lhz, lha
-                if (ra && !src_ok(ra)) return false;
+                if (ra && !src_ok(ra)) return POLL_NO;
                 set(d);
                 break;
             case 31: {
                 uint32_t xo = (w >> 1) & 0x3ff;
                 switch (xo) {
-                case 0: case 32: if (!src_ok(ra) || !src_ok(rb)) return false; break;              // cmp, cmpl
-                case 40: case 266: if (!src_ok(ra) || !src_ok(rb)) return false; set(d); break;   // subf, add
-                case 28: case 444: case 316: if (!src_ok(d) || !src_ok(rb)) return false; set(ra); break; // and, or, xor
-                case 339: { uint32_t spr = ((w >> 16) & 31) | ((w >> 6) & 0x3e0); if (spr != 22) return false; set(d); break; } // mfdec
-                case 371: set(d); break;                                                           // mftb
+                case 0: case 32: if (!src_ok(ra) || !src_ok(rb)) return POLL_NO; break;              // cmp, cmpl
+                case 40: case 266: if (!src_ok(ra) || !src_ok(rb)) return POLL_NO; set(d); break;   // subf, add
+                case 28: case 444: case 316: if (!src_ok(d) || !src_ok(rb)) return POLL_NO; set(ra); break; // and, or, xor
+                case 339: { uint32_t spr = ((w >> 16) & 31) | ((w >> 6) & 0x3e0); if (spr != 22) return POLL_NO; timer = true; set(d); break; } // mfdec
+                case 371: timer = true; set(d); break;                                                     // mftb
                 case 23: case 87: case 279:                                                        // lwzx, lbzx, lhzx
-                    if ((ra && !src_ok(ra)) || !src_ok(rb)) return false;
+                    if ((ra && !src_ok(ra)) || !src_ok(rb)) return POLL_NO;
                     set(d);
                     break;
-                default: return false;
+                default: return POLL_NO;
                 }
                 break;
             }
-            default: return false;
+            default: return POLL_NO;
             }
         }
     }
-    return true;
+    return !carried ? POLL_PURE : timer ? POLL_NO : POLL_FIXED;
 }
 
 uint32_t Cpu::mfspr(uint32_t spr) {

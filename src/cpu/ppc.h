@@ -224,15 +224,17 @@ private:
     inline void st32(uint32_t a, uint32_t v) { bus->w32(a, v); code_check(a, 4); }
     inline void st64(uint32_t a, uint64_t v) { bus->w64(a, v); code_check(a, 8); }
     uint32_t skip_delay_loop(uint32_t pc, uint32_t op, uint64_t target);
-    void skip_poll_loop(uint32_t branch_pc, uint64_t target);
-    bool poll_loop_pure(uint32_t head, uint32_t branch_pc);
+    bool skip_poll_loop(uint32_t branch_pc, uint64_t target);
+    enum : uint8_t { POLL_NO = 0, POLL_PURE = 1, POLL_FIXED = 2 };   // poll_loop_pure's verdicts
+    uint8_t poll_loop_pure(uint32_t head, uint32_t branch_pc);
+    bool fixed_point(uint32_t head, uint32_t branch_pc);
     bool exits_after(uint32_t head, uint32_t branch_pc, uint64_t turns);
     // the poll-loop skip: the last short backward branch taken and when
     uint32_t poll_branch = 0;
     uint64_t poll_cycles = 0, poll_io = 0;
-    std::unordered_map<uint32_t, bool> poll_verdict;   // loop head -> pure
+    std::unordered_map<uint32_t, uint8_t> poll_verdict;   // loop head -> POLL_*
     uint32_t last_verdict_head = ~0u;                  // the last one looked up
-    bool last_verdict = false;
+    uint8_t last_verdict = POLL_NO;
     bool skip_loops = getenv("M3_NO_LOOP_SKIP") == nullptr; // the delay-loop fast path (on)
     bool skip_polls = getenv("M3_NO_POLL_SKIP") == nullptr; // the poll-loop fast path (on)
     inline void set_cr0(uint32_t v) {
