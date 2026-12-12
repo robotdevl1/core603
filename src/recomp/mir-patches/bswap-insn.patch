@@ -1,0 +1,253 @@
+diff --git a/c2mir/c2mir.c b/c2mir/c2mir.c
+index 8dd9e817..aa931add 100644
+--- a/c2mir/c2mir.c
++++ b/c2mir/c2mir.c
+@@ -3613,6 +3613,8 @@ static macro_call_t try_param_macro_call (c2m_ctx_t c2m_ctx, macro_t m, token_t
+ #define PROP_SET "__builtin_prop_set"
+ #define PROP_EQ "__builtin_prop_eq"
+ #define PROP_NE "__builtin_prop_ne"
++#define BSWAP32 "__builtin_bswap32"
++#define BSWAP64 "__builtin_bswap64"
+ 
+ static void processing (c2m_ctx_t c2m_ctx, int ignore_directive_p) {
+   MIR_alloc_t alloc = c2m_alloc (c2m_ctx);
+@@ -3755,7 +3757,8 @@ static void processing (c2m_ctx_t c2m_ctx, int ignore_directive_p) {
+                        || strcmp (t->repr, MUL_OVERFLOW) == 0 || strcmp (t->repr, EXPECT) == 0
+                        || strcmp (t->repr, JCALL) == 0 || strcmp (t->repr, JRET) == 0
+                        || strcmp (t->repr, PROP_SET) == 0 || strcmp (t->repr, PROP_EQ) == 0
+-                       || strcmp (t->repr, PROP_NE) == 0);
++                       || strcmp (t->repr, PROP_NE) == 0 || strcmp (t->repr, BSWAP32) == 0
++                       || strcmp (t->repr, BSWAP64) == 0);
+             }
+           }
+           m->ignore_p = TRUE;
+@@ -9240,6 +9243,7 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+     int builtin_call_p, alloca_p = FALSE, va_arg_p = FALSE, va_start_p = FALSE;
+     int add_overflow_p = FALSE, sub_overflow_p = FALSE, mul_overflow_p = FALSE, expect_p = FALSE;
+     int jcall_p = FALSE, jret_p = FALSE, prop_set_p = FALSE, prop_eq_p = FALSE, prop_ne_p = FALSE;
++    int bswap32_p = FALSE, bswap64_p = FALSE;
+ 
+     op1 = NL_HEAD (r->u.ops);
+     if (op1->code == N_ID) {
+@@ -9253,6 +9257,8 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+       prop_set_p = strcmp (op1->u.s.s, PROP_SET) == 0;
+       prop_eq_p = strcmp (op1->u.s.s, PROP_EQ) == 0;
+       prop_ne_p = strcmp (op1->u.s.s, PROP_NE) == 0;
++      bswap32_p = strcmp (op1->u.s.s, BSWAP32) == 0;
++      bswap64_p = strcmp (op1->u.s.s, BSWAP64) == 0;
+     }
+     if (op1->code == N_ID && find_def (c2m_ctx, S_REGULAR, op1, curr_scope, NULL) == NULL) {
+       va_arg_p = str_eq_p (op1->u.s.s, BUILTIN_VA_ARG);
+@@ -9280,7 +9286,7 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+     }
+     builtin_call_p = alloca_p || va_arg_p || va_start_p || add_overflow_p || sub_overflow_p
+                      || mul_overflow_p || expect_p || jcall_p || jret_p || prop_set_p || prop_eq_p
+-                     || prop_ne_p;
++                     || prop_ne_p || bswap32_p || bswap64_p;
+     if (!builtin_call_p || jcall_p) VARR_PUSH (node_t, call_nodes, r);
+     arg_list = NL_NEXT (op1);
+     if (builtin_call_p) {
+@@ -9297,6 +9303,8 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+         res_type.u.basic_type
+           = (va_arg_p || add_overflow_p || sub_overflow_p || mul_overflow_p ? TP_INT
+              : expect_p || prop_eq_p || prop_ne_p                           ? TP_LONG
++             : bswap32_p                                                    ? TP_UINT
++             : bswap64_p                                                    ? TP_ULLONG
+                                                                             : TP_VOID);
+       }
+       ret_type = &res_type;
+@@ -9310,7 +9318,8 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+               || (jret_p && NL_LENGTH (arg_list->u.ops) != 1)
+               || (va_arg_p && NL_LENGTH (arg_list->u.ops) != 2)
+               || (prop_set_p && NL_LENGTH (arg_list->u.ops) != 2)
+-              || ((prop_eq_p || prop_ne_p) && NL_LENGTH (arg_list->u.ops) != 2))) {
++              || ((prop_eq_p || prop_ne_p) && NL_LENGTH (arg_list->u.ops) != 2)
++              || ((bswap32_p || bswap64_p) && NL_LENGTH (arg_list->u.ops) != 1))) {
+         error (c2m_ctx, POS (op1), "wrong number of arguments in %s call", op1->u.s.s);
+       } else {
+         /* first argument type ??? */
+@@ -9341,6 +9350,11 @@ static void check (c2m_ctx_t c2m_ctx, node_t r, node_t context) {
+                      : sub_overflow_p ? SUB_OVERFLOW
+                                       : MUL_OVERFLOW);
+           }
++        } else if (bswap32_p || bswap64_p) {
++          arg = NL_HEAD (arg_list->u.ops);
++          e2 = arg->attr;
++          if (!integer_type_p (e2->type))
++            error (c2m_ctx, POS (arg), "non-integer argument of %s call", op1->u.s.s);
+         } else if (expect_p) {
+           for (int i = 0; i < 2; i++) {
+             arg = NL_EL (arg_list->u.ops, i);
+@@ -12839,6 +12853,8 @@ static op_t gen (c2m_ctx_t c2m_ctx, node_t r, MIR_label_t true_label, MIR_label_
+     int prop_set_p = call_expr->builtin_call_p && strcmp (func->u.s.s, PROP_SET) == 0;
+     int prop_eq_p = call_expr->builtin_call_p && strcmp (func->u.s.s, PROP_EQ) == 0;
+     int prop_ne_p = call_expr->builtin_call_p && strcmp (func->u.s.s, PROP_NE) == 0;
++    int bswap32_p = call_expr->builtin_call_p && strcmp (func->u.s.s, BSWAP32) == 0;
++    int bswap64_p = call_expr->builtin_call_p && strcmp (func->u.s.s, BSWAP64) == 0;
+     int builtin_call_p = alloca_p || va_arg_p || va_start_p, inline_p = FALSE, always_inline_p = FALSE;
+     node_t block = NL_EL (curr_func_def->u.ops, 3);
+     struct node_scope *ns = block->attr;
+@@ -12892,6 +12908,14 @@ static op_t gen (c2m_ctx_t c2m_ctx, node_t r, MIR_label_t true_label, MIR_label_
+       val_p = FALSE;
+       break;
+     }
++    if (bswap32_p || bswap64_p) { /* one insn: rev on aarch64, bswap on x86_64 */
++      MIR_type_t bt = bswap64_p ? MIR_T_U64 : MIR_T_U32;
++      op1 = val_gen (c2m_ctx, NL_HEAD (args->u.ops));
++      op1 = promote (c2m_ctx, op1, bt, FALSE);
++      res = get_new_temp (c2m_ctx, bt);
++      emit2 (c2m_ctx, bswap64_p ? MIR_BSWAP : MIR_BSWAPS, res.mir_op, op1.mir_op);
++      break;
++    }
+     if (jret_p) {
+       op1 = val_gen (c2m_ctx, NL_HEAD (args->u.ops));
+       emit1 (c2m_ctx, MIR_JRET, op1.mir_op);
+diff --git a/mir-gen-aarch64.c b/mir-gen-aarch64.c
+index c4ede70c..6f8a6fb5 100644
+--- a/mir-gen-aarch64.c
++++ b/mir-gen-aarch64.c
+@@ -1781,6 +1781,8 @@ static const struct pattern patterns[] = {
+   // ??? with shift
+   {MIR_NEG, "r r", "cb0003e0:ff2003e0 rd0 rm1"},  /* neg Rd,Rm */
+   {MIR_NEGS, "r r", "4b0003e0:ff2003e0 rd0 rm1"}, /* neg Wd,Wm */
++  {MIR_BSWAP, "r r", "dac00c00:fffffc00 rd0 rn1"},  /* rev Xd,Xn */
++  {MIR_BSWAPS, "r r", "5ac00800:fffffc00 rd0 rn1"}, /* rev Wd,Wn */
+   {MIR_FNEG, "r r", "1e214000:fffffc00 vd0 vn1"}, /* fneg Sd,Sn */
+   {MIR_DNEG, "r r", "1e614000:fffffc00 vd0 vn1"}, /* fneg Dd,Dn */
+   // ldneg is a builtin
+diff --git a/mir-gen-x86_64.c b/mir-gen-x86_64.c
+index c5258037..b430b3e7 100644
+--- a/mir-gen-x86_64.c
++++ b/mir-gen-x86_64.c
+@@ -72,7 +72,7 @@ static const MIR_insn_code_t target_io_dup_op_insn_codes[] = {
+   MIR_DDIV,  MIR_LDDIV, MIR_AND,    MIR_ANDS,       MIR_OR,    MIR_ORS,   MIR_XOR,   MIR_XORS,
+   MIR_LSH,   MIR_LSHS,  MIR_RSH,    MIR_RSHS,       MIR_URSH,  MIR_URSHS, MIR_NEG,   MIR_NEGS,
+   MIR_FNEG,  MIR_DNEG,  MIR_LDNEG,  MIR_ADDO,       MIR_ADDOS, MIR_SUBO,  MIR_SUBOS, MIR_MULO,
+-  MIR_MULOS, MIR_UMULO, MIR_UMULOS, MIR_INSN_BOUND,
++  MIR_MULOS, MIR_UMULO, MIR_UMULOS, MIR_BSWAP, MIR_BSWAPS, MIR_INSN_BOUND,
+ };
+ 
+ static MIR_insn_code_t get_ext_code (MIR_type_t type) {
+@@ -1686,6 +1686,8 @@ static struct pattern patterns[] = {
+   {MIR_NEG, "m3 0", "X F7 /3 m1", 0},  /* neg m0 */
+   {MIR_NEGS, "r 0", "Y F7 /3 R1", 0},  /* neg r0 */
+   {MIR_NEGS, "m2 0", "Y F7 /3 m1", 0}, /* neg m0 */
++  {MIR_BSWAP, "r 0", "X 0F C8 +0", 0},  /* bswap r0 */
++  {MIR_BSWAPS, "r 0", "Y 0F C8 +0", 0}, /* bswap r0d */
+ 
+   {MIR_FNEG, "r 0", "Y 0F 57 r0 c0000000080000000", 0},    /* xorps r0,80000000 */
+   {MIR_DNEG, "r 0", "66 Y 0F 57 r0 c8000000000000000", 0}, /* xorpd r0,0x8000000000000000 */
+@@ -2788,7 +2790,14 @@ static void out_insn (gen_ctx_t gen_ctx, MIR_insn_t insn, const char *replacemen
+     }
+ 
+     gen_assert (opcode0 >= 0 && lb <= 7);
+-    if (lb >= 0) opcode0 |= lb;
++    if (lb >= 0) { /* the register goes into the last opcode byte (bswap: 0F C8+r) */
++      if (opcode2 >= 0)
++        opcode2 |= lb;
++      else if (opcode1 >= 0)
++        opcode1 |= lb;
++      else
++        opcode0 |= lb;
++    }
+     put_byte (gen_ctx, opcode0);
+ 
+     if (opcode1 >= 0) put_byte (gen_ctx, opcode1);
+diff --git a/mir-gen.c b/mir-gen.c
+index 4e419516..54312ade 100644
+--- a/mir-gen.c
++++ b/mir-gen.c
+@@ -4424,6 +4424,17 @@ static void gvn_modify (gen_ctx_t gen_ctx) {
+ 
+       case MIR_NEG: GVN_IOP2 (-); break;
+       case MIR_NEGS: GVN_IOP2S (-); break;
++      case MIR_BSWAP: {
++        int64_t p;
++        if ((const_p = get_gvn_2iops (insn, &p))) val = (int64_t) __builtin_bswap64 ((uint64_t) p);
++        break;
++      }
++      case MIR_BSWAPS: {
++        int32_t p;
++        if ((const_p = get_gvn_2isops (insn, &p)))
++          val = (int32_t) __builtin_bswap32 ((uint32_t) p);
++        break;
++      }
+ 
+       case MIR_MUL: GVN_IOP3 (*); break;
+       case MIR_MULS: GVN_IOP3S (*); break;
+diff --git a/mir-interp.c b/mir-interp.c
+index d9e7af27..1a594b34 100644
+--- a/mir-interp.c
++++ b/mir-interp.c
+@@ -994,6 +994,7 @@ static void OPTIMIZE eval (MIR_context_t ctx, func_desc_t func_desc, MIR_val_t *
+     REP6 (LAB_EL, MIR_I2F, MIR_I2D, MIR_I2LD, MIR_UI2F, MIR_UI2D, MIR_UI2LD);
+     REP8 (LAB_EL, MIR_F2I, MIR_D2I, MIR_LD2I, MIR_F2D, MIR_F2LD, MIR_D2F, MIR_D2LD, MIR_LD2F);
+     REP6 (LAB_EL, MIR_LD2D, MIR_NEG, MIR_NEGS, MIR_FNEG, MIR_DNEG, MIR_LDNEG);
++    REP2 (LAB_EL, MIR_BSWAP, MIR_BSWAPS);
+     REP6 (LAB_EL, MIR_ADDR, MIR_ADDR8, MIR_ADDR16, MIR_ADDR32, MIR_ADD, MIR_ADDS);
+     REP8 (LAB_EL, MIR_FADD, MIR_DADD, MIR_LDADD, MIR_SUB, MIR_SUBS, MIR_FSUB, MIR_DSUB, MIR_LDSUB);
+     REP8 (LAB_EL, MIR_MUL, MIR_MULS, MIR_FMUL, MIR_DMUL, MIR_LDMUL, MIR_DIV, MIR_DIVS, MIR_UDIV);
+@@ -1259,6 +1260,19 @@ static void OPTIMIZE eval (MIR_context_t ctx, func_desc_t func_desc, MIR_val_t *
+   SCASE (MIR_FNEG, 2, FOP2 (-));
+   SCASE (MIR_DNEG, 2, DOP2 (-));
+   SCASE (MIR_LDNEG, 2, LDOP2 (-));
++  CASE (MIR_BSWAP, 2) {
++    int64_t *r, p;
++    r = get_2iops (bp, ops, &p);
++    *r = (int64_t) __builtin_bswap64 ((uint64_t) p);
++    END_INSN;
++  }
++  CASE (MIR_BSWAPS, 2) {
++    int64_t *r;
++    int32_t p;
++    r = get_2isops (bp, ops, &p);
++    *r = (int32_t) __builtin_bswap32 ((uint32_t) p);
++    END_INSN;
++  }
+ 
+   CASE (MIR_ADDR8, 2) {
+     offset = addr_offset8;
+diff --git a/mir.c b/mir.c
+index b48b9cce..dcdb07bf 100644
+--- a/mir.c
++++ b/mir.c
+@@ -178,6 +178,8 @@ static const struct insn_desc insn_descs[] = {
+   {MIR_FNEG, "fneg", {MIR_OP_FLOAT | OUT_FLAG, MIR_OP_FLOAT, MIR_OP_BOUND}},
+   {MIR_DNEG, "dneg", {MIR_OP_DOUBLE | OUT_FLAG, MIR_OP_DOUBLE, MIR_OP_BOUND}},
+   {MIR_LDNEG, "ldneg", {MIR_OP_LDOUBLE | OUT_FLAG, MIR_OP_LDOUBLE, MIR_OP_BOUND}},
++  {MIR_BSWAP, "bswap", {MIR_OP_INT | OUT_FLAG, MIR_OP_INT, MIR_OP_BOUND}},
++  {MIR_BSWAPS, "bswaps", {MIR_OP_INT | OUT_FLAG, MIR_OP_INT, MIR_OP_BOUND}},
+   {MIR_ADDR, "addr", {MIR_OP_INT | OUT_FLAG, MIR_OP_REG, MIR_OP_BOUND}},     /* MIR_OP_REG! */
+   {MIR_ADDR8, "addr8", {MIR_OP_INT | OUT_FLAG, MIR_OP_REG, MIR_OP_BOUND}},   /* MIR_OP_REG! */
+   {MIR_ADDR16, "addr16", {MIR_OP_INT | OUT_FLAG, MIR_OP_REG, MIR_OP_BOUND}}, /* MIR_OP_REG! */
+diff --git a/mir.h b/mir.h
+index 386c2d23..af3c099e 100644
+--- a/mir.h
++++ b/mir.h
+@@ -100,6 +100,7 @@ typedef enum {
+   REP3 (INSN_EL, F2I, D2I, LD2I),    /* Float or (long) double to integer conversion */
+   REP6 (INSN_EL, F2D, F2LD, D2F, D2LD, LD2F, LD2D), /* Float, (long) double conversions */
+   REP5 (INSN_EL, NEG, NEGS, FNEG, DNEG, LDNEG),     /* Changing sign */
++  REP2 (INSN_EL, BSWAP, BSWAPS), /* Byte order reversed: 64 bits, low 32 bits */
+   REP4 (INSN_EL, ADDR, ADDR8, ADDR16, ADDR32), /* reg addr in natural mode or given integer mode */
+   /* 3 operand insn: */
+   REP5 (INSN_EL, ADD, ADDS, FADD, DADD, LDADD),              /* Addition */
+diff --git a/mir2c/mir2c.c b/mir2c/mir2c.c
+index c868acdb..0e986a68 100644
+--- a/mir2c/mir2c.c
++++ b/mir2c/mir2c.c
+@@ -213,6 +213,14 @@ static void out_insn (MIR_context_t ctx, FILE *f, MIR_insn_t insn) {
+   case MIR_FNEG:
+   case MIR_DNEG:
+   case MIR_LDNEG: out_op2 (ctx, f, ops, "-"); break;
++  case MIR_BSWAP:
++  case MIR_BSWAPS:
++    out_op (ctx, f, ops[0]);
++    fprintf (f, insn->code == MIR_BSWAP ? " = (int64_t) __builtin_bswap64 ((uint64_t) "
++                                  : " = (int32_t) __builtin_bswap32 ((uint32_t) ");
++    out_op (ctx, f, ops[1]);
++    fprintf (f, ");\n");
++    break;
+   case MIR_ADD: out_op3 (ctx, f, ops, "+"); break;
+   case MIR_SUB: out_op3 (ctx, f, ops, "-"); break;
+   case MIR_MUL: out_op3 (ctx, f, ops, "*"); break;

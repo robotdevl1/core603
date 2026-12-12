@@ -145,10 +145,10 @@ std::string prelude(const Layout& L) {
          // grown function and a call left in would bake an address into the
          // kept code. Each argument is read once (a statement expression's
          // h_ local) where the body uses it more than once.
-         "#define BS32E(x) (((x) >> 24) | (((x) >> 8) & 0xff00u) | (((x) << 8) & 0xff0000u) | ((x) << 24))\n"
-         "#define bs32(v) ({ u32 h_v = (v); BS32E(h_v); })\n"
-         "#define bs16(v) ({ u32 h_v = (v); ((h_v >> 8) & 0xffu) | ((h_v << 8) & 0xff00u); })\n"
-         "#define bs64(v) ({ u64 h_w = (v); u32 h_l = (u32)h_w, h_h = (u32)(h_w >> 32); ((u64)BS32E(h_l) << 32) | BS32E(h_h); })\n"
+         // the swaps are one MIR insn each (our patch bswap-insn: rev on ARM64, bswap on x86-64)
+         "#define bs32(v) __builtin_bswap32((u32)(v))\n"
+         "#define bs16(v) (__builtin_bswap32((u32)(v)) >> 16)\n"
+         "#define bs64(v) __builtin_bswap64((u64)(v))\n"
          "#define ld32(p) bs32(*(u32*)(p))\n"
          "#define ld16(p) bs16(*(u16*)(p))\n"
          "#define ld64(p) bs64(*(u64*)(p))\n"
