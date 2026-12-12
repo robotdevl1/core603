@@ -123,20 +123,71 @@ void Cpu::run(uint64_t target) {
                     uint64_t budget = target - cycles;
                     if (s.msr & MSR_EE) budget = std::min<uint64_t>(budget, (uint64_t(s.dec) + 1) * tb_divider - tb_frac);
                     if (e.len <= budget) {
-                        nctx.tbf = tb_frac;
-                        nctx.synced = 0;
-                        nctx.io = 0;
-                        uint32_t k = native_checking ? native->run_checked(*this, e, pc) : e.fn(&nctx);
-                        tick(k - nctx.synced);
-                        native_insns += k;
-                        native_calls++;
-                        if (nctx.io) { native_io++; head = true; continue; }   // left after a device access
-                        if (k < e.len) { forced = true; continue; }
-                        head = true;
-                        if (e.last_bc && skip_polls) {
-                            uint32_t bpc = pc + 4 * (e.len - 1u);
-                            if (s.pc < bpc && bpc - s.pc <= 32) skip_poll_loop(bpc, target);
+                        if (native_checking) {
+                            nctx.tbf = tb_frac;
+                            nctx.synced = 0;
+                            nctx.io = 0;
+                            uint32_t k = native->run_checked(*this, e, pc);
+                            tick(k - nctx.synced);
+                            native_insns += k;
+                            native_calls++;
+                            if (nctx.io) { native_io++; head = true; continue; }
+                            if (k < e.len) { forced = true; continue; }
+                            head = true;
+                            if (e.last_bc && skip_polls) {
+                                uint32_t bpc = pc + 4 * (e.len - 1u);
+                                if (s.pc < bpc && bpc - s.pc <= 32) skip_poll_loop(bpc, target);
+                            }
+                            continue;
                         }
+                        // Block linking (TECHNICAL 8 "Block linking"): after a
+                        // block ran to its end, the next one runs at once if
+                        // it is ready and fits. Exact: nothing the loop above
+                        // checks can change between two blocks (MSR only by
+                        // mtmsr / rfi, never translated; the interrupt line,
+                        // `stop` and the page table only by device accesses,
+                        // which leave the chain; DEC cannot pass zero with EE
+                        // on within the budget, which moves by k exactly as
+                        // the slice's end and DEC's zero do).
+                        // The clock is moved once, when the chain ends: `pending`
+                        // instructions ran but are not ticked yet. A block reads
+                        // the time base as the state's plus (tbf + idx) / TBDIV,
+                        // and a device access ticks idx - synced (io_sync), so
+                        // both see the pending ones through tbf and synced.
+                        NativeEntry* b = &e;
+                        uint32_t bpc0 = pc;
+                        uint32_t pending = 0;
+                        for (;;) {
+                            nctx.tbf = tb_frac + pending;
+                            nctx.synced = 0u - pending;
+                            nctx.io = 0;
+                            uint32_t k = b->fn(&nctx);
+                            pending = k - nctx.synced;
+                            native_insns += k;
+                            native_calls++;
+                            if (nctx.io) { native_io++; head = true; break; }   // left after a device access
+                            if (k < b->len) { forced = true; break; }
+                            head = true;
+                            const uint32_t npc = s.pc;
+                            if (b->last_bc) {
+                                uint32_t bpc = bpc0 + 4 * (b->len - 1u);
+                                // a short branch back: maybe a poll loop, which the skip must see turn by turn
+                                if (npc < bpc && bpc - npc <= 32) {
+                                    tick(pending);
+                                    pending = 0;
+                                    if (skip_polls) skip_poll_loop(bpc, target);
+                                    break;
+                                }
+                            }
+                            budget -= k;
+                            NativeEntry* pg2 = ntab[npc >> 16];
+                            if (!pg2) break;
+                            b = &pg2[(npc & 0xffff) >> 2];
+                            if (!b->fn || b->len > budget) break;
+                            bpc0 = npc;
+                            native_links++;
+                        }
+                        tick(pending);
                         continue;
                     }
                     interp_budget++;

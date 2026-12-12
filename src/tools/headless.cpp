@@ -1104,7 +1104,8 @@ int main(int argc, char** argv) {
                (unsigned long long)j.blocks_asked, (unsigned long long)j.blocks_ready, (unsigned long long)j.blocks_dropped,
                (unsigned long long)j.invalidations, (unsigned long long)j.from_cache, j.compile_seconds);
         auto& c = board->cpu;
-        printf("; calls %llu (%.1f instructions each)", (unsigned long long)c.native_calls, double(c.native_insns) / double(std::max<uint64_t>(c.native_calls, 1)));
+        printf("; calls %llu (%.1f instructions each), linked %llu (%.1f%%)", (unsigned long long)c.native_calls, double(c.native_insns) / double(std::max<uint64_t>(c.native_calls, 1)),
+               (unsigned long long)c.native_links, 100.0 * double(c.native_links) / double(std::max<uint64_t>(c.native_calls, 1)));
         printf("; device accesses translated %llu; interpreted: after a stop %llu, untranslated %llu, cold %llu, no room %llu",
                (unsigned long long)c.native_io, (unsigned long long)c.interp_forced, (unsigned long long)c.interp_never, (unsigned long long)c.interp_cold,
                (unsigned long long)c.interp_budget);

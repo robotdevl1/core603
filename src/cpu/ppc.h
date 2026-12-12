@@ -182,6 +182,7 @@ public:
     uint32_t native_hot = 8;                   // interpreter runs before a block is asked for
     uint64_t native_insns = 0;                 // instructions run by translated code (statistics)
     uint64_t native_calls = 0;                 // translated functions entered
+    uint64_t native_links = 0;                 // of them, entered straight after another (block linking)
     uint64_t native_io = 0;                    // device accesses made by translated code
     uint64_t interp_forced = 0, interp_never = 0, interp_cold = 0, interp_budget = 0;   // and why others were not
     NativeCtx nctx{};
