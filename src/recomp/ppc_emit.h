@@ -35,17 +35,11 @@ bool translatable(uint32_t op, uint32_t next);
 // is it a branch (ends a block)?
 bool is_branch(uint32_t op);
 
-// types, the state's offsets and helpers: once per C module
+// types, the state's offsets and helpers (macros): once per C module
 std::string prelude(const Layout& L);
-// one block as `uint32_t NAME(struct ctx* c)`; indirect: the prelude's
-// helpers called through the context's table (helper_table) instead of
-// left for MIR to inline: MIR stops inlining once a block has grown past its
-// limit, and a call it leaves puts the helper's address in the code, which
-// then could not be kept between starts (TECHNICAL 8 "The kept code")
-void emit_block(std::string& out, const char* name, uint32_t pc, const uint32_t* ops, int n, const Layout& L,
-                bool indirect = false);
-// the prelude's helpers, compiled here (the same results), in the order of
-// the prelude's `struct hp`; the context points at it
-const void* helper_table();
+// one block as `uint32_t NAME(struct ctx* c)`. The prelude's helpers are
+// macros: a call MIR left in would put an address in the code, which then
+// could not be kept between starts (TECHNICAL 8 "The helpers as macros")
+void emit_block(std::string& out, const char* name, uint32_t pc, const uint32_t* ops, int n, const Layout& L);
 
 } // namespace rec

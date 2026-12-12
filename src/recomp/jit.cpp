@@ -199,14 +199,14 @@ unsigned jit_opt() { return getenv("M3_JIT_OPT") ? unsigned(atoi(getenv("M3_JIT_
 // the kept code's file: what all its code depends on besides each block's C
 // (the prelude: the context's layout and the helpers; the system's calling
 // convention; MIR's version; the optimisation level)
-constexpr uint32_t KEPT_MAGIC = 0x434b334du, KEPT_VERSION = 1;   // "M3KC"
+constexpr uint32_t KEPT_MAGIC = 0x434b334du, KEPT_VERSION = 2;   // "M3KC"
 uint64_t kept_key(const rec::Layout& L) {
     return fnv64(rec::prelude(L) + "|" M3_OS "-" M3_ARCH "|" M3_MIR_TAG "|opt" + std::to_string(jit_opt()));
 }
 // a block's C, under a fixed name: an emitter change drops only the blocks it changes
-uint64_t block_hash(uint32_t pc, const std::vector<uint32_t>& ops, const rec::Layout& L, bool indirect) {
+uint64_t block_hash(uint32_t pc, const std::vector<uint32_t>& ops, const rec::Layout& L) {
     std::string c;
-    rec::emit_block(c, "b", pc, ops.data(), int(ops.size()), L, indirect);
+    rec::emit_block(c, "b", pc, ops.data(), int(ops.size()), L);
     return fnv64(c);
 }
 struct Src { const std::string* s; size_t pos; };
@@ -240,7 +240,6 @@ Jit::Jit(ppc::Cpu& c, uint8_t* r, uint32_t rs, const std::string& cache)
     cpu.nctx.cpu = &cpu;
     cpu.nctx.sqrt_fn = d2_sqrt;
     cpu.nctx.fctiw_fn = d2_fctiw;
-    cpu.nctx.helpers = helper_table();
     // the check runs each block twice: devices only through the interpreter then
     if (!cpu.native_checking && !getenv("M3_JIT_NO_IO")) { cpu.nctx.rd = io_read; cpu.nctx.wr = io_write; }
     // the code of earlier runs, ready at once; then the blocks of earlier
@@ -328,7 +327,7 @@ Jit::~Jit() {
 
 // The kept code's file (TECHNICAL 8 "The kept code"): a header (magic,
 // version, kept_key, regions, blocks); each region's length (u64) and bytes,
-// as MIR left them; each block: pc, its word count (top bit: indirect),
+// as MIR left them; each block: pc, its word count,
 // region, offset, the hash of its C, its words.
 // Made from the ROMs on this machine: never shared.
 void Jit::load_code() {
@@ -376,15 +375,13 @@ void Jit::load_code() {
         uint32_t e[4];
         uint64_t h;
         if (fread(e, 4, 4, f) != 4 || fread(&h, 8, 1, f) != 1) break;
-        const bool indirect = e[1] >> 31;
-        e[1] &= 0x7fffffffu;
         if (e[1] == 0 || e[1] > uint32_t(MAX_BLOCK)) break;
         std::vector<uint32_t> ops(e[1]);
         if (fread(ops.data(), 4, e[1], f) != e[1]) break;
-        if (e[2] >= lens.size() || e[3] >= lens[e[2]] || h != block_hash(e[0], ops, layout, indirect)) { bad++; continue; }
+        if (e[2] >= lens.size() || e[3] >= lens[e[2]] || h != block_hash(e[0], ops, layout)) { bad++; continue; }
         if (!remember(e[0], ops)) continue;
         done.push_back({e[0], 0, ops, map + at[e[2]] + e[3]});   // poll() puts it in (or parks it)
-        kept.push_back({e[0], std::move(ops), base + e[2], e[3], h, indirect});
+        kept.push_back({e[0], std::move(ops), base + e[2], e[3], h});
         code_loaded++;
     }
     fclose(f);
@@ -423,7 +420,7 @@ void Jit::save_code() {
         fwrite(regions[r].p, 1, regions[r].len, f);
     }
     for (const KeptBlock* k : out) {
-        uint32_t e[4] = {k->pc, uint32_t(k->ops.size()) | (k->indirect ? 0x80000000u : 0u), uint32_t(to[k->region]), k->off};
+        uint32_t e[4] = {k->pc, uint32_t(k->ops.size()), uint32_t(to[k->region]), k->off};
         fwrite(e, 4, 4, f);
         fwrite(&k->hash, 8, 1, f);
         fwrite(k->ops.data(), 4, k->ops.size(), f);
@@ -679,10 +676,7 @@ void Jit::work() {
         for (auto& r : batch) {
             ids.push_back(names++);
             snprintf(name, sizeof name, "b%08x_%u", r.pc, ids.back());
-            // blocks of 8 instructions or more: MIR leaves calls in 85-98% of
-            // them, so their helpers are called through the context at once
-            if (r.ops.size() >= 8 && !code_path.empty()) r.indirect = true;
-            emit_block(src, name, r.pc, r.ops.data(), int(r.ops.size()), layout, r.indirect);
+            emit_block(src, name, r.pc, r.ops.data(), int(r.ops.size()), layout);
         }
         if (dump) if (FILE* f = fopen(dump, "a")) { fputs(src.c_str(), f); fclose(f); }
         std::vector<Result> res;
@@ -705,6 +699,16 @@ void Jit::work() {
         std::unordered_map<std::string, Fn> fns;
         if (ok) {
             MIR_module_t m = DLIST_TAIL(MIR_module_t, *MIR_get_module_list(ctx));
+            // c2mir gives memory an alias class per C type (strict aliasing):
+            // a u64 store and a u32 load of the same bytes would count as
+            // independent, and MIR moves or forwards one past the other. The
+            // game's memory has no types: every access may alias any other
+            // (TECHNICAL 8 "The helpers as macros")
+            for (MIR_item_t it = DLIST_HEAD(MIR_item_t, m->items); it; it = DLIST_NEXT(MIR_item_t, it))
+                if (it->item_type == MIR_func_item)
+                    for (MIR_insn_t in = DLIST_HEAD(MIR_insn_t, it->u.func->insns); in; in = DLIST_NEXT(MIR_insn_t, in))
+                        for (unsigned k = 0; k < in->nops; k++)
+                            if (in->ops[k].mode == MIR_OP_MEM) in->ops[k].u.mem.alias = in->ops[k].u.mem.nonalias = 0;
             MIR_load_module(ctx, m);
             MIR_link(ctx, MIR_set_gen_interface, import_resolver);
             const bool builtin = has_builtin(m);
@@ -733,7 +737,6 @@ void Jit::work() {
             fprintf(stderr, "recompiler: a batch of %zu blocks did not compile\n", batch.size());
         }
         std::vector<KeptBlock> keep;   // region: an index into batch_maps for now
-        std::vector<Request> again;    // MIR left a call in: compiled again to keep its code
         uint64_t not_kept = 0;
         for (size_t i = 0; i < batch.size(); i++) {
             auto& r = batch[i];
@@ -746,8 +749,7 @@ void Jit::work() {
                     auto [p, len] = batch_maps[k];
                     if (static_cast<uint8_t*>(fn) >= p && static_cast<uint8_t*>(fn) < p + len) { region = uint32_t(k); off = uint32_t(static_cast<uint8_t*>(fn) - p); }
                 }
-                if (it->second.movable && region != UINT32_MAX) keep.push_back({r.pc, r.ops, region, off, block_hash(r.pc, r.ops, layout, r.indirect), r.indirect});
-                else if (!r.indirect) again.push_back({r.pc, r.serial, r.ops, true});   // once more, its helpers called
+                if (it->second.movable && region != UINT32_MAX) keep.push_back({r.pc, r.ops, region, off, block_hash(r.pc, r.ops, layout)});
                 else not_kept++;
             }
             res.push_back({r.pc, r.serial, std::move(r.ops), fn});
@@ -770,8 +772,6 @@ void Jit::work() {
             }
             for (auto& r : res) done.push_back(std::move(r));
             in_flight -= batch.size();
-            // after the other waiting blocks: this code is in use already
-            for (auto& r : again) { queue.push_back(std::move(r)); in_flight++; }
             idle = queue.empty();
         }
         idle_cv.notify_all();

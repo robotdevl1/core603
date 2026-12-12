@@ -50,8 +50,7 @@ public:
     uint32_t run_checked(ppc::Cpu& c, ppc::NativeEntry& e, uint32_t pc) override;
 
 private:
-    // indirect: compiled with the helpers called through the context (ppc_emit.h)
-    struct Request { uint32_t pc, serial; std::vector<uint32_t> ops; bool indirect = false; };
+    struct Request { uint32_t pc, serial; std::vector<uint32_t> ops; };
     struct Result { uint32_t pc, serial; std::vector<uint32_t> ops; void* fn; };
     // blocks compiled ahead from the cache, waiting for their code to be in memory
     std::unordered_map<uint32_t, std::vector<Result>> parked;
@@ -59,7 +58,7 @@ private:
     // the machine code of every block made, kept between starts (TECHNICAL 8
     // "The kept code"): the code areas (MIR's maps, or the one map loaded),
     // and per block where its code starts in them
-    struct KeptBlock { uint32_t pc; std::vector<uint32_t> ops; uint32_t region, off; uint64_t hash; bool indirect; };
+    struct KeptBlock { uint32_t pc; std::vector<uint32_t> ops; uint32_t region, off; uint64_t hash; };
     struct Region { const uint8_t* p; size_t len; };
     std::string code_path;   // empty: none (M3_NO_CODE_CACHE)
     std::vector<Region> regions;
