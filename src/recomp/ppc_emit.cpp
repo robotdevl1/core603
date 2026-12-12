@@ -167,7 +167,10 @@ std::string prelude(const Layout& L) {
          "#define clz32(v) ({ u32 h_v = (v), h_c = 0; if (!h_v) h_c = 32; else while (!(h_v & 0x80000000u)) { h_v <<= 1; h_c++; } h_c; })\n"
          // len <= 128 (stmw's most): three 64-byte lines at most, so no loop
          "#define codehit(cb, ea, len) ({ u32 h_ea = (ea), h_a = h_ea >> 6, h_z = (h_ea + (len) - 1) >> 6, h_k = (h_a + h_z) >> 1;\\\n"
-         "  h_ea >= 0x800000u ? 0 : (((cb)[h_a >> 3] >> (h_a & 7)) | ((cb)[h_k >> 3] >> (h_k & 7)) | ((cb)[h_z >> 3] >> (h_z & 7))) & 1; })\n";
+         "  h_ea >= 0x800000u ? 0 : (((cb)[h_a >> 3] >> (h_a & 7)) | ((cb)[h_k >> 3] >> (h_k & 7)) | ((cb)[h_z >> 3] >> (h_z & 7))) & 1; })\n"
+         // len <= 64 (every load / store, dcbz, short stmw): two lines at most, so the middle one is the first
+         "#define codehit2(cb, ea, len) ({ u32 h_ea = (ea), h_a = h_ea >> 6, h_z = (h_ea + (len) - 1) >> 6;\\\n"
+         "  h_ea >= 0x800000u ? 0 : (((cb)[h_a >> 3] >> (h_a & 7)) | ((cb)[h_z >> 3] >> (h_z & 7))) & 1; })\n";
     return s;
 }
 
@@ -283,7 +286,7 @@ struct Emitter {
     }
     void store(const std::string& ea, int size, const std::string& val, const std::string& after = {}) {
         E("{ u32 ea = %s; u8* p = wp[ea >> 16];", ea.c_str());
-        E("  if (codehit(cb, ea, %d)) %s", size, bail().c_str());
+        E("  if (codehit2(cb, ea, %d)) %s", size, bail().c_str());
         E("  if (!p || (ea & 0xffffu) > %du) { if (!c->wr) %s", 0x10000 - size, bail().c_str());
         E("    c->wr(c, ea, (u64)(%s), %du, %du, 0x%08xu); %s %s }", val.c_str(), size, idx, pc(), after.c_str(), io_exit().c_str());
         if (size == 1) E("  p[ea & 0xffffu] = (u8)(%s); %s }", val.c_str(), after.c_str());
@@ -431,8 +434,8 @@ void Emitter::insn(uint32_t op) {
     }
     case 47: {   // stmw
         uint32_t cnt = 32 - rd;
-        E("{ u32 ea = %s; u8* p = wp[ea >> 16]; if (!p || (ea & 0xffffu) > %uu || codehit(cb, ea, %u)) %s", ea_d(op).c_str(),
-          0x10000 - 4 * cnt, 4 * cnt, bail().c_str());
+        E("{ u32 ea = %s; u8* p = wp[ea >> 16]; if (!p || (ea & 0xffffu) > %uu || %s(cb, ea, %u)) %s", ea_d(op).c_str(),
+          0x10000 - 4 * cnt, cnt <= 16 ? "codehit2" : "codehit", 4 * cnt, bail().c_str());
         E("  p += ea & 0xffffu;");
         for (uint32_t i = rd; i < 32; i++) E("  st32(p + %u, %s);", 4 * (i - rd), r(i).c_str());
         E("}");
@@ -694,7 +697,7 @@ void Emitter::op31(uint32_t op) {
     case 306: case 370: case 566: case 598: case 854: case 978: case 1010:
         break;
     case 1014: {   // dcbz: 32 bytes, aligned (one page, one code line)
-        E("{ u32 ea = (%s) & ~31u; u8* p = wp[ea >> 16]; if (!p || codehit(cb, ea, 32)) %s", ea_x(op).c_str(), bail().c_str());
+        E("{ u32 ea = (%s) & ~31u; u8* p = wp[ea >> 16]; if (!p || codehit2(cb, ea, 32)) %s", ea_x(op).c_str(), bail().c_str());
         E("  p += ea & 0xffffu; *(u64*)p = 0; *(u64*)(p + 8) = 0; *(u64*)(p + 16) = 0; *(u64*)(p + 24) = 0; }");
         break;
     }
