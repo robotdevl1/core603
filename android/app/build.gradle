@@ -7,8 +7,9 @@ android {
         applicationId 'org.cab603.app'
         minSdk 31          // Android 12; Vulkan 1.1 is enough (TECHNICAL 17)
         targetSdk 33
-        versionCode 1
-        versionName '0.1'
+        // from the release tag in CI (tools/build_android.sh: CAB603_VERSION_CODE / _NAME)
+        versionCode((rootProject.findProperty('cab603.versionCode') ?: '1') as int)
+        versionName(rootProject.findProperty('cab603.versionName') ?: '0.1')
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets.main {

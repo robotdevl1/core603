@@ -2,6 +2,9 @@
 # The Android board build (phase 1 of docs/ANDROID.md; TECHNICAL 17):
 #   tools/build_android.sh        build-android/cab603_headless for ARM64 phones
 #   tools/build_android.sh --app  the app (phase 3): build-android-app/cab603.apk, no game data
+#   tools/build_android.sh --app --release  the same, a release build signed with our key:
+#       CAB603_KEYSTORE (file), CAB603_KEYSTORE_PASS, CAB603_KEY_ALIAS (default cab603);
+#       CAB603_VERSION_NAME / CAB603_VERSION_CODE set the app's version (CI: from the tag)
 # Only the headless program (no SDL, no app yet): it is run from `adb shell`
 # in /data/local/tmp/cab603/. Needs the Android NDK (version below) under
 # $ANDROID_HOME (default ~/Android/Sdk), cmake, ninja, glslc and a C
@@ -27,13 +30,31 @@ if [ "$1" = "--app" ]; then
     # stripped (41 MB -> 6 MB); Gradle does not strip it without an NDK of its own
     "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
         -o $BUILD/jniLibs/arm64-v8a/libmain.so $BUILD/libmain.so
-    rm -f $BUILD/gradle/app/outputs/apk/debug/app-debug.apk   # (else Gradle updates it in place, keeping holes)
+    rm -rf $BUILD/gradle/app/outputs/apk   # (else Gradle updates the APK in place, keeping holes)
+    KIND=debug TASK=assembleDebug
+    if [ "$2" = "--release" ]; then
+        KIND=release TASK=assembleRelease
+        [ -f "${CAB603_KEYSTORE:-}" ] && [ -n "${CAB603_KEYSTORE_PASS:-}" ] || {
+            echo "--release needs CAB603_KEYSTORE (a file) and CAB603_KEYSTORE_PASS (TECHNICAL 17)."; exit 1; }
+    fi
+    VERSION=()
+    [ -n "${CAB603_VERSION_NAME:-}" ] && VERSION+=(-Pcab603.versionName="$CAB603_VERSION_NAME")
+    [ -n "${CAB603_VERSION_CODE:-}" ] && VERSION+=(-Pcab603.versionCode="$CAB603_VERSION_CODE")
     JDK=${JAVA17_HOME:-/usr/lib/jvm/java-17-openjdk}
     [ -x "$JDK/bin/java" ] || { echo "JDK 17 not found at $JDK (set JAVA17_HOME; TECHNICAL 17)."; exit 1; }
     JAVA_HOME=$JDK ANDROID_HOME=$SDK "$SDL_SRC/android-project/gradlew" -q -p android \
         -Pcab603.jniLibs="$PWD/$BUILD/jniLibs" -Pcab603.sdlJava="$SDL_SRC/android-project/app/src/main/java" \
-        -Pcab603.buildDir="$PWD/$BUILD/gradle" assembleDebug
-    cp $BUILD/gradle/app/outputs/apk/debug/app-debug.apk $BUILD/cab603.apk
+        -Pcab603.buildDir="$PWD/$BUILD/gradle" "${VERSION[@]}" $TASK
+    if [ $KIND = release ]; then
+        # Gradle leaves a release build unsigned (no key in the project): aligned already, signed here
+        TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+        "$TOOLS/apksigner" sign --ks "$CAB603_KEYSTORE" --ks-pass env:CAB603_KEYSTORE_PASS \
+            --ks-key-alias "${CAB603_KEY_ALIAS:-cab603}" \
+            --out $BUILD/cab603.apk $BUILD/gradle/app/outputs/apk/release/app-release-unsigned.apk
+        "$TOOLS/apksigner" verify $BUILD/cab603.apk
+    else
+        cp $BUILD/gradle/app/outputs/apk/debug/app-debug.apk $BUILD/cab603.apk
+    fi
     echo "$BUILD/cab603.apk"
     exit 0
 fi
