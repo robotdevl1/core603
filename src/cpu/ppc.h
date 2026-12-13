@@ -38,6 +38,12 @@ struct Bus {
             wpage[(start + off) >> PAGE_BITS] = writable ? host + off : nullptr;
         }
     }
+    // read only (a ROM mapped from its file, plat::RomFile: its pages may not be written;
+    // rpage is never written through)
+    void map(uint32_t start, uint32_t size, const uint8_t* host, bool writable) {
+        if (writable) abort();
+        map(start, size, const_cast<uint8_t*>(host), false);
+    }
     void unmap(uint32_t start, uint32_t size) {
         for (uint32_t off = 0; off < size; off += 1u << PAGE_BITS) {
             rpage[(start + off) >> PAGE_BITS] = nullptr;

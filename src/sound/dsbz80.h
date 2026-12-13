@@ -4,6 +4,7 @@
 // of ROM. Our code (MIT); the board as MAME 0.289's sega/dsbz80.cpp
 // describes it (BSD-3-Clause, R. Belmont, Olivier Galibert). TECHNICAL.md 14.
 #pragma once
+#include "../platform/rom_file.h"
 #include "mpeg_audio.h"
 #include <cstdint>
 #include <deque>
@@ -26,7 +27,7 @@ public:
     // false (and no error) when the set has no DSB files
     bool load(const std::string& dir);
     bool present() const { return !prog.empty(); }
-    void unload() { prog.clear(); mpeg.clear(); }   // another set loaded: no such board
+    void unload() { prog.clear(); mpeg.reset(); }   // another set loaded: no such board
     void reset();
     // n samples at 44.1 kHz added (saturating) into out[2*first ...]
     void run(int n, std::vector<int16_t>& out, size_t first);
@@ -51,7 +52,8 @@ public:
     float volume = 1.0f;
 
 private:
-    std::vector<uint8_t> prog, mpeg, ram = std::vector<uint8_t>(0x8000);
+    plat::RomFile mpeg;   // mapped from dsb_mpeg.bin (read only)
+    std::vector<uint8_t> prog, ram = std::vector<uint8_t>(0x8000);
     z80 cpu{};
     std::unique_ptr<mpeg_audio> decoder;
     // i8251 receive side: a byte every 320 us (31250 baud, 10 bits)

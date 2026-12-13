@@ -24,10 +24,10 @@ const bool log_dsb = getenv("M3_LOG_DSB") != nullptr;
 
 bool Dsb2::load(const std::string& dir) {
     prog.clear();
-    mpeg.clear();
-    if (!read_all(dir + "/dsb_prog.bin", prog) || !read_all(dir + "/dsb_mpeg.bin", mpeg) || prog.size() < 0x400) {
+    mpeg.reset();
+    if (!read_all(dir + "/dsb_prog.bin", prog) || !mpeg.open(dir + "/dsb_mpeg.bin") || prog.size() < 0x400) {
         prog.clear();
-        mpeg.clear();
+        mpeg.reset();
         return false;
     }
     decoder = std::make_unique<mpeg_audio>(mpeg.data(), mpeg_audio::L2, false, 0);

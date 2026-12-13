@@ -4,6 +4,7 @@
 // (Daytona USA 2) first, Step 1.5 (Scud Race Plus) later. TECHNICAL.md 2.
 #pragma once
 #include "../cpu/ppc.h"
+#include "../platform/rom_file.h"
 #include <cstdlib>
 #include <deque>
 #include <memory>
@@ -73,10 +74,10 @@ public:
 
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x800000);
     std::vector<uint8_t> crom;        // 8 MB, fixed window
-    std::vector<uint8_t> crom_bank;   // 128 MB: 16 banks of 8 MB
+    plat::RomFile crom_bank;          // 128 MB: 16 banks of 8 MB, mapped from crom_bank.bin (read only)
     std::vector<uint8_t> backup = std::vector<uint8_t>(0x20000, 0xff);
     std::vector<uint8_t> crypt_ram = std::vector<uint8_t>(0x20000); // 0xF0180000 (Step 2.x)
-    std::vector<uint32_t> vrom;       // MAME's m_vrom: 16M 32-bit words
+    plat::RomFile vrom;               // MAME's m_vrom: 16M 32-bit words, little-endian, mapped from vrom.bin (read only)
     // tile generator memories, big-endian bytes as the CPU writes them
     std::vector<uint8_t> char_ram = std::vector<uint8_t>(0x100000);
     std::vector<uint8_t> tile_ram = std::vector<uint8_t>(0x8000);

@@ -30,7 +30,7 @@ bool read_file(const std::string& path, std::vector<uint8_t>& out, size_t expect
 
 bool SoundBoard::load(const std::string& dir, std::string& err) {
     // the sample ROM is 8, 12 or 16 MB (Bass, Scud Plus, Daytona 2)
-    if (!read_file(dir + "/snd_prog.bin", prog, 0x80000) || !read_file(dir + "/snd_samples.bin", samples, 0)
+    if (!read_file(dir + "/snd_prog.bin", prog, 0x80000) || !samples.open(dir + "/snd_samples.bin")
         || samples.size() < 0x800000 || (samples.size() & 0xfffff)) {
         err = dir + "/snd_prog.bin or snd_samples.bin missing (run tools/romtool.py)";
         return false;
@@ -139,7 +139,7 @@ uint8_t SoundBoard::read8(uint32_t a) {
 
 uint16_t SoundBoard::read16(uint32_t a) {
     a &= 0xffffff;
-    auto be16 = [](const std::vector<uint8_t>& v, uint32_t o) { return o + 1 < v.size() ? uint16_t(v[o] << 8 | v[o + 1]) : uint16_t(0); };
+    auto be16 = [](const auto& v, uint32_t o) { return o + 1 < v.size() ? uint16_t(v[o] << 8 | v[o + 1]) : uint16_t(0); };
     if (a < 0x080000) return be16(ram1, a);
     if (a >= 0x100000 && a < 0x101000) return scsp1.read16(a & 0xfff);
     if (a >= 0x200000 && a < 0x280000) return be16(ram2, a - 0x200000);

@@ -4,6 +4,7 @@
 // Our code; the board as MAME 0.289's sega/model3.cpp maps it
 // (BSD-3-Clause). TECHNICAL.md 6.
 #pragma once
+#include "../platform/rom_file.h"
 #include "scsp.h"
 #include "m68k_bus.h"
 #include <cstdint>
@@ -56,7 +57,8 @@ public:
 
 private:
     std::vector<uint8_t> ram1 = std::vector<uint8_t>(0x80000), ram2 = std::vector<uint8_t>(0x80000);
-    std::vector<uint8_t> prog, samples;
+    std::vector<uint8_t> prog;
+    plat::RomFile samples;   // mapped from snd_samples.bin (read only)
     Scsp scsp1, scsp2;
     std::deque<uint8_t> to_scsp, to_main;
     int byte_timer = 0;

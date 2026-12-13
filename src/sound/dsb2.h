@@ -4,6 +4,7 @@
 // Layer II streams in 16 MB of ROM. Our code; the board as MAME 0.289's
 // sega/dsb2.cpp describes it (BSD-3-Clause). TECHNICAL.md 6.
 #pragma once
+#include "../platform/rom_file.h"
 #include "m68k_bus.h"
 #include "mpeg_audio.h"
 #include <cstdint>
@@ -23,7 +24,7 @@ public:
     // false (and no error) when the set has no DSB2 files
     bool load(const std::string& dir);
     bool present() const { return !prog.empty(); }
-    void unload() { prog.clear(); mpeg.clear(); }   // another set loaded: no such board
+    void unload() { prog.clear(); mpeg.reset(); }   // another set loaded: no such board
     void reset();
     // n samples at 44.1 kHz added (saturating) into out[2*first ...]
     void run(int n, std::vector<int16_t>& out, size_t first);
@@ -68,7 +69,8 @@ public:
 private:
     bool swapping = false;
     float swap_gain = 0;
-    std::vector<uint8_t> prog, mpeg, ram = std::vector<uint8_t>(0x20000);
+    plat::RomFile mpeg;   // mapped from dsb_mpeg.bin (read only)
+    std::vector<uint8_t> prog, ram = std::vector<uint8_t>(0x20000);
     std::vector<uint8_t> cpu_context;
     std::unique_ptr<mpeg_audio> decoder;
     // i8251 receive side: a byte every 320 us (31250 baud, 10 bits)

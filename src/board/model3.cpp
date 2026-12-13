@@ -74,17 +74,11 @@ bool Model3::load(const std::string& dir, std::string& err) {
     // loaded again with another set (the menu's Game): nothing of the last one's map stays
     std::fill(std::begin(rpage), std::end(rpage), nullptr);
     std::fill(std::begin(wpage), std::end(wpage), nullptr);
-    std::vector<uint8_t> vrom_bytes;
-    struct { const char* name; std::vector<uint8_t>* v; size_t size; } files[] = {
-        {"crom.bin", &crom, 0x800000},
-        {"crom_bank.bin", &crom_bank, 0x8000000},
-        {"vrom.bin", &vrom_bytes, 0x4000000},
-    };
-    for (auto& f : files)
-        if (!read_file(dir + "/" + f.name, *f.v, f.size)) {
-            err = dir + "/" + f.name + " missing or the wrong size (run tools/romtool.py)";
-            return false;
-        }
+    // crom.bin is read into memory (patched, and the Scud graft writes into it); the
+    // banked ROM and VROM are mapped from their files (TECHNICAL 2 "The ROMs mapped from their files")
+    if (!read_file(dir + "/crom.bin", crom, 0x800000)) { err = dir + "/crom.bin missing or the wrong size (run tools/romtool.py)"; return false; }
+    if (!crom_bank.open(dir + "/crom_bank.bin", 0x8000000)) { err = dir + "/crom_bank.bin missing or the wrong size (run tools/romtool.py)"; return false; }
+    if (!vrom.open(dir + "/vrom.bin", 0x4000000)) { err = dir + "/vrom.bin missing or the wrong size (run tools/romtool.py)"; return false; }
     if (!getenv("M3_NO_PATCH")) d2_patch_vocal_any_country(cfg.set, crom);   // VOCAL in every country (d2_patches.h)
     if (!sound.load(dir, err)) return false;
     // the music board of this set only (the board can be loaded again with another set)
@@ -94,11 +88,10 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (!drive.load(dir)) drive.unload();   // no drive board program: none (a set without one)
     drive_reply = getenv("M3_DRIVE_REPLY") != nullptr;
     if (cfg.music == "dsbz80" && !dsbz.load(dir)) { err = dir + "/dsb_prog.bin or dsb_mpeg.bin missing (run tools/romtool.py)"; return false; }
-    // MAME's m_vrom: 16M words, little-endian in the file
-    vrom.assign(0x1000000, 0);
-    memcpy(vrom.data(), vrom_bytes.data(), vrom_bytes.size());
-    real3d.vrom = vrom.data();
-    real3d.vrom_words = uint32_t(vrom.size());
+    // MAME's m_vrom: 16M words, little-endian in the file, as the hosts are
+    static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "VROM is used in place as little-endian words");
+    real3d.vrom = reinterpret_cast<const uint32_t*>(vrom.data());
+    real3d.vrom_words = uint32_t(vrom.size() / 4);
     cpu_hz = cfg.cpu_hz;
     // instructions per line at one instruction per cycle; the time base runs at bus / 4
     cycles_per_line = uint32_t(double(cpu_hz) / (FRAME_HZ * LINES) + 0.5);
