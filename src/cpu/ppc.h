@@ -133,8 +133,11 @@ struct NativeCtx {
     // baked into it, so it can be kept between starts (TECHNICAL 8 "The kept code")
     double (*sqrt_fn)(double);
     uint32_t (*fctiw_fn)(double, uint32_t);
+    double (*nan_fn)(uint32_t, double, double, double);   // ppc_nan: a NaN result as the PowerPC makes it
     double k[4] = {0.0, 1.0, 2147483648.0, -2147483649.0};
 };
+// a float operation's NaN result as the PowerPC makes it (xo5: the A-form opcode; ppc.cpp)
+double ppc_nan(uint32_t xo5, double a, double b, double c);
 struct NativeEntry {
     uint32_t (*fn)(NativeCtx*) = nullptr;   // runs k instructions, returns k (ppc_emit.h)
     uint16_t len = 0;

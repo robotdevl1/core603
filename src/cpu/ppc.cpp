@@ -28,7 +28,27 @@ inline double bitsd(uint64_t u) { double d; memcpy(&d, &u, 8); return d; }
 inline float bitsf(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 inline uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 inline double rs(double d) { return double(float(d)); } // round to single
+// A float operation's NaN result as the PowerPC makes it: the first NaN
+// operand in the order A, B, C, made quiet, its sign kept (the negating
+// fnmadd / fnmsub included); else the default NaN 7ff8... (born NaNs). The
+// host's own choice depends on the order its compiler put the operands in
+// and on the host's default NaN (x86: fff8...). xo5: the A-form's opcode.
+// Used for the multiply-adds only (op59 / op63 xo5 >= 28), the one place
+// the interpreter and translated code were seen to differ (a NaN product
+// and a NaN addend); for every operation it cost the phone's race 3-5%
+// (TECHNICAL 8 "Scud on ARM64: a NaN's sign"). ppc_nan: the same for
+// translated code (NativeCtx::nan_fn).
+inline double nan_of(uint32_t xo5, double a, double b, double c) {
+    auto q = [](double x) { return bitsd(dbits(x) | 0x0008000000000000ull); };
+    const bool ua = xo5 != 22 && xo5 != 24 && xo5 != 26, ub = xo5 != 25, uc = xo5 == 25 || xo5 >= 28;
+    if (ua && a != a) return q(a);
+    if (ub && b != b) return q(b);
+    if (uc && c != c) return q(c);
+    return bitsd(0x7ff8000000000000ull);
 }
+}
+
+double ppc_nan(uint32_t xo5, double a, double b, double c) { return nan_of(xo5, a, b, c); }
 
 void Cpu::reset() {
     State z{};
@@ -907,6 +927,7 @@ void Cpu::op59(uint32_t op) {
     case 31: d = rs(-(a * c + b)); break;
     default: unknown(op); return;
     }
+    if (((op >> 1) & 31) >= 28 && d != d) d = rs(nan_of((op >> 1) & 31, a, b, c));
     f[RD] = d;
     fp_result_flags(d);
     if (RCBIT) set_cr1();
@@ -931,6 +952,7 @@ void Cpu::op63(uint32_t op) {
         case 31: d = -(a * c + b); break;
         default: unknown(op); return;
         }
+        if (xo5 >= 28 && d != d) d = nan_of(xo5, a, b, c);
         f[RD] = d;
         fp_result_flags(d);
         if (RCBIT) set_cr1();

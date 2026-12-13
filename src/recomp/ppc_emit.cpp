@@ -127,7 +127,8 @@ std::string prelude(const Layout& L) {
          "typedef signed char s8; typedef short s16; typedef int s32; typedef long long s64;\n"
          "struct ctx { u8* st; u8** rp; u8** wp; const u8* cb; u32 tbf; void* cpu;\n"
          "  u64 (*rd)(struct ctx*, u32, u32, u32, u32); void (*wr)(struct ctx*, u32, u64, u32, u32, u32); u32 synced, io;\n"
-         "  double (*sqrt_fn)(double); u32 (*fctiw_fn)(double, u32); double k[4]; };\n"
+         "  double (*sqrt_fn)(double); u32 (*fctiw_fn)(double, u32);\n"
+         "  double (*nan_fn)(u32, double, double, double); double k[4]; };\n"
          "#define sqrt(x) c->sqrt_fn(x)\n"
          "#define K0 (c->k[0])\n#define K1 (c->k[1])\n#define K2P31 (c->k[2])\n#define KM2P31M1 (c->k[3])\n";
     def("O_R", L.r); def("O_F", L.f); def("O_PC", L.pc); def("O_LR", L.lr); def("O_CTR", L.ctr); def("O_CR", L.cr);
@@ -719,6 +720,12 @@ void Emitter::op31(uint32_t op) {
     }
 }
 
+// the NaN a multiply-add gives when its result is NaN (only those: ppc.cpp
+// nan_of): out of line, ppc_nan through the context (inline it cost the phone 6%)
+static std::string nan_pick(uint32_t xo5, const std::string& a, const std::string& b, const std::string& c) {
+    return "c->nan_fn(" + std::to_string(xo5) + "u, " + a + ", " + b + ", " + c + ")";
+}
+
 void Emitter::op59(uint32_t op) {
     const uint32_t rd = RD_(op), ra = RA_(op), rb = RB_(op), rc = RC_(op);
     std::string a = fr(ra), b = fr(rb), c = fr(rc), d;
@@ -735,7 +742,8 @@ void Emitter::op59(uint32_t op) {
     case 31: d = "rs(-(" + a + " * " + c + " + " + b + "))"; break;
     default: E("#error op59 %08x", op); return;
     }
-    E("%s = %s;", fw(rd).c_str(), d.c_str());
+    if (((op >> 1) & 31) >= 28) E("{ double h_t = %s; if (h_t != h_t) h_t = rs(%s); %s = h_t; }", d.c_str(), nan_pick((op >> 1) & 31, a, b, c).c_str(), fw(rd).c_str());
+    else E("%s = %s;", fw(rd).c_str(), d.c_str());
     fpres(fr(rd));
     if (op & 1) set_cr1();
 }
@@ -762,7 +770,8 @@ void Emitter::op63(uint32_t op) {
         case 31: d = "-(" + a + " * " + c + " + " + b + ")"; break;
         default: E("#error op63 %08x", op); return;
         }
-        E("%s = %s;", fw(rd).c_str(), d.c_str());
+        if (xo5 >= 28) E("{ double h_t = %s; if (h_t != h_t) h_t = %s; %s = h_t; }", d.c_str(), nan_pick(xo5, a, b, c).c_str(), fw(rd).c_str());
+        else E("%s = %s;", fw(rd).c_str(), d.c_str());
         fpres(fr(rd));
         if (op & 1) set_cr1();
         return;

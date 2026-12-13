@@ -240,6 +240,7 @@ Jit::Jit(ppc::Cpu& c, uint8_t* r, uint32_t rs, const std::string& cache)
     cpu.nctx.cpu = &cpu;
     cpu.nctx.sqrt_fn = d2_sqrt;
     cpu.nctx.fctiw_fn = d2_fctiw;
+    cpu.nctx.nan_fn = ppc::ppc_nan;
     // the check runs each block twice: devices only through the interpreter then
     if (!cpu.native_checking && !getenv("M3_JIT_NO_IO")) { cpu.nctx.rd = io_read; cpu.nctx.wr = io_write; }
     // the code of earlier runs, ready at once; then the blocks of earlier
