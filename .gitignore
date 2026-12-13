@@ -6,6 +6,7 @@
 /build/
 /out/
 /save/
+/background/
 /dist/
 /cache/
 # References (MAME source, reference runs), not ours

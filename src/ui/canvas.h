@@ -38,6 +38,11 @@ public:
     struct Picture { std::vector<uint32_t> rgba; int w = 0, h = 0; bool pixel_art = false; };
     void set_pictures(std::vector<Picture> p);
     std::vector<Image> pictures;
+    // the player's own picture behind the menus in place of the animated
+    // background (RGBA, any size: cropped to the window's shape, scaled to it
+    // as far as the atlas has room); empty: the animated one. Lay out after.
+    void set_backdrop(std::vector<uint32_t> rgba, int w, int h);
+    Image backdrop;
     // the window size: re-packs the atlas when the scale changes; true when
     // the atlas must be sent to the renderer again
     bool layout(int width, int height);
@@ -92,6 +97,8 @@ private:
     std::vector<uint32_t> logo_src;
     int logo_sw = 0, logo_sh = 0;
     std::vector<Picture> picture_src;
+    std::vector<uint32_t> backdrop_src;
+    int backdrop_sw = 0, backdrop_sh = 0;
     m3::UiFrame out;
     float time = 0;
 };

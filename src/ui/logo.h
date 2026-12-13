@@ -67,7 +67,7 @@ struct LogoSource {
     std::vector<uint16_t> sheet0, sheet1;
 };
 bool run_to_logo(const std::string& data, LogoSource& out, std::string& err);
-// a PNG to RGBA (0xAABBGGRR)
+// a PNG (or JPEG) to RGBA (0xAABBGGRR)
 bool load_png(const std::string& path, std::vector<uint32_t>& rgba, int& w, int& h);
 
 } // namespace ui

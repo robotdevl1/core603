@@ -14,6 +14,10 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG   // the menu's own picture (backdrop.h) may be a photo
+#ifdef _WIN32
+#define STBI_WINDOWS_UTF8   // paths in UTF-8 (the player's folder names)
+#endif
 #define STBI_NO_STDIO_FALLBACK
 #include "stb_image.h"
 

@@ -35,6 +35,7 @@ struct Settings {
     int max_aspect = 0;        // widescreen at most: 0 the whole screen, 1 16:9, 2 21:9
     static float aspect_of(int m) { return m == 1 ? 16.0f / 9.0f : m == 2 ? 21.0f / 9.0f : 0.0f; }
     int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)
+    std::string menu_picture;  // behind the menus: "" the first picture in background/ (none: animated), "none" animated, or that file (backdrop.h)
     int menu_music = 18;       // the music board's tune behind the menus (MENU_TUNES), 0 none; 18 by default (the maintainer's choice, 2026-12-04)
     int scud_menu_music = 1;   // Scud Race Plus's (its DSBZ80's music 1-9), 0 none
     int dead_zone = 15;        // gamepad sticks: percent ignored around the middle

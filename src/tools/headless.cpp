@@ -178,7 +178,7 @@ void usage() {
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
                     "            [--dump-ram FILE] [--break PC[:rN>HEX]] [--watch PC[:rN>HEX|:rN=HEX][@FRAME]]\n"
                     "            [--link host|auto|ADDRESS] [--link-port P] [--link-count N]  (linked play, TECHNICAL 13)\n"
-                    "            [--import ROOT [ZIP|DIR...]]  (the zips (default roms/) into ROOT/<set>/, TECHNICAL 16; the last option)\n"
+                    "            [--import ROOT [ZIP|DIR...]]  (the zips (default roms/, then EmuDeck's, MAME's... folders by name) into ROOT/<set>/, TECHNICAL 16; the last option)\n"
                     "            [--course-pictures DIR]  (Scud's five course photos and cards, TECHNICAL 15)\n");
 }
 }
@@ -231,9 +231,10 @@ static bool start_link(net::NetLink& link, m3::Model3& b, const std::string& to,
 }
 
 // --import: what the zips hold, then every complete set written (as the window's ROMs screen)
-static int import_roms(const std::string& root, const std::vector<std::string>& paths) {
+static int import_roms(const std::string& root, const std::vector<std::string>& paths, const std::vector<std::string>& named) {
     auto t0 = std::chrono::steady_clock::now();
-    m3::roms::Scan sc = m3::roms::scan(paths);
+    for (auto& n : named) printf("also (by name): %s\n", n.c_str());
+    m3::roms::Scan sc = m3::roms::scan(paths, named);
     for (auto& u : sc.unreadable) printf("not a zip: %s\n", u.c_str());
     int written = 0;
     for (auto& st : m3::roms::status(sc)) {
@@ -332,8 +333,10 @@ int main(int argc, char** argv) {
         else if (a == "--import") {   // stage 12: the player's zips -> ROOT/<set>/, as the window does (romset_import.h)
             std::string root = next();
             std::vector<std::string> paths(argv + i + 1, argv + argc);
-            if (paths.empty()) paths.push_back("roms");
-            return import_roms(root, paths);
+            // none given: roms/, then the other programs' folders (as the window)
+            const bool dflt = paths.empty();
+            if (dflt) paths.push_back("roms");
+            return import_roms(root, paths, dflt ? m3::roms::common_folders() : std::vector<std::string>{});
         }
         else if (a == "--course-pictures") course_pics = next();   // stage 11 B: Scud's five course pictures into DIR
         else if (a == "--make-scenery") make_scenery = atoi(next().c_str());   // stage 11 B: a Scud course's scenery pack

@@ -5,6 +5,12 @@
 #include "../platform/threads.h"
 #include "../platform/fs.h"
 #include <miniz.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
@@ -182,22 +188,40 @@ std::string description(const std::string& set) {
     return s ? (*s)["description"].s : set;
 }
 
-Scan scan(const std::vector<std::string>& paths) {
+Scan scan(const std::vector<std::string>& paths, const std::vector<std::string>& named) {
     Scan sc;
     std::set<uint32_t> wanted;
-    for (auto& kv : table().o) each_chip(kv.second, [&](const J& op) { wanted.insert(hex32(op["crc"].s)); });
-    std::vector<std::string> files;
-    for (auto& p : paths) {
-        if (is_dir(p)) {
-            std::vector<std::string> in;
-            if (DIR* d = opendir(p.c_str())) {
-                while (dirent* e = readdir(d)) if (ends_zip(e->d_name)) in.push_back(p + "/" + e->d_name);
-                closedir(d);
-            }
-            std::sort(in.begin(), in.end());
-            files.insert(files.end(), in.begin(), in.end());
-        } else files.push_back(p);
+    std::set<std::string> names;   // the sets' zip names, lowercase, without .zip
+    for (auto& kv : table().o) {
+        each_chip(kv.second, [&](const J& op) { wanted.insert(hex32(op["crc"].s)); });
+        names.insert(kv.first);
+        if (!kv.second["parent"].s.empty()) names.insert(kv.second["parent"].s);
     }
+    std::vector<std::string> files;
+    std::set<std::string> seen;    // a folder given twice (roms/ also a common one) read once
+    auto add_dir = [&](const std::string& p, bool by_name) {
+        std::vector<std::string> in;
+        if (DIR* d = opendir(p.c_str())) {
+            while (dirent* e = readdir(d)) {
+                if (!ends_zip(e->d_name)) continue;
+                if (by_name) {
+                    std::string n = e->d_name;
+                    n.resize(n.size() - 4);
+                    for (auto& c : n) c = char(tolower(c));
+                    if (!names.count(n)) continue;
+                }
+                in.push_back(p + "/" + e->d_name);
+            }
+            closedir(d);
+        }
+        std::sort(in.begin(), in.end());
+        for (auto& f : in) if (seen.insert(f).second) files.push_back(f);
+    };
+    for (auto& p : paths) {
+        if (is_dir(p)) add_dir(p, false);
+        else if (seen.insert(p).second) files.push_back(p);
+    }
+    for (auto& p : named) if (is_dir(p)) add_dir(p, true);
     for (auto& path : files) {
         Zip z(path);
         if (!z.ok) { sc.unreadable.push_back(path); continue; }
@@ -232,6 +256,84 @@ std::vector<SetStatus> status(const Scan& s) {
         });
         r.push_back(st);
     }
+    return r;
+}
+
+std::vector<std::string> common_folders() {
+    std::vector<std::string> r;
+#ifndef __ANDROID__
+    auto add = [&](const std::string& p) {
+        if (is_dir(p) && std::find(r.begin(), r.end(), p) == r.end()) r.push_back(p);
+    };
+    // a frontend's roms folder: its arcade systems' folders, any case (EmuDeck
+    // writes model3, others Model3, MAME)
+    auto systems = [&](const std::string& roms) {
+        std::vector<std::string> in;
+        if (DIR* d = opendir(roms.c_str())) {
+            while (dirent* e = readdir(d)) {
+                std::string n = e->d_name;
+                for (auto& c : n) c = char(tolower(c));
+                if (n == "model3" || n == "supermodel" || n == "mame" || n == "arcade") in.push_back(roms + "/" + e->d_name);
+            }
+            closedir(d);
+        }
+        // Model 3's own folder first
+        std::sort(in.begin(), in.end(), [](const std::string& a, const std::string& b) {
+            auto rank = [](std::string s) {
+                for (auto& c : s) c = char(tolower(c));
+                return s.find("model3") != std::string::npos ? 0 : s.find("supermodel") != std::string::npos ? 1 : s.find("mame") != std::string::npos ? 2 : 3;
+            };
+            return rank(a) != rank(b) ? rank(a) < rank(b) : a < b;
+        });
+        for (auto& p : in) add(p);
+    };
+#ifdef _WIN32
+    const char* up = getenv("USERPROFILE");
+    const std::string home = up ? up : "";
+    if (!home.empty()) { systems(home + "\\Emulation\\roms"); add(home + "\\mame\\roms"); }
+    // every fixed and removable drive's (no "insert a disk" box for an empty one)
+    const UINT old = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    const DWORD drives = GetLogicalDrives();
+    for (int i = 2; i < 26; i++) {   // C: on
+        if (!(drives & (1u << i))) continue;
+        const std::string root = std::string(1, char('A' + i)) + ":\\";
+        const UINT t = GetDriveTypeA(root.c_str());
+        if (t != DRIVE_FIXED && t != DRIVE_REMOVABLE) continue;
+        systems(root + "Emulation\\roms");
+        systems(root + "RetroBat\\roms");
+        add(root + "MAME\\roms");
+    }
+    SetErrorMode(old);
+#else
+    auto subdirs = [](const std::string& p) {
+        std::vector<std::string> in;
+        if (DIR* d = opendir(p.c_str())) {
+            while (dirent* e = readdir(d))
+                if (e->d_name[0] != '.' && is_dir(p + "/" + e->d_name)) in.push_back(p + "/" + e->d_name);
+            closedir(d);
+        }
+        std::sort(in.begin(), in.end());
+        return in;
+    };
+    const char* h = getenv("HOME");
+    const std::string home = h ? h : "";
+    if (!home.empty()) {
+        systems(home + "/Emulation/roms");      // EmuDeck (Steam Deck, Bazzite)
+        systems(home + "/retrodeck/roms");      // RetroDECK
+        add(home + "/.mame/roms");              // MAME
+        add(home + "/mame/roms");
+        add(home + "/.var/app/org.mamedev.MAME/.mame/roms");   // MAME's Flatpak
+    }
+    // EmuDeck or RetroDECK on an SD card or another drive: /run/media/<user>/<label>/
+    // (the Steam Deck's own card: /run/media/mmcblk0p1/)
+    for (const char* base : {"/run/media", "/media"})
+        for (auto& a : subdirs(base)) {
+            systems(a + "/Emulation/roms");
+            systems(a + "/retrodeck/roms");
+            for (auto& b : subdirs(a)) { systems(b + "/Emulation/roms"); systems(b + "/retrodeck/roms"); }
+        }
+#endif
+#endif
     return r;
 }
 
@@ -358,7 +460,7 @@ bool write_set(const Scan& sc, const std::string& name, const std::string& root,
     return true;
 }
 
-bool Job::start(const std::vector<std::string>& paths, const std::string& root) {
+bool Job::start(const std::vector<std::string>& paths, const std::string& root, const std::vector<std::string>& named) {
     if (running) return false;
     if (th.joinable()) th.join();
     running = true;
@@ -369,9 +471,9 @@ bool Job::start(const std::vector<std::string>& paths, const std::string& root) 
         error.clear();
         wrote.clear();
     }
-    th = std::thread([this, paths, root]() {
+    th = std::thread([this, paths, root, named]() {
         plat::name_thread("rom import");
-        Scan sc = scan(paths);
+        Scan sc = scan(paths, named);
         std::vector<SetStatus> st = status(sc);
         { std::lock_guard<std::mutex> l(mu); scanned = st; }
         for (const SetStatus& s : st) {

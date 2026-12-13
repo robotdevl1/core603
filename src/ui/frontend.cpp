@@ -1,5 +1,6 @@
 // The front end (see frontend.h).
 #include "frontend.h"
+#include "backdrop.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -40,6 +41,11 @@ const char* const QUIT_HELP = "Back to the desktop.";
 const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (5) and press start (1).";
 const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3. F9 also switches it.";
 const char* const DEVICE = "computer";
+#endif
+#ifdef __ANDROID__
+const char* const PICTURE_HELP = "Behind these menus: the animated background, or a picture of yours (Choose a picture…; they are kept in the app's background folder).";
+#else
+const char* const PICTURE_HELP = "Behind these menus: the animated background, or a picture of yours (PNG or JPEG) from the folder background/ next to the program; the first one there is used until you choose.";
 #endif
 const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f, OUT_COURSE = 0.45f;
 // Scud Race's courses by its index (scud_graft, course_pictures) and the
@@ -85,6 +91,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         {"Bloom", "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.", TOGGLE, BLOOM},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
+        {"Menu picture", PICTURE_HELP, CHOICE, MENU_PICTURE},
+        {"Choose a picture…", "Pick a PNG or JPEG picture (a screenshot, a photo, a wallpaper): it is copied in and shown behind these menus.", BUTTON, MENU_PICTURE_ADD},
         {"Sound", "", SECTION, NONE},
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
         {"Music", "The music board: the races' music and the menu's.", SLIDER, MUSIC_VOLUME},
@@ -366,6 +374,15 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
+    case MENU_PICTURE: {
+        std::string p = backdrop_pick(settings->menu_picture, backdrops);
+        if (p.size() > 30) {   // a long file name cut (not inside a UTF-8 letter)
+            size_t n = 28;
+            while (n && (static_cast<unsigned char>(p[n]) & 0xC0) == 0x80) n--;
+            p = p.substr(0, n) + "\u2026";
+        }
+        return p.empty() ? "Animated" : p;
+    }
     case MENU_COLOUR: {
         static const char* names[] = {"Yellow", "Blue", "Red"};
         return names[std::clamp(settings->menu_colour, 0, 2)];
@@ -627,6 +644,18 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->render_height = steps[(i + (dir ? dir : 1) + 4) % 4];
         return Request::SettingsChanged;
     }
+    case MENU_PICTURE_ADD: return Request::PictureChoose;
+    case MENU_PICTURE: {   // Animated, then each picture in background/
+        if (backdrops.empty()) return Request::PictureChoose;   // none yet: pick one
+        const std::string cur = backdrop_pick(settings->menu_picture, backdrops);
+        int i = 0;   // 0 animated, 1.. the pictures
+        for (size_t k = 0; k < backdrops.size(); k++) if (backdrops[k] == cur) i = int(k) + 1;
+        const int n = int(backdrops.size()) + 1;
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        i = (i + (dir ? dir : 1) + n) % n;
+        settings->menu_picture = i ? backdrops[size_t(i - 1)] : "none";
+        return Request::SettingsChanged;
+    }
     case MENU_COLOUR:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->menu_colour = (settings->menu_colour + (dir ? dir : 1) + 3) % 3;
@@ -810,7 +839,10 @@ void FrontEnd::rebuild_link() {
         v.push_back({"Look in " + roms.folder + "/ again", "The app's own folder Android/data/org.cab603.app/files/" + roms.folder + "/ (from a computer by USB) is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
 #else
         v.push_back({"Choose zips…", "Pick the zips (several at once, from any folder): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. Or drop them on this window." + wait, BUTTON, ROMS_CHOOSE});
-        v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
+        v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this. Then the folders below, for zips named dayto2pe, daytona2, scudplus, scud." + wait, BUTTON, ROMS_LOOK});
+        v.push_back({"Also looked in", "", SECTION, NONE});
+        if (roms.elsewhere.empty()) v.push_back({"EmuDeck's, RetroDECK's or MAME's ROM folders: none here", "", NOTE, NONE});
+        for (const std::string& f : roms.elsewhere) v.push_back({f, "", NOTE, NONE});
 #endif
         v.push_back({roms_first ? "Quit" : "Back", "", BUTTON, roms_first ? QUIT : BACK});
     } else if (screen == LINK) {

@@ -35,8 +35,17 @@ struct SetStatus {
 std::vector<std::string> known_sets();
 std::string description(const std::string& set);
 
-// zips and folders (their *.zip, not below) looked through for the known sets' chips
-Scan scan(const std::vector<std::string>& paths);
+// zips and folders (their *.zip, not below) looked through for the known sets' chips;
+// then the folders in `named`, where only zips named as a known set or its parent
+// (dayto2pe.zip, scud.zip...) are opened: a whole MAME collection stays quick
+Scan scan(const std::vector<std::string>& paths, const std::vector<std::string>& named = {});
+
+// where other programs keep arcade zips, those found on this machine (looked
+// in after roms/, by name only; TECHNICAL 16 "The common ROM folders"):
+// EmuDeck's and RetroDECK's roms/model3, mame, arcade (in the home folder and on
+// mounted drives), MAME's roms (Linux: ~/.mame/roms, its Flatpak's; Windows:
+// X:\MAME\roms), RetroBat's. Empty on Android (the app sees only its own folder).
+std::vector<std::string> common_folders();
 std::vector<SetStatus> status(const Scan& s);
 
 // writes root/<set>/ (through root/<set>.part/; files already there that are
@@ -53,7 +62,7 @@ class Job {
 public:
     ~Job() { if (th.joinable()) th.join(); }
     // false if one is running
-    bool start(const std::vector<std::string>& paths, const std::string& root);
+    bool start(const std::vector<std::string>& paths, const std::string& root, const std::vector<std::string>& named = {});
     bool busy() const { return running; }
     // a finished job's news (once): the sets written; err what went wrong
     bool finished(std::vector<std::string>& written, std::string& err);
