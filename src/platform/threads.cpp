@@ -216,3 +216,16 @@ std::vector<int> parse_cpus(const char* s) {
     return v;
 }
 } // namespace plat
+
+namespace plat {
+int64_t physical_memory() {
+#ifdef _WIN32
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof(m);
+    return GlobalMemoryStatusEx(&m) ? int64_t(m.ullTotalPhys) : 0;
+#else
+    const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && size > 0 ? int64_t(pages) * size : 0;
+#endif
+}
+} // namespace plat

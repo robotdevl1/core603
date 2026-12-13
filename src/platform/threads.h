@@ -38,4 +38,6 @@ struct MemUse {
     int64_t heap_mmap = -1;   // the large blocks malloc mapped on their own (hblkhd)
 };
 MemUse mem_use();
+// the machine's physical memory in bytes (0 where not known)
+int64_t physical_memory();
 } // namespace plat
