@@ -151,7 +151,12 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
             else {
                 if (lsx != m.last) {
                     const int d = (lsx - m.last) & 0x1ff;
-                    if (m.last >= 0 && m.moving && m.step && std::abs(d - m.step) > 2)
+                    // a few pixels back the other way: a shake (THE HEAT IS
+                    // BACK's word landing), not a marquee's jump: no offset
+                    const int sd = d > 256 ? d - 512 : d, sstep = m.step > 256 ? m.step - 512 : m.step;
+                    const bool shake = m.step && (sd > 0) != (sstep > 0) && std::abs(sd) <= 16;
+                    if (shake) m.step = d;
+                    else if (m.last >= 0 && m.moving && m.step && std::abs(d - m.step) > 2)
                         m.offset = (m.offset + m.last + m.step - lsx) & 0x1ff;   // a jump: the copies go on where they were going
                     else if (m.last >= 0) m.step = d;
                     m.last = lsx;

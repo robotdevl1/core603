@@ -262,9 +262,11 @@ bool VkRenderer::create_pipelines(std::string& err) {
 
     VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
     pipe_filter = filter_now();
-    const VkSpecializationMapEntry spec_entry{0, 0, sizeof(int32_t)};
-    const int32_t spec_filter = pipe_filter;
-    const VkSpecializationInfo spec{1, &spec_entry, sizeof spec_filter, &spec_filter};
+    // model.frag's constants: 0 FILTER, 1 DEPTH_ALPHA (a depth-only pass's
+    // least alpha: layer 0's nearest are its nearly solid texels only)
+    const VkSpecializationMapEntry spec_entry[2] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}};
+    struct { int32_t filter; float depth_alpha; } spec_data{pipe_filter, 1.0f / 32.0f};
+    const VkSpecializationInfo spec{2, spec_entry, sizeof spec_data, &spec_data};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
@@ -336,6 +338,9 @@ bool VkRenderer::create_pipelines(std::string& err) {
     ok = ok && build(true, false, true, pipe_opaque_g, 2) && build(true, true, false, pipe_alpha_g, 2) && build(true, true, true, pipe_alpha_z_g, 2) &&
          build(false, true, false, pipe_layer_g, 2) && build(false, true, false, pipe_layer_1x, 1, true);
     ok = ok && build(true, false, true, pipe_alpha_depth, 1, false, false) && build(true, false, true, pipe_alpha_depth_g, 2, false, false);
+    static const float layer0_alpha = getenv("M3_LAYER0_ALPHA") ? float(atof(getenv("M3_LAYER0_ALPHA"))) : 0.75f;   // debug
+    spec_data.depth_alpha = layer0_alpha;
+    ok = ok && build(true, false, true, pipe_alpha_depth0, 1, false, false) && build(true, false, true, pipe_alpha_depth0_g, 2, false, false);
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
@@ -482,7 +487,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want) const {
 }
 
 void VkRenderer::destroy_pass_pipelines() {
-    for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g,
+    for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
         *p = VK_NULL_HANDLE;
@@ -860,7 +865,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
     }
     const VkPipeline p_opaque = bloom_on ? pipe_opaque_g : pipe_opaque, p_alpha = bloom_on ? pipe_alpha_g : pipe_alpha,
-                     p_alpha_z = bloom_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = bloom_on ? pipe_alpha_depth_g : pipe_alpha_depth;
+                     p_alpha_z = bloom_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = bloom_on ? pipe_alpha_depth_g : pipe_alpha_depth,
+                     p_alpha_depth0 = bloom_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
     VkPipeline p_layer = bloom_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
     static const float glow_self = getenv("M3_BLOOM_SELF") ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
@@ -938,12 +944,14 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vkCmdClearAttachments(cmd, 1, &cl, 1, &rect);
             last_pri = scene.viewports[g].priority;
         }
-    for (int pass = 0; pass < 5; pass++)
+    for (int pass = 0; pass < 6; pass++)
     for (size_t vi = g; vi < ge; vi++) {
         const SceneViewport& v = scene.viewports[vi];
         const uint32_t nc = vi < alpha_contour.size() ? alpha_contour[vi] : 0;
         const uint32_t n1 = vi < alpha_layer1.size() ? alpha_layer1[vi] : nc;   // (layer 1 from here)
-        if (pass == 0 ? !v.opaque_count : pass == 1 ? !nc : pass == 2 ? n1 <= nc : v.alpha_count <= n1) continue;
+        static const bool layer0_all = getenv("M3_LAYER0_ALL") != nullptr;   // debug: layer 0 blended whole (before 2026-12-14)
+        if (pass == 2 && (!layers || layer0_all)) continue;   // (M3_TRANS_LAYERS=0 too)
+        if (pass == 0 ? !v.opaque_count : pass == 1 ? !nc : pass <= 3 ? n1 <= nc : v.alpha_count <= n1) continue;
         float vx = ax + v.x * kx, vy = ay + v.y * ky, vw = v.w * kx, vh = v.h * ky;
         float sx = v.sx;
         if (settings.widescreen && v.x <= 1.0f && v.x + v.w >= 495.0f && bw > area_w + 1) {
@@ -1043,12 +1051,12 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_alpha_z);
             vkCmdDraw(cmd, nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha, 0);
         }
-        if (pass == 2) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_alpha);
+        if (pass == 2 || pass == 3) {   // layer 0: the same, before layer 1 (TECHNICAL 5 "Translucency layers: layer 0 too")
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 2 ? p_alpha_depth0 : p_alpha);
             vkCmdDraw(cmd, n1 - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
         }
-        if (pass >= 3) {   // layer 1: the nearest depth of every viewport's, then the colour where it is met (depth test >=)
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 3 ? p_alpha_depth : p_alpha);
+        if (pass >= 4) {   // layer 1: the nearest depth of every viewport's, then the colour where it is met (depth test >=)
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 4 ? p_alpha_depth : p_alpha);
             vkCmdDraw(cmd, v.alpha_count - n1, 1, uint32_t(scene.opaque.size()) + v.first_alpha + n1, 0);
         }
     }

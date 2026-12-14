@@ -222,6 +222,7 @@ private:
     // translucency layer 1 (scene flags bit 29): its nearest depth first, no
     // colour; then its colour where that depth is met (TECHNICAL 5 "Translucency layers")
     VkPipeline pipe_alpha_depth = VK_NULL_HANDLE, pipe_alpha_depth_g = VK_NULL_HANDLE;
+    VkPipeline pipe_alpha_depth0 = VK_NULL_HANDLE, pipe_alpha_depth0_g = VK_NULL_HANDLE;   // layer 0's: its nearly solid texels (DEPTH_ALPHA)
     std::vector<uint32_t> alpha_layer1;    // per viewport: where its layer-1 (non-contour) vertices start
     // per scene instance: where its opaque vertices went in the vertex buffer
     // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")

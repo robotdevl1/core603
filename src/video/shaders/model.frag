@@ -25,6 +25,10 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // that filter's code is compiled in (the smooth and sharp filters' code made
 // the Adreno 630 take 1.6-3 times as long with the arcade filter; TECHNICAL 17 "Phase 5c")
 layout(constant_id = 0) const int FILTER = 0;
+// a depth-only pass's least alpha for a translucent texel to count (1/32 as
+// drawn; layer 0's nearest: its nearly solid texels, TECHNICAL 5
+// "Translucency layers: layer 0 too")
+layout(constant_id = 1) const float DEPTH_ALPHA = 1.0 / 32.0;
 layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
 // point lights: per light its view-space place and radius, its colour
 layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
@@ -268,6 +272,7 @@ void main() {
         if (translucent) c.a = max(c.a, min(spec, 1.0));   // a highlight shows on glass
     }
     if (translucent && c.a < 1.0 / 32.0) discard;
+    if (translucent && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;   // (layer 0's depth-only pipeline)
     // fog: by the distance along the view axis, scaled by the polygon's light modifier
     float lm = float((i_flags >> 8) & 31u) / 16.0;
     float f = lm * clamp(pc.fogp.y + i_depth * pc.fogp.x, 0.0, 1.0);
