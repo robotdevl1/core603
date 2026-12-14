@@ -65,6 +65,12 @@ struct LogoSource {
     int w = 0, h = 0;
     std::shared_ptr<m3::Scene> scene;
     std::vector<uint16_t> sheet0, sheet1;
+    // on the same run (the menus' arcade look): the game's font sheet
+    // (game_font.h; empty: not made) and the title picture's frame
+    // (title_picture.h; null: none), its own sheets as they were then
+    std::vector<uint32_t> font;
+    std::shared_ptr<m3::Scene> title;
+    std::vector<uint16_t> title_sheet0, title_sheet1;
 };
 bool run_to_logo(const std::string& data, LogoSource& out, std::string& err);
 // a PNG (or JPEG) to RGBA (0xAABBGGRR)

@@ -1404,7 +1404,37 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     else c.background();
 
     float bob = std::sin(time * 0.9f) * 4 * s;
-    if (screen == TITLE || title_out >= 0) {
+    if ((screen == TITLE || title_out >= 0) && c.title.ok) {
+        // the arcade look's title (local/plans/INGAME_MENU_PLAN.md): the
+        // attract's picture edge to edge, the logo in its sky, a chequered
+        // band, PRESS START BUTTON in the game's font; going to the main
+        // menu, the picture fades and the logo moves to the menu's place
+        float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
+        c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1 - p));
+        const float W = c.W(), H = c.H();
+        const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
+        c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
+        for (int row = 0; row < 2; row++)
+            for (int k = 0; float(k) * sq < W; k++)
+                if ((k + row) % 2 == 0) c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.92f, 0.92f, 0.92f, 1 - p));
+                else c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.08f, 0.08f, 0.09f, 1 - p));
+        float tw = 620 * s, mw = MENU_LOGO_W * s;
+        float tx = (W - tw) * 0.5f, ty = 24 * s;
+        float mx = W - x0 + 10 * s - mw, my = 64 * s;
+        draw_left_shade(c, x0, p);
+        draw_logo(c, tx + (mx - tx) * p, ty + (my - ty) * p, tw + (mw - tw) * p, 1.0f);
+        // the arcade's blink: on 0.6 s, off 0.4 s
+        const float ta = (1 - p) * std::min(1.0f, t_screen / 0.6f);
+        const bool on = std::fmod(time, 1.0f) < 0.6f;
+        if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
+        c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
+                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA 1994,1998", Color(0.75f, 0.75f, 0.75f, ta), CENTER);
+        if (screen == MAIN) {
+            float a = ease_out((title_out - 0.35f) / 0.55f);
+            draw_list(c, x0, MENU_LIST_Y * s, a);
+            draw_hints(c, a);
+        }
+    } else if (screen == TITLE || title_out >= 0) {
         float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
         // the logo moves from the middle of the title screen to the menu's top right
         float tw = 780 * s, mw = MENU_LOGO_W * s;

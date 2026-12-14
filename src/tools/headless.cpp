@@ -22,6 +22,8 @@
 #include "../video/vk_renderer.h"
 #include "../ui/logo.h"
 #include "../ui/course_pictures.h"
+#include "../ui/game_font.h"
+#include "../ui/title_picture.h"
 #include "../board/d2_eeprom.h"
 #include "../net/link.h"
 #include <unistd.h>
@@ -175,6 +177,7 @@ void usage() {
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
                     "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; on by default)\n"
                     "            [--car-shadow]  (the AI cars' shadow under the player's car too; off by default, as in the arcade)\n"
+                    "            [--arcade-pieces DIR]  (the menus' font.png, title.scene and title.png at --gpu's size; nothing else run)\n"
                     "            [--from-3d FILE.pic]  (draw that frame again: no game run; --variants works)\n"
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
                     "            [--dump-ram FILE] [--break PC[:rN>HEX]] [--watch PC[:rN>HEX|:rN=HEX][@FRAME]]\n"
@@ -270,7 +273,7 @@ int main(int argc, char** argv) {
     std::string dump_ram;
     BreakCtx brk{0};
     bool gpu_shots = false, wide = false, variants = false, dump_3d = false;
-    std::string from_3d, logo_path;
+    std::string from_3d, logo_path, arcade_dir;
     bool use_dome = false, make_dome = false, dome_outdoor = false;   // stage 9: BotE's dome in PE's BEGINNER; make its pack
     std::string course_pics;               // --course-pictures DIR: Scud's course pictures (ui::make_course_pictures)
     int make_scenery = -1, scenery = -1;   // stage 11 B: Scud course N's scenery (make the pack; draw it)
@@ -322,7 +325,8 @@ int main(int argc, char** argv) {
             if (i + 1 < argc && strchr(argv[i + 1], 'x') && argv[i + 1][0] != '-') sscanf(next().c_str(), "%dx%d", &gpu_w, &gpu_h);
         }
         else if (a == "--wide") wide = true;
-        else if (a == "--logo") { logo_path = next(); gpu_shots = true; }   // runs to the set's title frame (below)
+        else if (a == "--logo") { logo_path = next(); gpu_shots = true; }
+        else if (a == "--arcade-pieces") { arcade_dir = next(); gpu_shots = true; }   // the menus' font and title picture (below)   // runs to the set's title frame (below)
         else if (a == "--variants") variants = gpu_shots = true;
         else if (a == "--dump-3d") dump_3d = true;
         else if (a == "--from-3d") { from_3d = next(); gpu_shots = true; }
@@ -610,6 +614,32 @@ int main(int argc, char** argv) {
         if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
         gpu.set_output(rs);
         printf("GPU: %s%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
+    }
+    if (!arcade_dir.empty()) {
+        // --arcade-pieces DIR: what the window's PREPARE makes for the menus'
+        // arcade look (the logo's run on a board of its own: font.png,
+        // title.scene), then title.png drawn from the file at --gpu's size
+        auto t = std::chrono::steady_clock::now();
+        ui::LogoSource src;
+        if (!ui::run_to_logo(data, src, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        const double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+        plat::make_dir(arcade_dir);
+        if (!src.font.empty() && write_png((arcade_dir + "/font.png").c_str(), src.font.data(), ui::GAME_FONT_W, ui::GAME_FONT_H, true))
+            printf("font: %s/font.png\n", arcade_dir.c_str());
+        else fprintf(stderr, "font: not made\n");
+        const std::string ts = ui::title_scene_path(arcade_dir);
+        if (!src.title || !ui::save_title_scene(ts, *src.title, src.title_sheet0, src.title_sheet1, err)) { fprintf(stderr, "title: %s\n", src.title ? err.c_str() : "not drawn"); return 1; }
+        m3::Scene ttl;
+        std::vector<uint16_t> s0, s1, px16;
+        if (!ui::load_title_scene(ts, ttl, s0, s1)) { fprintf(stderr, "title: %s not read back\n", ts.c_str()); return 1; }
+        std::vector<uint32_t> px;
+        t = std::chrono::steady_clock::now();
+        if (!ui::draw_title_picture(gpu, ttl, s0, s1, gpu_w, gpu_h, px)) { fprintf(stderr, "title: not drawn\n"); return 1; }
+        const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+        write_png((arcade_dir + "/title.png").c_str(), px.data(), gpu_w, gpu_h);
+        printf("title: %s (%zu+%zu vertices), %s/title.png %dx%d; run %.1f s, drawn in %.0f ms\n", ts.c_str(), ttl.opaque.size(), ttl.alpha.size(),
+               arcade_dir.c_str(), gpu_w, gpu_h, run_s, draw_ms);
+        return 0;
     }
     uint64_t last_3d = 0, frames_3d = 0;
     board->on_3d_frame = [&]() { frames_3d++; last_3d = board->frame; };

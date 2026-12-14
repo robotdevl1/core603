@@ -1,6 +1,8 @@
 // The game's logo (see logo.h). Our code; PNGs are read with stb_image
 // (public domain / MIT, Sean Barrett).
 #include "logo.h"
+#include "game_font.h"
+#include "title_picture.h"
 #include "../video/vk_renderer.h"
 #include "../video/tilegen.h"
 #include "../video/scene.h"
@@ -244,6 +246,9 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
     const uint64_t at = logo_frame(board->cfg.set);
     if (!at) { err = board->cfg.set + ": no title frame known"; return false; }
     board->sound_enabled = false;
+    // the clock fixed (as cab603_headless: 2000-01-01), so the attract runs the
+    // same on every machine: the title picture's frame and the font depend on it
+    board->rtc.fixed = 946684800;
     // a new EEPROM: the game writes its settings (LINK ID MASTER, which
     // waits for the link), then LINK ID SINGLE and power on again (as the course pictures)
     board->power_on();
@@ -254,14 +259,25 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
     board->power_on();
     const bool is3d = logo_is_3d(board->cfg.set);
     auto scene = std::make_shared<m3::Scene>();
+    const uint64_t title_at = title_frame(board->cfg.set);
     for (uint64_t f = 1; f <= at; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
         board->run_frame();
+        // the game's font: in the tile RAM through the attract's race, gone by the title (4400)
+        if (f == GAME_FONT_FRAME && has_game_font(board->cfg.set) && !make_game_font(*board, out.font)) out.font.clear();
         if (is3d && board->frame_3d_ready) {
             if (f + 8 >= at) scene->build(board->real3d);   // only the last few: the title's
+            if (title_at && f >= title_at && !out.title) {    // the title picture's frame (the first drawn from it on)
+                out.title = std::make_shared<m3::Scene>();
+                out.title->build(board->real3d);
+                if (getenv("M3_LOG_TITLE")) printf("title: frame %llu (board %llu)\n", (unsigned long long)f, (unsigned long long)board->frame);
+                out.title_sheet0 = board->real3d.texture_ram[0];
+                out.title_sheet1 = board->real3d.texture_ram[1];
+            }
             board->frame_3d_ready = false;
         }
     }
+    if (has_game_font(board->cfg.set) && out.font.empty()) fprintf(stderr, "font: %s: not seen in the tile RAM\n", board->cfg.set.c_str());
     if (!is3d) {
         if (make_tile_logo(*board, out.rgba, out.w, out.h)) return true;
         err = "the title screen was not seen";

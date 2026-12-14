@@ -2,6 +2,7 @@
 // stb_truetype (public domain / MIT, Sean Barrett), fetched at build time.
 #include "canvas.h"
 #include "fonts.h"
+#include "game_font.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -151,6 +152,69 @@ void Canvas::set_backdrop(std::vector<uint32_t> rgba, int w, int h) {
     scale = 0; // force a new atlas
 }
 
+void Canvas::set_title(std::vector<uint32_t> rgba, int w, int h) {
+    title_src = std::move(rgba); title_sw = w; title_sh = h;
+    if (title_src.empty()) title_sw = title_sh = 0;
+    scale = 0; // force a new atlas
+}
+
+void Canvas::set_game_font(std::vector<uint32_t> sheet) {
+    game_src = std::move(sheet);
+    if (game_src.size() != size_t(GAME_FONT_W) * GAME_FONT_H) game_src.clear();
+    scale = 0; // force a new atlas
+}
+
+namespace {
+constexpr int GAME_MULTS[3] = {GAME_HINT, GAME_ROW, GAME_BIG};
+int game_slot(int mult) {
+    int best = 0;
+    for (int i = 1; i < 3; i++)
+        if (std::abs(GAME_MULTS[i] - mult) < std::abs(GAME_MULTS[best] - mult)) best = i;
+    return best;
+}
+}
+
+int Canvas::game_k(int mult) const {
+    const int i = game_slot(mult);
+    return GAME_MULTS[i] == mult ? game_ks[i] : std::max(1, int(std::lround(mult * scale)));
+}
+
+float Canvas::game_measure(int mult, const std::string& s) const {
+    size_t n = 0;
+    for (size_t i = 0; i < s.size();) { next_cp(s, i); n++; }
+    if (!game_font_ok()) {
+        const Style st = mult <= GAME_HINT ? SMALL : mult <= GAME_ROW ? ITEM : TITLE;
+        return measure(st, s);
+    }
+    return float(n * GAME_GLYPH_W * size_t(game_k(mult)));
+}
+
+float Canvas::game_text(int mult, float x, float y, const std::string& s, Color c, Align al) {
+    if (!game_font_ok()) {   // Outfit in its place until the font is made
+        const Style st = mult <= GAME_HINT ? SMALL : mult <= GAME_ROW ? ITEM : TITLE;
+        return text(st, x, y, s, c, al);
+    }
+    const int slot = game_slot(mult), k = game_ks[slot];
+    const Image& im = game_sheet[slot];
+    const float w = game_measure(mult, s);
+    if (al == CENTER) x -= w * 0.5f;
+    else if (al == RIGHT) x -= w;
+    // whole pixels: each texel of the sheet (packed at this size) one block of k x k
+    float pen = std::round(x);
+    const float top = std::round(y), gw = float(GAME_GLYPH_W * k), gh = float(GAME_GLYPH_H * k);
+    const float du = (im.u1 - im.u0) / GAME_FONT_COLS, dv = (im.v1 - im.v0) / GAME_FONT_ROWS;
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t code = game_font_code(next_cp(s, i));
+        if (code != ' ') {
+            const int col = (code - 0x20) % GAME_FONT_COLS, row = (code - 0x20) / GAME_FONT_COLS;
+            const float u0 = im.u0 + du * float(col), v0 = im.v0 + dv * float(row);
+            quad(pen, top, pen + gw, top + gh, u0, v0, u0 + du, v0 + dv, c, 0);
+        }
+        pen += gw;
+    }
+    return w;
+}
+
 bool Canvas::layout(int w, int h) {
     float sc = std::clamp(float(std::min(h, w * 9 / 16)) / 1080.0f, 0.4f, 2.2f);
     width = w; height = h;
@@ -233,6 +297,41 @@ bool Canvas::layout(int w, int h) {
             shelf_h = std::max(shelf_h, ph);
         }
         if (shelf_h) used = shelf + shelf_h + 1;
+    }
+    // the game's font, at each of its sizes (whole multiples, nearest: the
+    // arcade's pixels kept), one shelf
+    for (auto& g : game_sheet) g = Image{};
+    if (!game_src.empty()) {
+        int x = 0, shelf = used, shelf_h = 0;
+        for (int i = 0; i < GAME_SIZES; i++) {
+            const int k = std::max(1, int(std::lround(GAME_MULTS[i] * scale)));
+            game_ks[i] = k;
+            const int pw = GAME_FONT_W * k, ph = GAME_FONT_H * k;
+            if (x + pw > AW) { shelf += shelf_h + 1; x = 0; shelf_h = 0; }
+            if (pw > AW || shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
+            for (int y = 0; y < ph; y++)
+                for (int xx = 0; xx < pw; xx++)
+                    atlas_px[size_t(shelf + y) * AW + size_t(x + xx)] = game_src[size_t(y / k) * GAME_FONT_W + size_t(xx / k)];
+            game_sheet[i] = Image{float(x) / AW, float(shelf) / ATLAS_H, float(x + pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
+            x += pw + 1;
+            shelf_h = std::max(shelf_h, ph);
+        }
+        if (shelf_h) used = shelf + shelf_h + 1;
+    }
+    // the title picture: made for this window's size; scaled down when wider than the atlas or than the rows left
+    title = Image{};
+    if (!title_src.empty()) {
+        int dw = std::min(title_sw, AW), dh = int(std::lround(double(dw) * title_sh / title_sw));
+        const int left = ATLAS_H - used - 1;
+        if (dh > left) { dh = left; dw = int(std::lround(double(dh) * title_sw / title_sh)); }
+        if (dw >= 64 && dh >= 36) {
+            std::vector<uint32_t> img = dw == title_sw && dh == title_sh ? title_src : resample(title_src, title_sw, title_sh, dw, dh);
+            for (int y = 0; y < dh; y++) memcpy(&atlas_px[size_t(used + y) * AW], &img[size_t(y) * dw], size_t(dw) * 4);
+            // at the window's size: texel for pixel (whole edges); scaled: half a texel in, so no neighbour bleeds in
+            const float in = dw == title_sw ? 0.0f : 0.5f;
+            title = Image{in / AW, (float(used) + in) / ATLAS_H, (float(dw) - in) / AW, (float(used + dh) - in) / ATLAS_H, dw, dh, true};
+            used += dh + 1;
+        }
     }
     // the player's picture, last: cropped to the window's shape (it fills it),
     // at the window's size or as large as the rows left allow

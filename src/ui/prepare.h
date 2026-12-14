@@ -43,7 +43,8 @@ public:
 
     // a logo run to its title frame, for the main thread to finish (Daytona
     // 2's captured on the window's renderer) and write: logo_written after
-    struct Logo { std::string set; LogoSource src; };
+    // (made_extras: the font and the title picture written by the job, for the window to load)
+    struct Logo { std::string set; LogoSource src; bool made_extras = false; };
     std::shared_ptr<Logo> take_logo();
     void logo_written(const std::string& set, bool ok);
 

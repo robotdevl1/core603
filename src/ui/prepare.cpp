@@ -1,6 +1,9 @@
 #include "prepare.h"
 #include "../platform/threads.h"
 #include "course_pictures.h"
+#include "game_font.h"
+#include "title_picture.h"
+#include "../tools/image.h"
 #include "../video/dome.h"
 #include "../video/scenery_packs.h"
 #include <algorithm>
@@ -10,6 +13,14 @@
 namespace ui {
 
 namespace {
+bool file_there(const std::string& p) {
+    FILE* f = fopen(p.c_str(), "rb");
+    if (f) fclose(f);
+    return f != nullptr;
+}
+void mark_failed(const std::string& p) {
+    if (FILE* f = fopen(p.c_str(), "wb")) fclose(f);
+}
 const char* const COURSE_NAMES[5] = {"Beginner Day", "Medium", "Beginner Night", "Expert", "Super Beginner"};   // Scud's course index
 std::string game_title(const std::string& set) {
     return set == "dayto2pe" ? "Daytona USA 2" : set == "scudplus" ? "Scud Race Plus" : set;
@@ -25,7 +36,12 @@ std::string state_text(int st, float p) {
 }
 
 bool Preparer::logo_missing(const std::string& set) const {
-    return logo_frame(set) != 0 && !logo_current(root_ + "/" + set, set);
+    if (!logo_frame(set)) return false;
+    const std::string d = root_ + "/" + set;
+    if (!logo_current(d, set)) return true;
+    // the arcade look's pieces, made on the same run (once: a failed one is not tried again)
+    if (has_game_font(set) && !file_there(game_font_path(d)) && !file_there(d + "/font.failed")) return true;
+    return title_frame(set) && !title_scene_current(title_scene_path(d)) && !file_there(d + "/title.failed");
 }
 
 bool Preparer::scud_missing() const {
@@ -91,6 +107,22 @@ void Preparer::run_logo(Job* j, std::string set) {
         return;
     }
     printf("logo: %s's title reached\n", set.c_str());
+    // the font and the title picture need no GPU: written here
+    const std::string d = root_ + "/" + set;
+    if (has_game_font(set)) {
+        const std::string p = game_font_path(d);
+        if (!lg->src.font.empty() && write_png(p.c_str(), lg->src.font.data(), GAME_FONT_W, GAME_FONT_H, true)) printf("font: %s\n", p.c_str());
+        else { fprintf(stderr, "font: not made for %s\n", set.c_str()); mark_failed(d + "/font.failed"); }
+    }
+    if (title_frame(set)) {
+        std::string te;
+        if (lg->src.title && save_title_scene(title_scene_path(d), *lg->src.title, lg->src.title_sheet0, lg->src.title_sheet1, te))
+            printf("title picture: %s\n", title_scene_path(d).c_str());
+        else { fprintf(stderr, "title picture: %s: %s\n", set.c_str(), lg->src.title ? te.c_str() : "its frame was not drawn"); mark_failed(d + "/title.failed"); }
+        lg->src.title.reset();
+        lg->src.title_sheet0 = {}; lg->src.title_sheet1 = {};
+    }
+    lg->made_extras = true;
     std::lock_guard<std::mutex> l(m_);
     logos_.push_back(lg);
 }

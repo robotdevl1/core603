@@ -24,6 +24,9 @@ struct Color {
 
 enum Align { LEFT, CENTER, RIGHT };
 
+// the game font's sizes (Canvas::game_text): its pixels at 1080 lines
+enum GameSize { GAME_HINT = 2, GAME_ROW = 3, GAME_BIG = 5 };
+
 struct Image { float u0 = 0, v0 = 0, u1 = 0, v1 = 0; int w = 0, h = 0; bool ok = false; };
 
 class Canvas {
@@ -43,6 +46,23 @@ public:
     // as far as the atlas has room); empty: the animated one. Lay out after.
     void set_backdrop(std::vector<uint32_t> rgba, int w, int h);
     Image backdrop;
+    // the title picture (title_picture.h), drawn for this window's size (a
+    // bigger one is scaled down to what the atlas holds); empty: none. Lay out after.
+    void set_title(std::vector<uint32_t> rgba, int w, int h);
+    Image title;
+    int title_w() const { return title_sw; }
+    int title_h() const { return title_sh; }
+
+    // the game's 8x16 font (game_font.h: the 128x96 sheet; empty: none, the
+    // text then drawn in Outfit). Sizes are multiples of its pixels at 1080
+    // lines (GAME_HINT 2, GAME_ROW 3, GAME_BIG 5), made whole for the window
+    // (3 at 1080: 2 at 720, 6 at 2160) and drawn without smoothing. Lay out after.
+    void set_game_font(std::vector<uint32_t> sheet);
+    bool game_font_ok() const { return game_sheet[0].ok; }
+    int game_k(int mult) const;   // the window pixels a font pixel is at that size
+    float game_text(int mult, float x, float y, const std::string& utf8, Color c, Align al = LEFT);
+    float game_measure(int mult, const std::string& utf8) const;
+    float game_line_h(int mult) const { return float(16 * game_k(mult)); }
     // the window size: re-packs the atlas when the scale changes; true when
     // the atlas must be sent to the renderer again
     bool layout(int width, int height);
@@ -99,6 +119,12 @@ private:
     std::vector<Picture> picture_src;
     std::vector<uint32_t> backdrop_src;
     int backdrop_sw = 0, backdrop_sh = 0;
+    std::vector<uint32_t> title_src;
+    int title_sw = 0, title_sh = 0;
+    std::vector<uint32_t> game_src;
+    static constexpr int GAME_SIZES = 3;
+    Image game_sheet[GAME_SIZES];
+    int game_ks[GAME_SIZES] = {1, 1, 1};
     m3::UiFrame out;
     float time = 0;
 };
