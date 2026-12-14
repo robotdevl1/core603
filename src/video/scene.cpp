@@ -1,4 +1,5 @@
 // Real3D scene walk (see scene.h). Row-vector convention: p = v * M.
+#include <chrono>
 #include "scene.h"
 #include "dome.h"
 #include "light_bake.h"
@@ -1535,6 +1536,7 @@ void scene_sections(std::unordered_map<uint64_t, uint32_t>* out) { sections_out 
 
 bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     if (&prev == &cur || t >= 1.0f || cur.instances.empty() || prev.instances.empty()) return false;
+    const auto between_t0 = std::chrono::steady_clock::now();
     t = std::max(t, 0.0f);
     // prev's instances by key, in order (a key drawn twice: matched in turn)
     thread_local std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> first;   // key -> (first index, taken)
@@ -1578,9 +1580,93 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         j = best;
         taken[j] = 1;
         while (it->second.first != ~0u && taken[it->second.first]) it->second.first = next_same[it->second.first];
-        const SceneInstance& p = prev.instances[j];
         if (c.viewport >= cur.viewports.size()) continue;
         match[i] = int32_t(j);
+    }
+    // a key drawn more than once near a thing drawn once (the player car's
+    // wheels: one model each side, front and rear, the body once): matched
+    // again by where each would have been in the frame before moving with
+    // that thing. By place on the screen alone the front wheel was matched
+    // now and then to the rear one (the camera moving past the car), the
+    // in-between picture drawing a wheel between the axles (TECHNICAL 5b
+    // "Smoothing: the player car's wheels swapped")
+    static const bool no_rematch = getenv("M3_SMOOTH_NO_REMATCH") != nullptr;   // debug: as before
+    const auto rematch_t0 = std::chrono::steady_clock::now();
+    if (!no_rematch) {
+        // each key's count in both frames, by sorted lists (no hashing: the
+        // window's picture thread does this every picture)
+        thread_local std::vector<uint64_t> ck, pk;
+        ck.clear(); pk.clear();
+        for (const SceneInstance& c : cur.instances) ck.push_back(c.key);
+        for (const SceneInstance& p : prev.instances) pk.push_back(p.key);
+        std::sort(ck.begin(), ck.end());
+        std::sort(pk.begin(), pk.end());
+        auto count = [](const std::vector<uint64_t>& v, uint64_t k) {
+            auto r = std::equal_range(v.begin(), v.end(), k);
+            return size_t(r.second - r.first);
+        };
+        // the keys to match again (drawn 2-8 times in both frames, matched),
+        // and the instances drawn once in both frames (their places)
+        thread_local std::vector<uint32_t> again, once;
+        again.clear(); once.clear();
+        for (uint32_t i = 0; i < cur.instances.size(); i++) {
+            if (match[i] < 0) continue;
+            const uint64_t k = cur.instances[i].key;
+            const size_t n = count(ck, k);
+            if (n == 1) { if (count(pk, k) == 1) once.push_back(i); }
+            else if (n <= 8 && count(pk, k) == n) again.push_back(i);
+        }
+        if (print_smooth) fprintf(stderr, "smooth: %zu again, %zu once, %.3f ms\n", again.size(), once.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rematch_t0).count());
+        std::stable_sort(again.begin(), again.end(), [&](uint32_t x, uint32_t y) { return cur.instances[x].key < cur.instances[y].key; });
+        for (size_t g = 0, ge; g < again.size(); g = ge) {
+            for (ge = g; ge < again.size() && cur.instances[again[ge]].key == cur.instances[again[g]].key; ge++) {}
+            const uint32_t* members = &again[g];
+            const size_t nm = ge - g;
+            if (nm < 2) continue;
+            // the nearest instance drawn once in both frames (any viewport:
+            // the body of the same car), within 4 units: it gives the motion
+            float pm_pred[8][4][3];
+            bool ok = true;
+            for (size_t m = 0; m < nm && ok; m++) {
+                const SceneInstance& c = cur.instances[members[m]];
+                int32_t u_best = -1;
+                float ud = 16.0f;
+                for (uint32_t u : once) {
+                    const float* q = cur.instances[u].m[3];
+                    const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
+                    if (d < ud) { ud = d; u_best = int32_t(u); }
+                }
+                float inv[4][3], k[4][3];
+                if (u_best < 0 || !affine_inverse(cur.instances[size_t(u_best)].m, inv)) { ok = false; break; }
+                affine_mul(inv, prev.instances[size_t(match[size_t(u_best)])].m, k);
+                affine_mul(c.m, k, pm_pred[m]);
+            }
+            if (!ok) continue;
+            // the group's prev instances, given out again nearest first
+            thread_local std::vector<int32_t> pool;
+            pool.clear();
+            for (size_t m = 0; m < nm; m++) pool.push_back(match[members[m]]);
+            for (size_t m = 0; m < nm; m++) {
+                size_t best = 0;
+                float bd2 = INFINITY;
+                for (size_t q = 0; q < pool.size(); q++) {
+                    if (pool[q] < 0) continue;
+                    const float* a = prev.instances[size_t(pool[q])].m[3];
+                    const float d = (a[0] - pm_pred[m][3][0]) * (a[0] - pm_pred[m][3][0]) + (a[1] - pm_pred[m][3][1]) * (a[1] - pm_pred[m][3][1]) +
+                                    (a[2] - pm_pred[m][3][2]) * (a[2] - pm_pred[m][3][2]);
+                    if (d < bd2) { bd2 = d; best = q; }
+                }
+                match[members[m]] = pool[best];
+                pool[best] = -1;
+            }
+        }
+    }
+    if (print_smooth)
+        fprintf(stderr, "smooth: rematch %.3f ms (%zu instances)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rematch_t0).count(), cur.instances.size());
+    for (size_t i = 0; i < cur.instances.size(); i++) {
+        const SceneInstance& c = cur.instances[i];
+        if (match[i] < 0) continue;
+        const SceneInstance& p = prev.instances[size_t(match[i])];
         matched++;
         vp_matched[c.viewport]++;
         const int jump = jumped(p.m, c.m);
@@ -1655,6 +1741,14 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         if (e > slide) { match[i] = -1; spin[i] = 0; unpaired++; }
     }
     if (print_smooth && unpaired) fprintf(stderr, "smooth: %zu pairs moved too far in the world (unpaired)\n", unpaired);
+    static const int print_vp = getenv("M3_PRINT_SMOOTH_VP") ? atoi(getenv("M3_PRINT_SMOOTH_VP")) : -1;   // debug: one viewport's instances
+    if (print_vp >= 0)
+        for (size_t i = 0; i < cur.instances.size(); i++) {
+            const SceneInstance& c = cur.instances[i];
+            if (int(c.viewport) != print_vp) continue;
+            fprintf(stderr, "smooth vp %d: key %llx at %.2f %.2f %.2f %s%s, vp back %s\n", print_vp, (unsigned long long)c.key, c.m[3][0], c.m[3][1], c.m[3][2],
+                    match[i] < 0 ? "unmatched" : "matched", spin[i] ? " (turned: place only)" : "", vp_back[c.viewport] >= 0 ? "yes" : "no");
+        }
     size_t placed = 0;
     out.viewports = cur.viewports;
     out.instances = cur.instances;
@@ -1700,7 +1794,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         move(out.alpha, c.first_alpha, c.alpha_count);
     }
     if (print_smooth)   // debug
-        fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion\n", placed);
+        fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - between_t0).count());
     return true;
 }
 
