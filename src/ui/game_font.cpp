@@ -1,6 +1,7 @@
 // The game's 8x16 font cut from the tile RAM (see game_font.h). Our code.
 #include "game_font.h"
 #include "../board/model3.h"
+#include <algorithm>
 
 namespace ui {
 
@@ -47,9 +48,73 @@ uint8_t game_font_code(uint32_t cp) {
     case 0x25C0: case 0x25C4: return '}';
     case 0x25B6: case 0x25BA: return '~';
     case 0xD7: return '*';
-    case '#': case '$': case '%': case '@': case '^': case '`': case '|': case '{': case '}': case '~': return ' ';
+    case 0x2039: case 0x2190: return '}';
+    case 0x203A: case 0x2192: return '~';
+    case '%': return 0x80;
+    case 0x2191: case 0x25B2: return 0x81;
+    case 0x2193: case 0x25BC: return 0x82;
+    case 0xB7: case 0x2022: return 0x83;
+    case '#': case '$': case '@': case '^': case '`': case '|': case '{': case '}': case '~': return ' ';
     }
     return cp >= 0x20 && cp < 0x7f ? uint8_t(cp) : uint8_t(' ');
+}
+
+namespace {
+// the bodies of our glyphs ('#'), 8x16; the outline is added round them
+const char* const OWN[GAME_OWN_GLYPHS][16] = {
+    {"........", "........", ".##..##.", ".##..##.", ".....##.", "....##..", "....##..", "...##...",
+     "...##...", "..##....", "..##....", ".##.....", ".##..##.", ".##..##.", "........", "........"},   // %
+    {"........", "........", "........", "........", "...##...", "...##...", "..####..", "..####..",
+     ".######.", ".######.", "........", "........", "........", "........", "........", "........"},   // up
+    {"........", "........", "........", "........", ".######.", ".######.", "..####..", "..####..",
+     "...##...", "...##...", "........", "........", "........", "........", "........", "........"},   // down
+    {"........", "........", "........", "........", "........", "........", "........", "...##...",
+     "...##...", "........", "........", "........", "........", "........", "........", "........"},   // middle dot
+};
+}
+
+std::vector<uint32_t> game_sheet_with_own(const std::vector<uint32_t>& font) {
+    std::vector<uint32_t> out(size_t(GAME_FONT_W) * GAME_SHEET_ROWS * GAME_GLYPH_H, 0);
+    if (font.size() != size_t(GAME_FONT_W) * GAME_FONT_H) return {};
+    std::copy(font.begin(), font.end(), out.begin());
+    for (int g = 0; g < GAME_OWN_GLYPHS; g++) {
+        const int gx = g * GAME_GLYPH_W, gy = GAME_FONT_H;
+        auto body = [&](int x, int y) { return x >= 0 && x < 8 && y >= 0 && y < 16 && OWN[g][y][x] == '#'; };
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 8; x++) {
+                bool ring = false;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) ring = ring || body(x + dx, y + dy);
+                out[size_t(gy + y) * GAME_FONT_W + size_t(gx + x)] = body(x, y) ? 0xffffffffu : ring ? 0xff080808u : 0;
+            }
+    }
+    return out;
+}
+
+std::string game_plain(const std::string& s) {
+    std::string o;
+    o.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c < 0x80) { o += char(c); i++; continue; }
+        // one UTF-8 sequence
+        size_t n = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2;
+        uint32_t cp = c & (n == 2 ? 0x1f : n == 3 ? 0x0f : 0x07);
+        for (size_t k = 1; k < n && i + k < s.size(); k++) cp = cp << 6 | ((unsigned char)s[i + k] & 0x3f);
+        const std::string seq = s.substr(i, n);
+        i += n;
+        if (cp == 0x2026) { o += "..."; continue; }
+        if (cp == 0x2013 || cp == 0x2014 || cp == 0x2212) { o += '-'; continue; }
+        if (cp == 0x2018 || cp == 0x2019) { o += '\''; continue; }
+        if (cp == 0x201C || cp == 0x201D) { o += '"'; continue; }
+        if (cp >= 0xC0 && cp <= 0xFF && cp != 0xD7 && cp != 0xF7) {   // Latin-1 letters without their accents
+            static const char base[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+            o += base[cp - 0xC0];
+            continue;
+        }
+        o += seq;   // the font's own mapping (◀ ▶ ↑ ↓ ·) or a space
+    }
+    return o;
 }
 
 } // namespace ui

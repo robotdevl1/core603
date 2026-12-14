@@ -160,7 +160,8 @@ private:
 
     void go(Screen s, bool push = true);
     void back();
-    const std::vector<Item>& items() const;
+    const std::vector<Item>& items() const { return items_for(screen); }
+    const std::vector<Item>& items_for(Screen scr) const;
     int first_selectable(int from, int dir) const;
     static bool selectable(Kind k) { return k != SECTION && k != NOTE && k != STATUS; }
     void rebuild_link();                          // the Link play / lobby rows from `link`, the ROMs screen's from `roms`
@@ -173,6 +174,10 @@ private:
     void draw_list(Canvas& c, float x0, float y0, float alpha);
     void draw_panel_rows(Canvas& c, float x, float y, float w, float alpha);
     void draw_hints(Canvas& c, float alpha);
+    // the arcade look (the game's font): the pause menu and its pages
+    bool arcade_pause(const Canvas& c) const;
+    void draw_arcade_pause(Canvas& c, float time);
+    void draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live);
     void draw_credits(Canvas& c, float x, float y, float w, float alpha);
     Request update_courses(const Input& in);
     Request update_ask(const Input& in);

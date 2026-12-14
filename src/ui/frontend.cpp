@@ -55,7 +55,7 @@ const char* const SCUD_COURSE_NAMES[5] = {"BEGINNER DAY", "MEDIUM", "BEGINNER NI
 const int SCUD_COURSE_ORDER[5] = {4, 0, 2, 1, 3};
 }
 
-const std::vector<FrontEnd::Item>& FrontEnd::items() const {
+const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     static const std::vector<Item> main_items = {
         {"Play", PLAY_HELP, BUTTON, PLAY},
         {"Link play", "Race other PCs on your network, a cabinet each: host a race or join one.", BUTTON, OPEN_LINK},
@@ -162,7 +162,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items() const {
         {"Back", "Kept in the board's EEPROM, as on the cabinet; changed here, they apply when the board starts.", BUTTON, BACK},
     };
     static const std::vector<Item> back_only = {{"Back", "", BUTTON, BACK}};
-    switch (screen) {
+    switch (scr) {
     case MAIN: {
         // the Game row with more than one game; Link play is Daytona 2's for now
         int key = int(games.size() > 1) | int(is_scud()) << 1;
@@ -1375,6 +1375,317 @@ void FrontEnd::draw_courses(Canvas& c, float time) {
     draw_hints(c, enter);
 }
 
+// ---- the arcade look (local/plans/INGAME_MENU_PLAN.md): the game's 8x16
+// font, its amber; the chosen row a red bar. The pause menu and the pages
+// opened from it (Settings, Game options, Controls) in a panel beside it.
+
+namespace {
+const Color AMBER = Color::hex(0xF0C000), WHITE = Color::hex(0xFFFFFF), GREY = Color::hex(0x8C8C8C),
+            DIM = Color::hex(0x3A3A3A), RED_BAR = Color::hex(0x960C0C), RED_LINE = Color::hex(0xE01010);
+std::string upper(const std::string& s) {
+    std::string o = s;
+    for (char& ch : o)
+        if (ch >= 'a' && ch <= 'z') ch = char(ch - 32);
+    return o;
+}
+// at most n characters (code points) of s
+std::string fit(const std::string& s, int n) {
+    if (n <= 0) return {};
+    size_t i = 0;
+    int k = 0;
+    while (i < s.size() && k < n) {
+        unsigned char ch = (unsigned char)s[i];
+        i += ch < 0x80 ? 1 : ch >= 0xf0 ? 4 : ch >= 0xe0 ? 3 : 2;
+        k++;
+    }
+    return s.substr(0, i);
+}
+int chars(const std::string& s) {
+    int n = 0;
+    for (unsigned char ch : s) n += (ch & 0xc0) != 0x80;
+    return n;
+}
+// the panels: dark, see-through, an amber line top and bottom
+void game_panel(Canvas& c, float x, float y, float w, float h, float alpha) {
+    const float k = float(std::max(2, int(std::lround(4 * c.s()))));
+    c.rect(x, y, w, h, Color(0, 0, 0, 0.72f * alpha));
+    c.rect(x, y, w, k, AMBER.alpha(alpha));
+    c.rect(x, y + h - k, w, k, AMBER.alpha(alpha));
+}
+// words wrapped to n characters a line
+std::vector<std::string> wrap(const std::string& s, int n) {
+    std::vector<std::string> out;
+    std::string line, word;
+    auto flush_word = [&]() {
+        if (word.empty()) return;
+        if (!line.empty() && chars(line) + 1 + chars(word) > n) { out.push_back(line); line.clear(); }
+        line += (line.empty() ? "" : " ") + word;
+        word.clear();
+    };
+    for (char ch : s) {
+        if (ch == ' ') flush_word();
+        else word += ch;
+    }
+    flush_word();
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+}
+
+bool FrontEnd::arcade_pause(const Canvas& c) const {
+    if (!c.game_font_ok()) return false;
+    return screen == PAUSE || (stack.size() == 1 && stack[0] == PAUSE && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS));
+}
+
+// the rows of a page in the game's font; `live`: the screen's own (scrolls,
+// mouse targets), else a still preview of the page the pause menu's row opens
+void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live) {
+    const float s = c.s(), dt = frame_dt;
+    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
+    const float cw = float(8 * k), gh = float(16 * k);
+    const float row_h = std::round(gh * 1.4f), sec_h = std::round(float(16 * kh) * 1.7f);
+    const bool binds = &it == &items_for(CONTROLS);
+    auto height = [&](const Item& i) { return i.kind == SECTION ? (i.label.empty() ? sec_h * 0.5f : sec_h) : row_h; };
+    const float pad = std::round(16 * s);
+    float content = pad * 2;
+    for (const Item& i : it) content += height(i);
+    const float view = h - (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f);
+    float sel_top = pad, sel_hh = row_h;
+    for (size_t i = 0; i < it.size(); i++) {
+        if (int(i) == cur) { sel_hh = height(it[i]); break; }
+        sel_top += height(it[i]);
+    }
+    float off = 0;
+    if (live) {
+        if (content > view) {
+            const float margin = row_h * 1.5f;
+            if (sel_top - scroll_target < margin) scroll_target = sel_top - margin;
+            if (sel_top + sel_hh - scroll_target > view - margin) scroll_target = sel_top + sel_hh - view + margin;
+            scroll_target = std::clamp(scroll_target, 0.0f, content - view);
+        } else {
+            scroll_target = 0;
+        }
+        scroll = approach(scroll, scroll_target, 18.0f, dt);
+        off = std::round(scroll);
+        hits.clear();
+    }
+    // the rows inside the panel only (a whole row or none)
+    const float top = y + pad * 0.5f + (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f), bottom = y + h - pad * 0.5f;
+    const float right = x + w - 2 * cw, lx = x + 3 * cw;
+    // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
+    const float vcol = right - 14 * cw;
+    const float key_x = x + w * 0.48f, pad_x = x + w * 0.74f;
+    float head = 0;   // Controls: the two columns' names, kept at the panel's top
+    if (binds) {
+        head = std::round(float(16 * kh) * 1.5f);
+        c.game_text(GAME_HINT, key_x, y + pad, "KEYBOARD", AMBER.alpha(alpha));
+        c.game_text(GAME_HINT, pad_x, y + pad, "PAD OR WHEEL", AMBER.alpha(alpha));
+    }
+    float yy = y + pad + head - off;
+    for (size_t i = 0; i < it.size(); i++) {
+        const Item& item = it[i];
+        const float rh = height(item);
+        const bool inside = yy >= top - 0.5f && yy + rh <= bottom + 0.5f;
+        if (!inside) { yy += rh; continue; }
+        if (item.kind == SECTION) {
+            if (!item.label.empty()) {
+                const float ty = yy + rh - float(16 * kh) - 4 * s;
+                const float tw = c.game_text(GAME_HINT, lx - cw, ty, upper(item.label), AMBER.alpha(alpha));
+                const float ly = std::round(ty + float(8 * kh));
+                c.rect(lx - cw + tw + float(8 * kh), ly, right - (lx - cw + tw + float(8 * kh)), float(kh), AMBER.alpha(0.45f * alpha));
+            }
+            yy += rh;
+            continue;
+        }
+        const bool on = int(i) == cur;
+        const float ty = std::round(yy + (row_h - gh) * 0.5f);
+        if (on) {
+            c.rect(x + 8 * s, yy + 2 * s, w - 16 * s, row_h - 4 * s, RED_BAR.alpha((live ? 0.92f : 0.5f) * alpha));
+            c.game_text(GAME_ROW, lx - 2 * cw, ty, "▶", WHITE.alpha(alpha));
+        }
+        const Color body = (on && live ? WHITE : AMBER).alpha(alpha);
+        // the value's text and where it starts, so the label stops before it
+        float vx = right;
+        std::string val;
+        switch (item.kind) {
+        case TOGGLE: case CHOICE: {
+            val = upper(value_text(item));
+            if (item.kind == TOGGLE) val = toggle_value(item.id) ? "ON" : "OFF";
+            vx = std::min(vcol, right - float(chars(val) + 4) * cw);
+            break;
+        }
+        case SLIDER: vx = vcol; break;
+        case BIND: vx = key_x + cw; break;
+        case EDIT: case STATUS: case NOTE:
+            val = upper(item.kind == EDIT ? value_text(item) : item.hint);
+            vx = std::max(lx + 12 * cw, right - float(chars(val)) * cw);
+            break;
+        default: break;
+        }
+        // a label too long for its room: the hints' size (whole), cut only if that is too long too
+        const int room = int((vx - lx) / cw) - 1;
+        std::string lab = upper(item.label);
+        const Color lc = item.kind == NOTE ? GREY.alpha(alpha) : body;
+        if (chars(lab) <= room) c.game_text(GAME_ROW, lx, ty, lab, lc);
+        else {
+            const int room2 = int((vx - lx) / float(8 * kh)) - 1;
+            c.game_text(GAME_HINT, lx, std::round(yy + (row_h - float(16 * kh)) * 0.5f), fit(lab, room2), lc);
+        }
+        switch (item.kind) {
+        case TOGGLE: case CHOICE: {
+            const bool lit = item.kind == CHOICE || toggle_value(item.id);
+            const int vn = std::max(chars(val), item.kind == TOGGLE ? 3 : 0);
+            c.game_text(GAME_ROW, vx, ty, "◀", (on ? WHITE : GREY).alpha(alpha));
+            c.game_text(GAME_ROW, vx + 2 * cw, ty, val, (lit ? body : GREY.alpha(alpha)));
+            c.game_text(GAME_ROW, vx + float(vn + 3) * cw, ty, "▶", (on ? WHITE : GREY).alpha(alpha));
+            if (live && on) { choice_x = vx; choice_w = float(vn + 4) * cw; }
+            break;
+        }
+        case SLIDER: {
+            const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : settings->volume;
+            const int cells = (v + 5) / 10;
+            c.game_text(GAME_ROW, vx, ty, "[", GREY.alpha(alpha));
+            for (int n = 0; n < 10; n++) c.game_text(GAME_ROW, vx + float(n + 1) * cw, ty, "=", n < cells ? body : DIM.alpha(alpha));
+            c.game_text(GAME_ROW, vx + 11 * cw, ty, "]", GREY.alpha(alpha));
+            c.game_text(GAME_ROW, vx + 12 * cw + 0.5f * cw, ty, std::to_string(v), body);
+            if (live && on) { slider_x = vx + cw; slider_w = 10 * cw; }
+            break;
+        }
+        case BIND: {
+            const Binding& b = settings->bind[item.action];
+            const float hw = float(8 * kh), hy2 = std::round(yy + (row_h - float(16 * kh)) * 0.5f);
+            const int colw = int((pad_x - key_x) / hw) - 1, colw2 = int((x + w - pad_x) / hw) - 1;
+            if (capture == int(i)) {
+                if (std::fmod(t_total, 1.0f) < 0.6f) c.game_text(GAME_HINT, key_x, hy2, "PRESS A KEY OR BUTTON", WHITE.alpha(alpha));
+            } else {
+                c.game_text(GAME_HINT, key_x, hy2, b.key.empty() ? "-" : fit(upper(key_label(b.key)), colw), (b.key.empty() ? GREY.alpha(alpha) : body));
+                c.game_text(GAME_HINT, pad_x, hy2, b.pad.empty() ? "-" : fit(upper(pad_label(b.pad)), colw2), (b.pad.empty() ? GREY.alpha(alpha) : body));
+            }
+            break;
+        }
+        case EDIT: case STATUS: case NOTE:
+            c.game_text(GAME_ROW, vx, ty, val, body);
+            break;
+        default: break;
+        }
+        if (live && selectable(item.kind)) hits.push_back(Hit{x, yy, w, row_h, int(i)});
+        yy += rh;
+    }
+    // where the list stands, when it scrolls
+    if (content > view + 1) {
+        const float th = view * view / content, sy = y + (view - th) * (off / (content - view));
+        c.rect(x + w - 10 * s, sy + 10 * s, std::max(2.0f, 4 * s), th - 20 * s, AMBER.alpha(0.5f * alpha));
+    }
+}
+
+void FrontEnd::draw_arcade_pause(Canvas& c, float time) {
+    (void)time;
+    const float s = c.s(), W = c.W(), H = c.H();
+    const float safe = std::min(W, H * 16.0f / 9.0f), sx0 = (W - safe) * 0.5f;
+    const float enter = ease_out(t_screen / 0.3f);
+    // the race's last picture stays, darker
+    c.rect(0, 0, W, H, Color(0, 0, 0, 0.5f));
+    // the chequered band across, a red line under it, PAUSE over it
+    const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
+    for (int row = 0; row < 2; row++)
+        for (int n = 0; float(n) * sq < W; n++)
+            c.rect(float(n) * sq, band + float(row) * sq, sq, sq, (n + row) % 2 == 0 ? Color(0.92f, 0.92f, 0.92f) : Color(0.06f, 0.06f, 0.07f));
+    c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE);
+    {
+        const std::string t = "PAUSE";
+        const float tw = c.game_measure(GAME_BIG, t), th = c.game_line_h(GAME_BIG);
+        const float ty = std::round(band + sq - th * 0.5f);
+        c.rect(W * 0.5f - tw * 0.5f - 24 * s, ty - 6 * s, tw + 48 * s, th + 12 * s, Color(0, 0, 0, 0.85f));
+        c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE, CENTER);
+        if (linked) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, "THE LINKED RACE GOES ON", AMBER, CENTER);
+    }
+    const float lw = 420 * s;
+    draw_logo(c, sx0 + safe - 60 * s - lw, 20 * s, lw, 1.0f);
+
+    // the pause menu's rows (on a page: the row that opened it stays red, dimmer)
+    const std::vector<Item>& prow = items_for(PAUSE);
+    const bool on_page = screen != PAUSE;
+    int psel = sel;
+    if (on_page) {
+        const Id want = screen == SETTINGS ? OPEN_SETTINGS : screen == ARCADE ? OPEN_ARCADE : OPEN_CONTROLS;
+        for (size_t i = 0; i < prow.size(); i++)
+            if (prow[i].id == want) psel = int(i);
+    }
+    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
+    const float cw = float(8 * k), gh = float(16 * k), hint_line = std::round(float(16 * kh) * 1.3f);
+    // the panels from under the band to the hint lines and the keys' line
+    const float py = std::round(band + 2 * sq + 74 * s);
+    const float ph = std::round(H - py - 3 * hint_line - 24 * s - 60 * s);
+    const float pad_top = std::round(16 * s);
+    const float row_h = std::round(std::min(gh * 1.5f, (ph - 2 * pad_top) / float(prow.size())));
+    const float lx = sx0 + 160 * s, lwid = std::max(16 * cw, 520 * s);
+    const float rx = lx + lwid + 60 * s, rw = sx0 + safe - 160 * s - rx;
+    game_panel(c, lx, py, lwid, ph, enter);
+    if (!on_page) hits.clear();
+    if (on_page) tab_hits.clear();
+    float yy = py + std::round((ph - row_h * float(prow.size())) * 0.5f);
+    for (size_t i = 0; i < prow.size(); i++) {
+        const bool on = int(i) == psel;
+        const float ty = std::round(yy + (row_h - gh) * 0.5f);
+        if (on) {
+            c.rect(lx + 8 * s, yy + 2 * s, lwid - 16 * s, row_h - 4 * s, RED_BAR.alpha((on_page ? 0.55f : 0.92f) * enter));
+            c.game_text(GAME_ROW, lx + cw, ty, "▶", WHITE.alpha(enter));
+        }
+        c.game_text(GAME_ROW, lx + 3 * cw, ty, upper(prow[i].label), (on && !on_page ? WHITE : AMBER).alpha(enter * (on_page && !on ? 0.6f : 1.0f)));
+        if (!on_page) hits.push_back(Hit{lx, yy, lwid, row_h, int(i)});
+        else {   // a click on another page's row goes to that page
+            const Id id = prow[i].id;
+            const int pi = id == OPEN_SETTINGS ? 0 : id == OPEN_ARCADE ? 1 : id == OPEN_CONTROLS ? 2 : -3;
+            if (pi >= 0) tab_hits.push_back(Hit{lx, yy, lwid, row_h, pi});
+        }
+        yy += row_h;
+    }
+
+    // the panel beside it: the page that is open, or the one the row opens
+    // (a still preview), or what the row does
+    game_panel(c, rx, py, rw, ph, enter);
+    const Item* cur = psel < int(prow.size()) ? &prow[size_t(psel)] : nullptr;
+    std::string hint;
+    if (on_page) {
+        draw_game_rows(c, items(), sel, rx, py, rw, ph, enter, true);
+        if (sel < int(items().size())) hint = items()[size_t(sel)].hint;
+    } else if (cur && (cur->id == OPEN_SETTINGS || cur->id == OPEN_ARCADE || cur->id == OPEN_CONTROLS)) {
+        const Screen p = cur->id == OPEN_SETTINGS ? SETTINGS : cur->id == OPEN_ARCADE ? ARCADE : CONTROLS;
+        draw_game_rows(c, items_for(p), -1, rx, py, rw, ph, enter * 0.75f, false);
+        hint = cur->hint;
+    } else if (cur) {
+        c.game_text(GAME_ROW, rx + 2 * cw, py + 40 * s, upper(cur->label), WHITE.alpha(enter));
+        float hy = py + 40 * s + gh + 24 * s;
+        for (const std::string& line : wrap(cur->hint, int((rw - 4 * cw) / float(8 * kh)))) {
+            c.game_text(GAME_HINT, rx + 2 * cw, hy, line, AMBER.alpha(enter));
+            hy += float(16 * kh) * 1.3f;
+        }
+    }
+    // what the chosen row does, under the panels (the game's HUD darker there)
+    c.rect_v(0, py + ph - 40 * s, W, 40 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.45f * enter));
+    c.rect(0, py + ph, W, H - py - ph, Color(0, 0, 0, 0.45f * enter));
+    const float hx = lx, hw = rx + rw - lx;
+    float hy = py + ph + 20 * s;
+    if (on_page) {
+        int n = 0;
+        for (const std::string& line : wrap(hint, int(hw / float(8 * kh)))) {
+            if (n++ == 2) break;
+            c.game_text(GAME_HINT, hx, hy, line, Color(0.85f, 0.85f, 0.85f, enter));
+            hy += hint_line;
+        }
+    }
+    // the keys
+    std::string keys;
+    const bool adjust = on_page && sel < int(items().size()) && (items()[size_t(sel)].kind == SLIDER || items()[size_t(sel)].kind == CHOICE || items()[size_t(sel)].kind == TOGGLE);
+    if (capture >= 0) keys = pad_hints ? "START CANCEL   DEL UNBIND" : "ESC CANCEL   DEL UNBIND";
+    else {
+        keys = "↑↓ MOVE   ";
+        if (adjust) keys += "◀▶ CHANGE   ";
+        keys += pad_hints ? "A SELECT   B BACK   L1/R1 PAGE" : "ENTER SELECT   ESC BACK   Q/E PAGE";
+    }
+    c.game_text(GAME_HINT, hx, py + ph + 20 * s + 2 * hint_line + 4 * s, keys, GREY.alpha(enter));
+}
+
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float s = c.s();
     float x0 = content_x(c);
@@ -1398,6 +1709,15 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
             }
         }
         else if (out_t >= 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / OUT_COURSE)));
+        return;
+    }
+    if (over_game && arcade_pause(c)) {
+        draw_arcade_pause(c, time);
+        if (ask_on) draw_ask(c);
+        if (out_t >= 0 && out_req != Request::Resume) {
+            float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : OUT_QUIT;
+            c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / dur)));
+        }
         return;
     }
     if (over_game) c.rect(0, 0, c.W(), c.H(), Color(0.01f, 0.02f, 0.05f, 0.55f));

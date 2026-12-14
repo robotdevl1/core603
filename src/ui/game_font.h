@@ -26,11 +26,22 @@ constexpr uint64_t GAME_FONT_FRAME = 2000;
 // whether a set has the font (Daytona 2's attract; Scud's are not mapped yet)
 inline bool has_game_font(const std::string& set) { return set == "dayto2pe" || set == "daytona2"; }
 
-// our text's code point to the font's code (0x20-0x7f); the font holds other
+// our own glyphs, in the game's style (2-pixel strokes, a black outline all
+// round), for what the font has not: a row of the sheet after the game's,
+// codes 0x80 on: '%', the arrows up and down, a middle dot
+constexpr int GAME_OWN_GLYPHS = 4;
+constexpr int GAME_SHEET_ROWS = GAME_FONT_ROWS + 1;   // the sheet the menus draw from
+// the game's sheet (128x96) with our row added (128x112)
+std::vector<uint32_t> game_sheet_with_own(const std::vector<uint32_t>& font);
+
+// our text's code point to the font's code (0x20-0x83); the font holds other
 // glyphs at some ASCII codes (TECHNICAL 10c), so: '-' is drawn with the bar at
 // '&', '&' with '{', '_' with '-', ◀ ▶ (U+25C0, U+25B6; also ◄ ►) are '}' '~',
 // '×' is '*'; what it has not ('#', '$', '%', '@', '^', '`', '|', '{', '}',
-// '~', anything else) is a space
+// '~', anything else) is a space; '%', the arrows up and down (also ←→ as
+// ◀ ▶, ‹ › too) and '·' are ours (0x80-0x83)
 uint8_t game_font_code(uint32_t cp);
+// text for the font: "…" as "...", dashes as '-', accented letters plain
+std::string game_plain(const std::string& utf8);
 
 } // namespace ui
