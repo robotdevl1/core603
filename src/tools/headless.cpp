@@ -11,6 +11,7 @@
 //   --save DIR  EEPROM and backup RAM read from and written back to DIR
 //               (none: a blank cabinet, nothing written)
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
+#include "../version.h"
 #include "../board/model3.h"
 #include "../platform/fs.h"
 #include "../platform/env.h"
@@ -287,7 +288,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { if (i + 1 >= argc) { usage(); exit(2); } return argv[++i]; };
-        if (a == "--data") data = next();
+        if (a == "--version") { printf("Cab603 %s\n", cab603_version()); return 0; }
+        else if (a == "--data") data = next();
         else if (a == "--save") save = next();
         else if (a == "--frames") frames = strtoull(next().c_str(), nullptr, 0);
         else if (a == "--mem-every") mem_every = strtoull(next().c_str(), nullptr, 0);

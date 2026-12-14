@@ -10,6 +10,8 @@
 # $ANDROID_HOME (default ~/Android/Sdk), cmake, ninja, glslc and a C
 # compiler for this machine.
 set -e
+# the program's version (tools/version.cmake), the same as the app's when given
+export CAB603_VERSION="${CAB603_VERSION:-${CAB603_VERSION_NAME:-}}"
 cd "$(dirname "$0")/.."
 NDK_VERSION=30.0.16248370
 API=31   # Android 12; the Vulkan 1.3 calls are looked up at run time (TECHNICAL 17)

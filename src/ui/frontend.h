@@ -70,7 +70,7 @@ struct PrepareView {
 struct LinkView {
     int role = 0;                  // 0 none, 1 hosting, 2 connecting, 3 joined (waiting for the host)
     int joined = 0;                // hosting: the PCs in the race, this one too
-    struct Host { std::string address; int port = 0, joined = 0; };
+    struct Host { std::string address; int port = 0, joined = 0; std::string version, why_not; };   // why_not: empty when it can be joined
     std::vector<Host> hosts;       // races heard on the network
     std::string status;            // the lobby's line
 };

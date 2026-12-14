@@ -1,6 +1,7 @@
 // The front end (see frontend.h).
 #include "frontend.h"
 #include "backdrop.h"
+#include "../version.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -847,11 +848,15 @@ void FrontEnd::rebuild_link() {
         v.push_back({roms_first ? "Quit" : "Back", "", BUTTON, roms_first ? QUIT : BACK});
     } else if (screen == LINK) {
         if (!notice.empty()) v.push_back({notice, "", NOTE, NONE});
+        v.push_back({"This PC: Cab603 " + std::string(cab603_version()), "Every PC in a race needs the same Cab603 version.", NOTE, NONE});
         v.push_back({"Host a race", "This PC is the main cabinet: the others join it, and its Game options are everyone's.", BUTTON, LINK_HOST});
         v.push_back({"Races on your network", "", SECTION, NONE});
         for (size_t i = 0; i < link.hosts.size(); i++) {
             const LinkView::Host& h = link.hosts[i];
-            v.push_back({h.address + "   ·   " + std::to_string(h.joined) + (h.joined == 1 ? " PC" : " PCs"), "Join this race.", BUTTON, LINK_FOUND, int(i)});
+            if (!h.why_not.empty())   // another Cab603: listed, not joinable (TECHNICAL 13)
+                v.push_back({h.address + "   ·   " + (h.version.empty() ? "" : h.version + "   ·   ") + h.why_not, "", NOTE, NONE});
+            else
+                v.push_back({h.address + "   ·   " + std::to_string(h.joined) + (h.joined == 1 ? " PC" : " PCs"), "Join this race.", BUTTON, LINK_FOUND, int(i)});
         }
         if (link.hosts.empty()) v.push_back({"Looking for races…", "", NOTE, NONE});
         v.push_back({"By address", "", SECTION, NONE});
@@ -1413,7 +1418,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         float pulse = 0.55f + 0.45f * std::sin(time * 2.4f);
         float ta = (1 - p) * std::min(1.0f, t_screen / 1.2f);
         c.text(SMALL, c.W() * 0.5f, ty + tw * ratio + 70 * s, "PRESS ANY BUTTON", INK.alpha(pulse * ta), CENTER, 6);
-        c.text(CAPTION, c.W() * 0.5f, c.H() - 64 * s, "Cab603  ·  a native port of the 1998 arcade game", INK.alpha(0.4f * ta), CENTER);
+        c.text(CAPTION, c.W() * 0.5f, c.H() - 64 * s, "Cab603 " + std::string(cab603_version()) + "  ·  a native port of the 1998 arcade game", INK.alpha(0.4f * ta), CENTER);
         if (screen == MAIN) {
             float a = ease_out((title_out - 0.35f) / 0.55f);
             draw_list(c, x0, MENU_LIST_Y * s, a);
