@@ -99,7 +99,9 @@ void one_copy_unless_marquee(uint32_t* row, int width, int xoff, int lsx, uint32
 // board still shows is left as it is.
 struct MarqueeTrack {
     int last = -1, step = 0, offset = 0, still = 0;
+    int run = 0;       // changes in a row by the same step (+-2)
     bool moving = false;
+    bool marquee = false;   // MARQUEE_RUN such changes seen: a marquee (else a slide or a shake, drawn as 4:3)
     int open_first = -1, open_last = -1, centre = -1;   // values while the stencil showed the whole line
     int art = -1;      // the line's art in the map: its middle (the widest gap's opposite), once seen drawn wide
 };
@@ -151,14 +153,18 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
             else {
                 if (lsx != m.last) {
                     const int d = (lsx - m.last) & 0x1ff;
-                    // a few pixels back the other way: a shake (THE HEAT IS
-                    // BACK's word landing), not a marquee's jump: no offset
-                    const int sd = d > 256 ? d - 512 : d, sstep = m.step > 256 ? m.step - 512 : m.step;
-                    const bool shake = m.step && (sd > 0) != (sstep > 0) && std::abs(sd) <= 16;
-                    if (shake) m.step = d;
-                    else if (m.last >= 0 && m.moving && m.step && std::abs(d - m.step) > 2)
+                    // a marquee moves by one step a frame for many frames
+                    // (ROLLING START!!: 5); a line that slides and eases
+                    // (car select's plates), turns back or shakes (THE HEAT
+                    // IS BACK's word landing) is not one: drawn as 4:3,
+                    // through its stencil, with no offset (TECHNICAL 11
+                    // "Only marquees are drawn whole")
+                    constexpr int MARQUEE_RUN = 8;
+                    const bool same = m.last >= 0 && m.step && std::abs(d - m.step) <= 2;
+                    if (same) { if (++m.run >= MARQUEE_RUN) m.marquee = true; }
+                    else if (m.marquee && m.moving && m.last >= 0)
                         m.offset = (m.offset + m.last + m.step - lsx) & 0x1ff;   // a jump: the copies go on where they were going
-                    else if (m.last >= 0) m.step = d;
+                    else if (m.last >= 0) m.step = d, m.run = 1;
                     m.last = lsx;
                     if (rowmask == 0xffff && rs) {   // the board shows the whole line: where a copy is whole on the screen
                         if (m.open_first < 0) m.open_first = lsx;
@@ -167,7 +173,7 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
                         m.centre = (m.open_first + (((m.open_last - m.open_first) & 0x1ff) >> 1)) & 0x1ff;
                         m.open_first = m.open_last = -1;
                     }
-                } else if (m.moving && m.step && rs && !rowmask && m.centre >= 0) {
+                } else if (m.marquee && m.moving && m.step && rs && !rowmask && m.centre >= 0) {
                     // held, all hidden: on to the centre, then still. The
                     // centre: the art's middle in the middle of the picture
                     // (or, not yet seen, the stencil's open values, to its
@@ -186,9 +192,9 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
                 // (drawn once a game frame, and again for a picture or a new width)
                 m.still = rs ? 0 : m.still + 1;
                 m.moving = rs || (m.moving && m.still <= 1);
-                if (!m.moving) m.offset = 0, m.step = 0;
+                if (!m.moving) m.offset = 0, m.step = 0, m.run = 0, m.marquee = false;
             }
-            rs = m.moving;
+            rs = m.moving && m.marquee;
             if (rs) lsx = (lsx + m.offset) & 0x1ff;
         }
         // widescreen: a line the line scroll moves (ROLLING START!!, a
