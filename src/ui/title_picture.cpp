@@ -98,12 +98,14 @@ bool title_scene_current(const std::string& path) {
 }
 
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, float centre_x, std::vector<uint32_t>& rgba) {
+                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba) {
     if (w < 16 || h < 16 || sheet0.size() != SHEET || sheet1.size() != SHEET) return false;
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
     rs.width = int(std::lround(w * TITLE_ZOOM)); rs.height = int(std::lround(h * TITLE_ZOOM));
     rs.widescreen = true; rs.max_aspect = 0; rs.hud_spread = false; rs.zoom = 1.0f;
+    if (title_plain(set)) { rs.bloom = false; rs.lighting = 0; }
+    const float centre_x = title_centre_x(set);
     gpu.set_output(rs);
     const int lw = gpu.layer_width();
     std::vector<uint32_t> none(size_t(lw) * 384, 0);

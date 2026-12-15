@@ -634,7 +634,7 @@ int main(int argc, char** argv) {
         if (!ui::load_title_scene(ts, ttl, s0, s1)) { fprintf(stderr, "title: %s not read back\n", ts.c_str()); return 1; }
         std::vector<uint32_t> px;
         t = std::chrono::steady_clock::now();
-        if (!ui::draw_title_picture(gpu, ttl, s0, s1, gpu_w, gpu_h, ui::title_centre_x(board->cfg.set), px)) { fprintf(stderr, "title: not drawn\n"); return 1; }
+        if (!ui::draw_title_picture(gpu, ttl, s0, s1, gpu_w, gpu_h, board->cfg.set, px)) { fprintf(stderr, "title: not drawn\n"); return 1; }
         const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
         write_png((arcade_dir + "/title.png").c_str(), px.data(), gpu_w, gpu_h);
         printf("title: %s (%zu+%zu vertices), %s/title.png %dx%d; run %.1f s, drawn in %.0f ms\n", ts.c_str(), ttl.opaque.size(), ttl.alpha.size(),
