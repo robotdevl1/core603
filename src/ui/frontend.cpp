@@ -236,7 +236,7 @@ void FrontEnd::show_courses(float seconds) {
     go(COURSES, false);
     title_out = -1;
     out_t = -1;
-    course_pos = 0;   // the leftmost card (SUPER BEGINNER): the wheel centred, as Daytona's opens on BEGINNER
+    course_pos = 1;   // BEGINNER DAY (the maintainer, 2026-12-15), the timeout's pick if nothing moves; the wheel takes over once turned
     course = SCUD_COURSE_ORDER[course_pos];
     course_time = seconds;
     wheel_seen = wheel_on = false;
