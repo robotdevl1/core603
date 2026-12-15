@@ -259,14 +259,15 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
     board->power_on();
     const bool is3d = logo_is_3d(board->cfg.set);
     auto scene = std::make_shared<m3::Scene>();
-    const uint64_t title_at = title_frame(board->cfg.set);
+    uint64_t title_at = title_frame(board->cfg.set);
+    if (const char* e = getenv("M3_TITLE_FRAME")) title_at = strtoull(e, nullptr, 10);   // to choose one (once a run)
     for (uint64_t f = 1; f <= at; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
         board->run_frame();
         // the game's font: in the tile RAM through the attract's race, gone by the title (4400)
         if (f == GAME_FONT_FRAME && has_game_font(board->cfg.set) && !make_game_font(*board, out.font)) out.font.clear();
-        if (is3d && board->frame_3d_ready) {
-            if (f + 8 >= at) scene->build(board->real3d);   // only the last few: the title's
+        if (board->frame_3d_ready) {   // (Scud's logo is tile layers: its 3D only for the title picture)
+            if (is3d && f + 8 >= at) scene->build(board->real3d);   // only the last few: the title's
             if (title_at && f >= title_at && !out.title) {    // the title picture's frame (the first drawn from it on)
                 out.title = std::make_shared<m3::Scene>();
                 out.title->build(board->real3d);

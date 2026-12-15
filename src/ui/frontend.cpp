@@ -1906,7 +1906,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const bool on = std::fmod(time, 1.0f) < 0.6f;
         if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
         c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
-                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA 1994,1998", Color(0.75f, 0.75f, 0.75f, ta), CENTER);
+                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA " + std::string(is_scud() ? "1996,1997" : "1994,1998"), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
         if (arcade) {
             draw_arcade_menu(c, ease_out((title_out - 0.35f) / 0.55f), false);
         } else if (screen == MAIN) {

@@ -98,7 +98,7 @@ bool title_scene_current(const std::string& path) {
 }
 
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, std::vector<uint32_t>& rgba) {
+                        const std::vector<uint16_t>& sheet1, int w, int h, float centre_x, std::vector<uint32_t>& rgba) {
     if (w < 16 || h < 16 || sheet0.size() != SHEET || sheet1.size() != SHEET) return false;
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
@@ -113,8 +113,8 @@ bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::
     gpu.read_back(big);
     gpu.set_output(was);
     if (big.size() != size_t(rs.width) * rs.height) return false;
-    // cut: the top kept, across centred on the cars' middle (clamped to the picture)
-    const int x0 = std::clamp(int(std::lround(rs.width * TITLE_CENTRE_X - w * 0.5)), 0, rs.width - w);
+    // cut: the top kept, across centred at centre_x (clamped to the picture)
+    const int x0 = std::clamp(int(std::lround(rs.width * centre_x - w * 0.5)), 0, rs.width - w);
     rgba.resize(size_t(w) * h);
     for (int y = 0; y < h; y++) memcpy(&rgba[size_t(y) * w], &big[size_t(y) * rs.width + x0], size_t(w) * 4);
     for (auto& p : rgba) p |= 0xff000000u;

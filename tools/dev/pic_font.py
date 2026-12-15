@@ -4,10 +4,11 @@
 # the same | 0x8000 (bottom half), 4 bits a pixel, its palette bank in the
 # word. Writes a PPM sheet (0x20-0x7f, 4x). Our code (MIT). The sheet is made
 # from the ROMs: out/ only, never committed.
-# usage: tools/dev/pic_font.py F.pic OUT.ppm [HI=1e00]
+# usage: tools/dev/pic_font.py F.pic OUT.ppm [BASE=1e60]  (BASE: the top half's
+# tile word for code 0: Daytona 2 0x1e60, Scud Race Plus 0x0130)
 import sys
 pic, out = sys.argv[1], sys.argv[2]
-hi = int(sys.argv[3],16) if len(sys.argv)>3 else 0x1e00
+base = int(sys.argv[3],16) if len(sys.argv)>3 else 0x1e60
 O = 4 + 17*0x100000
 with open(pic,'rb') as f:
     f.seek(O); ch = f.read(0x100000); f.read(0x8000); pal = f.read(0x20000)
@@ -25,7 +26,7 @@ rows = (len(chars)+PER-1)//PER
 W, H = PER*9, rows*17
 img = [[(0,0,0)]*W for _ in range(H)]
 for i,c in enumerate(chars):
-    t = hi | ((c+0x60)&0xff)
+    t = (base + c) & 0x7fff
     for half,tw in enumerate((t, t|0x8000)):
         g = tile(tw)
         for y in range(8):

@@ -15,13 +15,17 @@ namespace m3 { class VkRenderer; struct Scene; }
 namespace ui {
 
 // the attract's frame after power on (no inputs, SINGLE EEPROM); 0: none known
-// (Battle on the Edge's and Scud's attracts not looked at yet: plan step 5)
-inline uint64_t title_frame(const std::string& set) { return set == "dayto2pe" ? 1990 : 0; }
+// (Battle on the Edge's attract not looked at yet). Scud Race Plus: 1970,
+// #22 on the toy room's course, the room above it for the logo (for now:
+// the maintainer chooses; out/scf/choose_scud.png)
+inline uint64_t title_frame(const std::string& set) { return set == "dayto2pe" ? 1990 : set == "scudplus" ? 1970 : 0; }
 inline std::string title_scene_path(const std::string& set_dir) { return set_dir + "/title.scene"; }
 // raised when the way it is made changes: an older file is made again
 constexpr uint32_t TITLE_SCENE_VERSION = 1;
-// the crop: drawn at this many times the window, its top kept, centred across here
-constexpr float TITLE_ZOOM = 1.2f, TITLE_CENTRE_X = 0.568f;
+// the crop: drawn at this many times the window, its top kept, centred
+// across at title_centre_x of the drawn width (Daytona 2: the two cars' middle)
+constexpr float TITLE_ZOOM = 1.2f;
+inline float title_centre_x(const std::string& set) { return set == "dayto2pe" ? 0.568f : 0.5f; }
 
 // the scene (its HUD viewports, the AM Annex emblem, left out) and sheets to the file
 bool save_title_scene(const std::string& path, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
@@ -32,6 +36,6 @@ bool title_scene_current(const std::string& path);
 // drawn at w x h (the renderer's output settings put back after; the
 // caller's next game frame must send its sheets again)
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, std::vector<uint32_t>& rgba);
+                        const std::vector<uint16_t>& sheet1, int w, int h, float centre_x, std::vector<uint32_t>& rgba);
 
 } // namespace ui

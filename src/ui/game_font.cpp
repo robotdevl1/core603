@@ -6,10 +6,10 @@
 namespace ui {
 
 namespace {
-// character c's two halves: the 4-bit tile word 0x1e00 | (c + 0x60), the
-// bottom half with bit 15 set; a word's pattern is (t << 1) | (t >> 15),
-// 32 bytes a pattern, a row a little-endian word, pixel x in bits 28 - 4x
-constexpr uint16_t FONT_BANK = 0x1e00;
+// character c's two halves: the 4-bit tile word base + c (game_font_base:
+// Daytona 2 0x1e60, Scud 0x0130), the bottom half with bit 15 set; a word's
+// pattern is (t << 1) | (t >> 15), 32 bytes a pattern, a row a little-endian
+// word, pixel x in bits 28 - 4x
 int index_at(const std::vector<uint8_t>& ch, uint16_t t, int x, int y) {
     const uint32_t pat = ((uint32_t(t) << 1) & 0x7ffe) | (t >> 15);
     const size_t o = (size_t(pat) * 32 + size_t(y) * 4) & 0xfffff;
@@ -19,11 +19,13 @@ int index_at(const std::vector<uint8_t>& ch, uint16_t t, int x, int y) {
 }
 
 bool make_game_font(const m3::Model3& b, std::vector<uint32_t>& rgba) {
+    const uint16_t base = game_font_base(b.cfg.set);
+    if (!base) return false;
     rgba.assign(size_t(GAME_FONT_W) * GAME_FONT_H, 0);
     int body_A = 0, other = 0, space = 0;
     for (int c = 0x20; c < 0x80; c++) {
         const int gx = ((c - 0x20) % GAME_FONT_COLS) * GAME_GLYPH_W, gy = ((c - 0x20) / GAME_FONT_COLS) * GAME_GLYPH_H;
-        const uint16_t t = uint16_t(FONT_BANK | ((c + 0x60) & 0xff));
+        const uint16_t t = uint16_t((base + c) & 0x7fff);
         for (int half = 0; half < 2; half++)
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++) {
