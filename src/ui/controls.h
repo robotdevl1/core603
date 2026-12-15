@@ -42,6 +42,12 @@ public:
     // the menus'), the accelerator just pressed, and START held (any of its
     // bindings: Scud's mirror pick; a tap picks too)
     float wheel_alone() const { return wheel_; }
+    // the steering is on a gamepad's left stick (our course select reads it by
+    // its place, as Daytona's reads the wheel, rather than stepping by it)
+    bool steer_on_left_stick() const {
+        return (src[STEER_LEFT].kind == Source::PAD_AXIS && src[STEER_LEFT].index == SDL_GAMEPAD_AXIS_LEFTX) ||
+               (src[STEER_RIGHT].kind == Source::PAD_AXIS && src[STEER_RIGHT].index == SDL_GAMEPAD_AXIS_LEFTX);
+    }
     bool go_pressed() const { return go_; }
     bool start_on() const { return start_on_; }
     // force feedback (ui/force.h): the joystick the steering is bound to (a

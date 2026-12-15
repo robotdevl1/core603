@@ -236,7 +236,7 @@ void FrontEnd::show_courses(float seconds) {
     go(COURSES, false);
     title_out = -1;
     out_t = -1;
-    course_pos = 1;   // BEGINNER DAY: Scud's wheel centred
+    course_pos = 0;   // the leftmost card (SUPER BEGINNER): the wheel centred, as Daytona's opens on BEGINNER
     course = SCUD_COURSE_ORDER[course_pos];
     course_time = seconds;
     wheel_seen = wheel_on = false;
@@ -940,13 +940,15 @@ Request FrontEnd::update_courses(const Input& in) {
 void FrontEnd::course_wheel(float w) {
     if (screen != COURSES || course_held || out_t >= 0) return;
     if (!wheel_seen) { wheel_seen = true; wheel_rest = w; return; }
-    if (!wheel_on && std::fabs(w - wheel_rest) > 0.3f) wheel_on = true;   // (past a pad stick's 0.25: those step, main.cpp)
+    if (!wheel_on && std::fabs(w - wheel_rest) > 0.04f) wheel_on = true;   // (a wheel held turned when the screen opened: left be until it moves)
     if (!wheel_on) return;
-    // Scud's own thresholds on channel 0 (0x80 centred): SB to 0x48, BD to
-    // 0xA4, BN to 0xB8, MEDIUM to 0xC8, EXPERT beyond (the middle of each
-    // gap measured); a little hysteresis so a wheel on a border does not flicker
+    // Daytona's own select's place on channel 0 (0x80 centred), measured
+    // (TECHNICAL 15 "Our select steered as Daytona's"): its leftmost card up
+    // to 0x8E, the next from 0x8F, 0xAC, 0xC8, and Scud's fifth card one
+    // step (0x1C) on, from 0xE4; the left half all the first card. A little
+    // hysteresis so a wheel on a border does not flicker
     const float ch = 128.0f + w * 127.0f;
-    const float edge[4] = {0x48, 0xA4, 0xB8, 0xC8};
+    const float edge[4] = {0x8E, 0xAB, 0xC7, 0xE3};
     int pos = 0;
     while (pos < 4 && ch > edge[pos]) pos++;
     if (wheel_pos >= 0 && pos != wheel_pos) {
@@ -1344,8 +1346,9 @@ void FrontEnd::draw_scud_select(Canvas& c) {
     const float CW = 88, CH = 184, CY = 72, HEAD = 40;
     const SelectAnim& an = select_anim;
     const bool settled = an.head && an.body && an.box;   // (the box comes as the maps land: no flicker through their bounce)
+    const bool decided = course_held && course_preparing < 0;   // Daytona's "course decided": every card dimmed, no bracket (as PE's)
     hits.clear();
-    if (settled) {
+    if (settled && !decided) {
         const float x = 8 + 98 * float(course_pos) + float(an.bx), o = 5, t = 7, arm = 23;
         const float x0 = x - o, y0 = CY - o, x1 = x + CW + o, y1 = CY + CH + o;
         for (int corner = 0; corner < 4; corner++) {
@@ -1368,7 +1371,7 @@ void FrontEnd::draw_scud_select(Canvas& c) {
     for (int k = 0; k < 5; k++) {
         const int n = SCUD_COURSE_ORDER[k];
         const float x = 8 + 98 * float(k);
-        const Color tint = k == course_pos || !settled ? WHITE : Color(0.55f, 0.55f, 0.55f, 1);
+        const Color tint = (k == course_pos && !decided) || !settled ? WHITE : Color(0.55f, 0.55f, 0.55f, 1);
         if (const Image* im = pic(5 + n)) {
             if (an.body) {   // the body: moved by layer 3's scroll, never above the header's foot (it comes out from under it)
                 const float y = CY + HEAD + float(an.by);
@@ -1887,8 +1890,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     tab_hits.clear();
     if (screen == COURSES) {   // over Daytona's own select (over_game), the board running it under ours
         if (!over_game) c.background();
-        if (course_held && course_preparing < 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, 1));   // Daytona's select passed under the black
-        else draw_scud_select(c);
+        draw_scud_select(c);   // (after the pick: over Daytona's "course decided", until its car select)
         return;
     }
     const bool from_title = screen == TITLE || title_out >= 0;
