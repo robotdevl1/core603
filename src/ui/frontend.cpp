@@ -1413,9 +1413,12 @@ int chars(const std::string& s) {
     return n;
 }
 // the panels: dark, see-through, an amber line top and bottom
+// a panel's black: deeper over a paused race, whose HUD (tile layers: AUTO
+// DRIVE, ROLLING START!!) would read through the rows at 0.72
+static float panel_black = 0.72f;
 void game_panel(Canvas& c, float x, float y, float w, float h, float alpha) {
     const float k = float(std::max(2, int(std::lround(4 * c.s()))));
-    c.rect(x, y, w, h, Color(0, 0, 0, 0.72f * alpha));
+    c.rect(x, y, w, h, Color(0, 0, 0, panel_black * alpha));
     c.rect(x, y, w, k, AMBER.alpha(alpha));
     c.rect(x, y + h - k, w, k, AMBER.alpha(alpha));
 }
@@ -1879,8 +1882,10 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         if (!over_game && c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
         else if (!over_game) c.background();
         c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, over_game ? 0.5f : MAIN_DARK));
+        panel_black = over_game ? 0.88f : 0.72f;
         draw_arcade_menu(c, 1.0f, true);
         if (ask_on) draw_ask(c);
+        panel_black = 0.72f;
         if (out_t >= 0 && out_req != Request::Resume) {
             float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : OUT_QUIT;
             c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / dur)));
