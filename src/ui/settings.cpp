@@ -76,7 +76,6 @@ bool Settings::load(const std::string& path) {
         else if (!strcmp(key, "steer_speed")) steer_speed = std::clamp(v, 1, 10);
         else if (!strcmp(key, "link_port")) link_port = std::clamp(v, 1024, 65534);
         else if (!strcmp(key, "link_address")) link_address = sv.substr(0, 63);
-        else if (!strcmp(key, "menu_picture")) menu_picture = sv.substr(0, 120);
         else if (!strcmp(key, "game")) { if (!sv.empty()) game_set = sv.substr(0, 31); }
         else if (!strncmp(key, "scud_", 5) && scud_key(key + 5, v, scud)) scud_known = true;
         else if (!strcmp(key, "difficulty")) { game.difficulty = std::clamp(v, 0, 3); game_known = true; }
@@ -108,7 +107,6 @@ bool Settings::save(const std::string& path) const {
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
     fprintf(f, "# widescreen at most: 0 the whole screen, 1 16:9, 2 21:9 (bars beyond)\nmax_aspect = %d\n", max_aspect);
     fprintf(f, "# the menu's colour: 0 yellow, 1 blue, 2 red\nmenu_colours = %d\n", menu_colour);
-    fprintf(f, "# behind the menus: empty the first picture in background/ (if any), none the animated background, or a picture's file name there\nmenu_picture = %s\n", menu_picture.c_str());
     fprintf(f, "music_volume = %d\nsfx_volume = %d\n", music_volume, sfx_volume);
     fprintf(f, "# the music board's tune behind the menus (0 none, 1-18 its tunes)\nmenu_music = %d\n", menu_music);
     fprintf(f, "# Scud Race Plus's menu tune (0 none, 1-9 its music board's)\nscud_menu_music = %d\n", scud_menu_music);

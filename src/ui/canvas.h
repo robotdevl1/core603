@@ -41,11 +41,6 @@ public:
     struct Picture { std::vector<uint32_t> rgba; int w = 0, h = 0; bool pixel_art = false; };
     void set_pictures(std::vector<Picture> p);
     std::vector<Image> pictures;
-    // the player's own picture behind the menus in place of the animated
-    // background (RGBA, any size: cropped to the window's shape, scaled to it
-    // as far as the atlas has room); empty: the animated one. Lay out after.
-    void set_backdrop(std::vector<uint32_t> rgba, int w, int h);
-    Image backdrop;
     // the title picture (title_picture.h), drawn for this window's size (a
     // bigger one is scaled down to what the atlas holds); empty: none. Lay out after.
     void set_title(std::vector<uint32_t> rgba, int w, int h);
@@ -117,12 +112,11 @@ private:
     int atlas_used_h = 0;
     int width = 0, height = 0;
     float scale = 0;
+    bool atlas_stale = true;   // set_logo, set_title, ...: the atlas packed again at the next layout
     Face faces[STYLE_COUNT];
     std::vector<uint32_t> logo_src;
     int logo_sw = 0, logo_sh = 0;
     std::vector<Picture> picture_src;
-    std::vector<uint32_t> backdrop_src;
-    int backdrop_sw = 0, backdrop_sh = 0;
     std::vector<uint32_t> title_src;
     int title_sw = 0, title_sh = 0;
     std::vector<uint32_t> game_src;

@@ -7,6 +7,7 @@
 #include "../video/dome.h"
 #include "../video/scenery_packs.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <thread>
 
@@ -66,12 +67,12 @@ void Preparer::add(const std::vector<std::string>& sets, bool scud) {
         if (set == dome_set) {
             if (dome_load && !m3::DomePack::current(m3::dome_pack_path()))
                 if (Job* j = job("dome", "Battle on the Edge's dome (Beginner's other scenery)"))
-                    std::thread([this, j]() { plat::name_thread("dome maker"); run_dome(j); }).detach();
+                    std::thread([this, j]() { plat::name_thread("dome maker"); wait_first(); run_dome(j); }).detach();
             continue;
         }
         if (logo_missing(set))
             if (Job* j = job("logo " + set, game_title(set) + ": its logo, from the title screen"))
-                std::thread([this, j, set]() { plat::name_thread("logo maker"); run_logo(j, set); }).detach();
+                std::thread([this, j, set]() { plat::name_thread("logo maker"); if (set != first) wait_first(); run_logo(j, set); }).detach();
     }
     if (scud && !scud_) {
         const std::string d = root_ + "/scudplus";
@@ -79,6 +80,7 @@ void Preparer::add(const std::vector<std::string>& sets, bool scud) {
             if (Job* j = job("pictures", "Scud Race: the course pictures"))
                 std::thread([this, j, d]() {
                     plat::name_thread("course pictures");
+                    wait_first();
                     j->state = MAKING;
                     std::string e;
                     const bool ok = write_course_pictures(d, d, e);
@@ -95,36 +97,62 @@ void Preparer::add(const std::vector<std::string>& sets, bool scud) {
     }
 }
 
+void Preparer::wait_first() {
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            Job* f = nullptr;
+            for (auto& j : jobs_) if (j->key == "logo " + first) f = j.get();
+            if (!f || f->pieces_done || f->state == DONE || f->state == FAILED) return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
 void Preparer::run_logo(Job* j, std::string set) {
     j->state = MAKING;
     auto lg = std::make_shared<Logo>();
     lg->set = set;
     std::string e;
     j->progress = -1;   // no measure of the run to the title frame (~4400 frames): "Making"
-    if (!run_to_logo(root_ + "/" + set, lg->src, e)) {
+    // the font and the title picture need no GPU: written here as soon as the
+    // run has them (~frame 2000), the logo later
+    const std::string d = root_ + "/" + set;
+    auto pieces = [&](LogoSource& src) {
+        if (has_game_font(set)) {
+            const std::string p = game_font_path(d);
+            if (!src.font.empty() && write_png(p.c_str(), src.font.data(), GAME_FONT_W, GAME_FONT_H, true)) printf("font: %s\n", p.c_str());
+            else { fprintf(stderr, "font: not made for %s\n", set.c_str()); mark_failed(d + "/font.failed"); }
+        }
+        if (title_frame(set)) {
+            std::string te;
+            if (src.title && save_title_scene(title_scene_path(d), *src.title, src.title_sheet0, src.title_sheet1, te))
+                printf("title picture: %s\n", title_scene_path(d).c_str());
+            else { fprintf(stderr, "title picture: %s: %s\n", set.c_str(), src.title ? te.c_str() : "its frame was not drawn"); mark_failed(d + "/title.failed"); }
+            src.title.reset();
+            src.title_sheet0 = {}; src.title_sheet1 = {};
+        }
+        std::lock_guard<std::mutex> l(m_);
+        pieces_.push_back(set);
+        j->pieces_done = true;
+    };
+    if (!run_to_logo(d, lg->src, e, pieces)) {
         fprintf(stderr, "logo: %s\n", e.c_str());
         j->state = FAILED;
         return;
     }
     printf("logo: %s's title reached\n", set.c_str());
-    // the font and the title picture need no GPU: written here
-    const std::string d = root_ + "/" + set;
-    if (has_game_font(set)) {
-        const std::string p = game_font_path(d);
-        if (!lg->src.font.empty() && write_png(p.c_str(), lg->src.font.data(), GAME_FONT_W, GAME_FONT_H, true)) printf("font: %s\n", p.c_str());
-        else { fprintf(stderr, "font: not made for %s\n", set.c_str()); mark_failed(d + "/font.failed"); }
-    }
-    if (title_frame(set)) {
-        std::string te;
-        if (lg->src.title && save_title_scene(title_scene_path(d), *lg->src.title, lg->src.title_sheet0, lg->src.title_sheet1, te))
-            printf("title picture: %s\n", title_scene_path(d).c_str());
-        else { fprintf(stderr, "title picture: %s: %s\n", set.c_str(), lg->src.title ? te.c_str() : "its frame was not drawn"); mark_failed(d + "/title.failed"); }
-        lg->src.title.reset();
-        lg->src.title_sheet0 = {}; lg->src.title_sheet1 = {};
-    }
     lg->made_extras = true;
     std::lock_guard<std::mutex> l(m_);
     logos_.push_back(lg);
+}
+
+std::string Preparer::take_pieces() {
+    std::lock_guard<std::mutex> l(m_);
+    if (pieces_.empty()) return {};
+    std::string s = pieces_.front();
+    pieces_.erase(pieces_.begin());
+    return s;
 }
 
 std::shared_ptr<Preparer::Logo> Preparer::take_logo() {
@@ -168,6 +196,15 @@ std::vector<Preparer::Row> Preparer::rows() {
                         : st == m3::SceneryPacks::FAILED ? FAILED : WAITING;
             v.push_back({std::string("Scud Race: ") + COURSE_NAMES[n] + "'s scenery", state_text(s, packs_.progress(n)), s == DONE || s == FAILED});
         }
+    return v;
+}
+
+std::vector<std::string> Preparer::logos_making() {
+    std::vector<std::string> v;
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& j : jobs_)
+        if (j->key.rfind("logo ", 0) == 0 && j->state != DONE && j->state != FAILED
+            && std::find(pieces_.begin(), pieces_.end(), j->key.substr(5)) == pieces_.end() && !j->pieces_done) v.push_back(j->key.substr(5));
     return v;
 }
 

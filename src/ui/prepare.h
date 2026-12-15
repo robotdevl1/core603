@@ -33,6 +33,9 @@ public:
     // a job for each missing thing of these games (once each per run);
     // scud: Scud Race's courses too (the Courses option accepted)
     void add(const std::vector<std::string>& sets, bool scud);
+    // the game about to start: its logo run goes first, the other jobs wait
+    // until its font and title picture are written (the loading screen ends sooner)
+    std::string first;
 
     // the jobs shown: rows, and whether any is still under way
     std::vector<Row> rows();
@@ -40,6 +43,11 @@ public:
     int count();          // jobs shown
     int done_count();     // of them, ended (made or failed)
     float progress();     // all of them, 0..1
+    // the games whose logo run (with their font and title picture) is not over yet
+    std::vector<std::string> logos_making();
+    // a game whose font and title picture were just written (before its
+    // logo: the menus' look can load them now), or empty
+    std::string take_pieces();
 
     // a logo run to its title frame, for the main thread to finish (Daytona
     // 2's captured on the window's renderer) and write: logo_written after
@@ -61,10 +69,12 @@ private:
         std::string name, key;
         std::atomic<int> state{WAITING};
         std::atomic<float> progress{0};
+        bool pieces_done = false;   // a logo job: its font and title picture written (m_ held)
     };
     Job* job(const std::string& key, const std::string& name);   // with m_ held: null when there already
     void run_logo(Job* j, std::string set);
     void run_dome(Job* j);
+    void wait_first();   // (on a job's thread) until the first game's pieces are out, or its run ended
 
     std::string root_;
     m3::SceneryPacks& packs_;
@@ -72,6 +82,7 @@ private:
     std::vector<std::unique_ptr<Job>> jobs_;
     bool scud_ = false;            // the packs' rows shown
     std::vector<std::shared_ptr<Logo>> logos_;   // run, for the main thread
+    std::vector<std::string> pieces_;            // games whose font and title picture are written (take_pieces)
 };
 
 } // namespace ui

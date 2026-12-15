@@ -72,8 +72,11 @@ struct LogoSource {
     std::shared_ptr<m3::Scene> title;
     std::vector<uint16_t> title_sheet0, title_sheet1;
 };
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err);
-// a PNG (or JPEG) to RGBA (0xAABBGGRR)
+// pieces: called once (on this thread) as soon as the font and the title
+// picture's frame are both taken (~frame 2000), long before the logo (4400):
+// the first start's menus need them, not the logo
+bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces = {});
+// a PNG to RGBA (0xAABBGGRR)
 bool load_png(const std::string& path, std::vector<uint32_t>& rgba, int& w, int& h);
 
 } // namespace ui

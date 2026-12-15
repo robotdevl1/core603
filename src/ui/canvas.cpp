@@ -124,43 +124,23 @@ bool Canvas::init(std::string& err) {
 
 void Canvas::set_logo(const std::vector<uint32_t>& rgba, int w, int h) {
     logo_src = rgba; logo_sw = w; logo_sh = h;
-    scale = 0; // force a new atlas
+    atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
 void Canvas::set_pictures(std::vector<Picture> p) {
     picture_src = std::move(p);
-    scale = 0; // force a new atlas
-}
-
-void Canvas::set_backdrop(std::vector<uint32_t> rgba, int w, int h) {
-    // a big photo halved first (box filter) so the resample's buffers stay small
-    while (!rgba.empty() && size_t(w) * size_t(h) > size_t(2 * 2048 * 1152) && w >= 2 && h >= 2) {
-        const int hw = w / 2, hh = h / 2;
-        std::vector<uint32_t> d(size_t(hw) * hh);
-        for (int y = 0; y < hh; y++)
-            for (int x = 0; x < hw; x++) {
-                const uint32_t* a = &rgba[size_t(y * 2) * w + size_t(x * 2)];
-                uint32_t p[4] = {a[0], a[1], a[w], a[w + 1]}, o = 0;
-                for (int k = 0; k < 32; k += 8) o |= ((((p[0] >> k) & 255) + ((p[1] >> k) & 255) + ((p[2] >> k) & 255) + ((p[3] >> k) & 255) + 2) / 4) << k;
-                d[size_t(y) * hw + x] = o;
-            }
-        rgba = std::move(d); w = hw; h = hh;
-    }
-    for (auto& px : rgba) px |= 0xff000000u;   // opaque: nothing shows through
-    backdrop_src = std::move(rgba); backdrop_sw = w; backdrop_sh = h;
-    if (backdrop_src.empty()) backdrop_sw = backdrop_sh = 0;
-    scale = 0; // force a new atlas
+    atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
 void Canvas::set_title(std::vector<uint32_t> rgba, int w, int h) {
     title_src = std::move(rgba); title_sw = w; title_sh = h;
     if (title_src.empty()) title_sw = title_sh = 0;
-    scale = 0; // force a new atlas
+    atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
 void Canvas::set_game_font(std::vector<uint32_t> sheet) {
     game_src = game_sheet_with_own(sheet);   // empty when not the 128x96 sheet
-    scale = 0; // force a new atlas
+    atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
 namespace {
@@ -230,8 +210,9 @@ float Canvas::game_text(int mult, float x, float y, const std::string& s0, Color
 bool Canvas::layout(int w, int h) {
     float sc = std::clamp(float(std::min(h, w * 9 / 16)) / 1080.0f, 0.4f, 2.2f);
     width = w; height = h;
-    if (std::fabs(sc - scale) < 1e-4f && !atlas_px.empty()) return false;
+    if (std::fabs(sc - scale) < 1e-4f && !atlas_px.empty() && !atlas_stale) return false;
     scale = sc;
+    atlas_stale = false;
     // fonts: every style packed at its size for this scale
     std::vector<unsigned char> alpha(size_t(AW) * ATLAS_H, 0);
     stbtt_pack_context pc;
@@ -313,6 +294,9 @@ bool Canvas::layout(int w, int h) {
     // the game's font, at each of its sizes (whole multiples, nearest: the
     // arcade's pixels kept), one shelf
     for (auto& g : game_sheet) g = Image{};
+    // the font's cells at this scale, with or without the font (Outfit stands
+    // in until it is made: laid out in the same cells, not 16 pixels high)
+    for (int i = 0; i < GAME_SIZES; i++) game_ks[i] = std::max(1, int(std::lround(GAME_MULTS[i] * scale)));
     if (!game_src.empty()) {
         int x = 0, shelf = used, shelf_h = 0;
         for (int i = 0; i < GAME_SIZES; i++) {
@@ -342,28 +326,6 @@ bool Canvas::layout(int w, int h) {
             // at the window's size: texel for pixel (whole edges); scaled: half a texel in, so no neighbour bleeds in
             const float in = dw == title_sw ? 0.0f : 0.5f;
             title = Image{in / AW, (float(used) + in) / ATLAS_H, (float(dw) - in) / AW, (float(used + dh) - in) / ATLAS_H, dw, dh, true};
-            used += dh + 1;
-        }
-    }
-    // the player's picture, last: cropped to the window's shape (it fills it),
-    // at the window's size or as large as the rows left allow
-    backdrop = Image{};
-    if (!backdrop_src.empty() && width > 0 && height > 0) {
-        const double ar = double(width) / height;
-        int cw = backdrop_sw, ch = backdrop_sh;
-        if (double(cw) / ch > ar) cw = std::max(1, int(std::lround(ch * ar)));
-        else ch = std::max(1, int(std::lround(cw / ar)));
-        const int cx = (backdrop_sw - cw) / 2, cy = (backdrop_sh - ch) / 2;
-        int dw = std::min(width, AW), dh = int(std::lround(dw / ar));
-        const int left = ATLAS_H - used - 1;
-        if (dh > left) { dh = left; dw = int(std::lround(dh * ar)); }
-        if (dw >= 64 && dh >= 36) {
-            std::vector<uint32_t> crop(size_t(cw) * ch);
-            for (int y = 0; y < ch; y++) memcpy(&crop[size_t(y) * cw], &backdrop_src[size_t(cy + y) * backdrop_sw + size_t(cx)], size_t(cw) * 4);
-            std::vector<uint32_t> img = resample(crop, cw, ch, dw, dh);
-            for (int y = 0; y < dh; y++) memcpy(&atlas_px[size_t(used + y) * AW], &img[size_t(y) * dw], size_t(dw) * 4);
-            // half a texel in: the atlas's neighbours never bleed in at the edges
-            backdrop = Image{0.5f / AW, (float(used) + 0.5f) / ATLAS_H, (float(dw) - 0.5f) / AW, (float(used + dh) - 0.5f) / ATLAS_H, dw, dh, true};
             used += dh + 1;
         }
     }
@@ -436,19 +398,13 @@ void Canvas::quad(float x0, float y0, float x1, float y1, float u0, float v0, fl
 }
 
 void Canvas::background(float alpha) {
-    if (backdrop.ok) {   // the player's picture, a little dimmed so the menus read over any picture
-        image(backdrop, 0, 0, W(), H(), Color(1, 1, 1, alpha));
-        rect(0, 0, W(), H(), Color(0.01f, 0.02f, 0.05f, 0.25f * alpha));
-        return;
+    // behind the menus: the title picture, darker (as the main menu has it);
+    // black before it is made
+    rect(0, 0, W(), H(), Color(0, 0, 0, alpha));
+    if (title.ok) {
+        image(title, 0, 0, W(), H(), Color(1, 1, 1, alpha));
+        rect(0, 0, W(), H(), Color(0, 0, 0, 0.62f * alpha));   // frontend.cpp MAIN_DARK
     }
-    // must come first: the renderer draws vertices 0-5 (mode 2) into its own
-    // lower-resolution picture, then 6-11 put that picture on the screen
-    out.background = alpha;
-    float f = fade;
-    fade = 1;
-    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, 1), 2);
-    fade = f;
-    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, alpha), 0);
 }
 
 void Canvas::rect(float x, float y, float w, float h, Color c, float radius, float border) {

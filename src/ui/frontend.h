@@ -42,7 +42,6 @@ enum class Request {
     GameChanged,      // the main menu's Game: the board starts again with that game (FrontEnd::game)
     CourseChosen,     // our course select (Scud's courses in Daytona 2): FrontEnd::course
     RomsChoose,       // the ROMs screen: the program opens a file dialog for zips
-    PictureChoose,    // Settings: the program opens a file dialog for a picture behind the menus (backdrop.h)
     RomsLook,         // the ROMs screen: look in roms/ (and the zips given before) again
     PrepareLeft,      // the PREPARE screen left (all made, or Continue in the background)
     ScudAccept,       // the Courses pop-up's OK: Scud Race's courses on (set), to be prepared now
@@ -64,6 +63,7 @@ struct PrepareView {
     std::vector<Row> rows;
     float progress = 0;            // all of them, 0..1
     bool done = false;             // every job ended
+    std::vector<std::string> logos_making;   // games whose font is still being made (Preparer::logos_making)
 };
 
 // The link's lobby as the menus show it; the program fills it every frame
@@ -129,9 +129,6 @@ public:
     // menu's Game row (with two or more), its own Game options
     std::vector<std::pair<std::string, std::string>> games;
     std::string game = "dayto2pe";
-    // the pictures in background/ (file names), for Settings' Menu picture; kept current by the program
-    std::vector<std::string> backdrops;
-    std::string backdrop_dir = "background";   // as shown in the hints
     bool is_scud() const { return game == "scudplus"; }
     bool have_scud() const { for (auto& g : games) if (g.first == "scudplus") return true; return false; }
     bool linked = false;           // in a linked race (the pause menu says it goes on)
@@ -152,7 +149,7 @@ private:
     enum Screen { TITLE, MAIN, SETTINGS, CONTROLS, CREDITS, PAUSE, ARCADE, LINK, LOBBY, COURSES, ROMS, PREPARE };
     enum Kind { BUTTON, TOGGLE, SLIDER, CHOICE, SECTION, BIND, NOTE, EDIT, STATUS };   // NOTE: a line of text, not selectable; STATUS: label and hint (right), not selectable
     enum Id { PLAY, OPEN_LINK, LINK_HOST, LINK_FOUND, LINK_ADDRESS, LINK_JOIN, LINK_START, LINK_LEAVE, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, CAR_SHADOW, BAKED_LIGHT, FLAME_LIGHT, BLOOM, BEGINNER, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_MUSIC, MENU_COLOUR, MENU_PICTURE, MENU_PICTURE_ADD, MAX_ASPECT, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, CAR_SHADOW, BAKED_LIGHT, FLAME_LIGHT, BLOOM, BEGINNER, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_MUSIC, MENU_COLOUR, MAX_ASPECT, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME_MODE, LAPS_BEGINNER, LAPS_ADVANCED, LAPS_EXPERT, DIFFICULTY, FREE_PLAY, VOCAL, COUNTRY, ATTRACT_SOUND,
               GAME, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, SCUD_COUNTRY, SCUD_LAPS, SCUD_COURSES, SCUD_START, BIND_ACTION, RESET_BINDS, BACK, NONE };
     struct Item { std::string label, hint; Kind kind; Id id; int action = -1; };
@@ -227,6 +224,8 @@ private:
     std::vector<Item> link_items;   // LINK and LOBBY: rebuilt every frame
     std::string notice;             // LINK: why the last link ended or failed
     bool roms_first = false;        // ROMS: no game made yet
+    bool loading = false;           // PREPARE before the game's font is made: the loading screen (draw sets it)
+    void draw_loading(Canvas& c, float time);
     bool ask_on = false;            // the Courses pop-up over the page
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown

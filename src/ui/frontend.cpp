@@ -1,6 +1,5 @@
 // The front end (see frontend.h).
 #include "frontend.h"
-#include "backdrop.h"
 #include "../version.h"
 #include <algorithm>
 #include <cctype>
@@ -38,18 +37,15 @@ float ARCADE_LOGO_X(float sx0, float safe, float s) { return sx0 + safe - 60 * s
 #ifdef __ANDROID__
 const char* const QUIT_HELP = "Close the app.";
 const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (the pad's Back) and press Start.";
+const char* const PLAY_FREE_HELP = "The arcade board, booted and in its attract, on free play: press Start.";
 const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3.";
 const char* const DEVICE = "phone";
 #else
 const char* const QUIT_HELP = "Back to the desktop.";
 const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (5) and press start (1).";
+const char* const PLAY_FREE_HELP = "The arcade board, booted and in its attract, on free play: press start (1).";
 const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3. F9 also switches it.";
 const char* const DEVICE = "computer";
-#endif
-#ifdef __ANDROID__
-const char* const PICTURE_HELP = "Behind these menus: the animated background, or a picture of yours (Choose a picture…; they are kept in the app's background folder).";
-#else
-const char* const PICTURE_HELP = "Behind these menus: the animated background, or a picture of yours (PNG or JPEG) from the folder background/ next to the program; the first one there is used until you choose.";
 #endif
 const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f, OUT_COURSE = 0.45f;
 // Scud Race's courses by its index (scud_graft, course_pictures) and the
@@ -95,8 +91,6 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Bloom", "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.", TOGGLE, BLOOM},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
-        {"Menu picture", PICTURE_HELP, CHOICE, MENU_PICTURE},
-        {"Choose a picture…", "Pick a PNG or JPEG picture (a screenshot, a photo, a wallpaper): it is copied in and shown behind these menus.", BUTTON, MENU_PICTURE_ADD},
         {"Sound", "", SECTION, NONE},
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
         {"Music", "The music board: the races' music and the menu's.", SLIDER, MUSIC_VOLUME},
@@ -168,12 +162,15 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     switch (scr) {
     case MAIN: {
         // the Game row with more than one game; Link play is Daytona 2's for now
-        int key = int(games.size() > 1) | int(is_scud()) << 1;
+        // Play's line: free play (the default) or a coin first
+        const bool free = is_scud() ? settings->scud.free_play() : settings->game.free_play();
+        int key = int(games.size() > 1) | int(is_scud()) << 1 | int(free) << 2;
         if (key == main_key) return main_dyn;
         main_key = key;
         main_dyn.clear();
         for (const Item& i : main_items) {
             main_dyn.push_back(i);
+            if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
             if (i.id == PLAY && games.size() > 1)
                 main_dyn.push_back({"Game", "Which arcade game: the board starts it behind the menu. Its saves and options are its own.", CHOICE, GAME});
         }
@@ -378,15 +375,6 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
-    case MENU_PICTURE: {
-        std::string p = backdrop_pick(settings->menu_picture, backdrops);
-        if (p.size() > 30) {   // a long file name cut (not inside a UTF-8 letter)
-            size_t n = 28;
-            while (n && (static_cast<unsigned char>(p[n]) & 0xC0) == 0x80) n--;
-            p = p.substr(0, n) + "\u2026";
-        }
-        return p.empty() ? "Animated" : p;
-    }
     case MENU_COLOUR: {
         static const char* names[] = {"Yellow", "Blue", "Red"};
         return names[std::clamp(settings->menu_colour, 0, 2)];
@@ -648,18 +636,6 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->render_height = steps[(i + (dir ? dir : 1) + 4) % 4];
         return Request::SettingsChanged;
     }
-    case MENU_PICTURE_ADD: return Request::PictureChoose;
-    case MENU_PICTURE: {   // Animated, then each picture in background/
-        if (backdrops.empty()) return Request::PictureChoose;   // none yet: pick one
-        const std::string cur = backdrop_pick(settings->menu_picture, backdrops);
-        int i = 0;   // 0 animated, 1.. the pictures
-        for (size_t k = 0; k < backdrops.size(); k++) if (backdrops[k] == cur) i = int(k) + 1;
-        const int n = int(backdrops.size()) + 1;
-        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
-        i = (i + (dir ? dir : 1) + n) % n;
-        settings->menu_picture = i ? backdrops[size_t(i - 1)] : "none";
-        return Request::SettingsChanged;
-    }
     case MENU_COLOUR:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->menu_colour = (settings->menu_colour + (dir ? dir : 1) + 3) % 3;
@@ -740,6 +716,7 @@ Request FrontEnd::update(float dt, const Input& in) {
     }
 
     if (on_link_screens() || screen == ROMS || screen == PREPARE) rebuild_link();
+    if (loading) return Request::None;   // the first start's loading screen: no keys until the font is made
     // typing an address
     if (edit_on) {
         std::string& a = settings->link_address;
@@ -1670,7 +1647,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
 void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float s = c.s(), W = c.W(), H = c.H();
     const float safe = std::min(W, H * 16.0f / 9.0f), sx0 = (W - safe) * 0.5f;
-    const float enter = ease_out(t_screen / 0.3f) * alpha;
+    const float enter = alpha;   // no fade on a new page: the menus stay put (only the title's way in fades)
     // PREPARE and the first start's ROMs: a page with no menu beside it
     const bool alone = alone_page();
     const Screen base = screen == PAUSE || screen == MAIN || alone ? screen : stack[0];
@@ -1707,7 +1684,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float keys_y = std::round(H - hint_line - 18 * s);
     const float py = std::round(band + 2 * sq + 74 * s);
     const float pad_top = std::round(16 * s);
-    const float bottom = keys_y - ((on_page && screen != CREDITS) || base == PAUSE ? 2 * hint_line : base == MAIN && !background_note.empty() ? hint_line : 0) - 24 * s;
+    // the same on every screen (two hint lines kept): opening a page moves nothing
+    const float bottom = keys_y - 2 * hint_line - 24 * s;
     const float ph = std::round(bottom - py);
     const float row_h = std::round(std::min(gh * 1.5f, std::max(gh * 1.05f, (ph - 2 * pad_top) / float(prow.size()))));
     const float lx = sx0 + 160 * s, lwid = std::max(16 * cw, 520 * s);
@@ -1848,6 +1826,20 @@ void FrontEnd::draw_game_ask(Canvas& c) {
 // colours still known, the menu's amber and red standing out)
 static constexpr float PAUSE_GREY = 0.6f;
 
+// the first start's loading screen: black, a line in the middle, three dots in turn
+void FrontEnd::draw_loading(Canvas& c, float time) {
+    const float s = c.s(), W = c.W(), H = c.H();
+    c.rect(0, 0, W, H, Color(0, 0, 0, 1));
+    const float y = std::round(H * 0.5f - c.line_h(HEADING) * 0.5f);
+    c.text(HEADING, W * 0.5f, y, "Please wait, loading", WHITE, CENTER);
+    const float dot = std::round(10 * s), gap = std::round(26 * s), dy = y + c.line_h(HEADING) + 28 * s;
+    for (int i = 0; i < 3; i++) {
+        const float a = 0.25f + 0.75f * std::max(0.0f, std::sin(time * 4.0f - float(i) * 0.9f));
+        c.rect(W * 0.5f + float(i - 1) * gap - dot * 0.5f, dy, dot, dot, AMBER.alpha(a), dot * 0.5f);
+    }
+    c.text(SMALL, W * 0.5f, H - c.line_h(SMALL) - 40 * s, std::string("The first start: the game's pieces are made from your ROMs, once."), Color(0.6f, 0.6f, 0.6f, 1), CENTER);
+}
+
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float s = c.s();
     float x0 = content_x(c);
@@ -1873,6 +1865,13 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         else if (out_t >= 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / OUT_COURSE)));
         return;
     }
+    // the first start: a plain loading screen until the game's font is made,
+    // then PREPARE in the arcade look shows what is being made
+    // (and while the zips found are unpacked: the ROMs screen only when there
+    // are none, or one failed, for the player to point to theirs)
+    loading = (screen == PREPARE && !c.game_font_ok() && std::find(prep.logos_making.begin(), prep.logos_making.end(), game) != prep.logos_making.end())
+           || (screen == ROMS && roms_first && (roms.busy || std::any_of(roms.games.begin(), roms.games.end(), [](const RomsView::Game& g) { return g.ready; })));
+    if (loading) { draw_loading(c, time); return; }
     const bool from_title = screen == TITLE || title_out >= 0;
     if (arcade_menu(c) && !from_title && (over_game || c.title.ok || alone_page())) {
         // a pause: the race's last picture stays, darker and greyer (the

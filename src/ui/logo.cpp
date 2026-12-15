@@ -16,7 +16,6 @@
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
-#define STBI_ONLY_JPEG   // the menu's own picture (backdrop.h) may be a photo
 #ifdef _WIN32
 #define STBI_WINDOWS_UTF8   // paths in UTF-8 (the player's folder names)
 #endif
@@ -240,7 +239,7 @@ bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, i
     return make_logo(on_black, on_white, w, h, rgba, lw, lh);
 }
 
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
+bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces) {
     auto board = std::make_unique<m3::Model3>();
     if (!board->load(data, err)) return false;
     const uint64_t at = logo_frame(board->cfg.set);
@@ -261,6 +260,7 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
     auto scene = std::make_shared<m3::Scene>();
     uint64_t title_at = title_frame(board->cfg.set);
     if (const char* e = getenv("M3_TITLE_FRAME")) title_at = strtoull(e, nullptr, 10);   // to choose one (once a run)
+    bool pieces_sent = false;
     for (uint64_t f = 1; f <= at; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
         board->run_frame();
@@ -277,7 +277,9 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err) {
             }
             board->frame_3d_ready = false;
         }
+        if (pieces && !pieces_sent && f >= GAME_FONT_FRAME && (!title_at || out.title)) { pieces_sent = true; pieces(out); }
     }
+    if (pieces && !pieces_sent) pieces(out);   // (a title frame not drawn: what there is)
     if (has_game_font(board->cfg.set) && out.font.empty()) fprintf(stderr, "font: %s: not seen in the tile RAM\n", board->cfg.set.c_str());
     if (!is3d) {
         if (make_tile_logo(*board, out.rgba, out.w, out.h)) return true;
