@@ -14,14 +14,15 @@ layout(location = 6) in vec3 i_normal;
 layout(location = 8) in vec3 i_vpos;      // view space (point lights)
 layout(location = 9) flat in uint i_lights;   // the point lights within reach of this polygon (bits)
 layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and ambient's scales (TECHNICAL 5d)
-// opt: x texture filter (FILTER below decides; 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
+// opt: x how far the picture goes towards grey (0..1: the pause menu's race under it;
+// the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
 // z, w the spotlight's start and extent (depth); spot: its ellipse's centre
 // (output pixels) and 1 / radii; spotc: its colour, w 1 when on
 // lights: x the viewport's first point light, y how many (flame light, TECHNICAL 5d),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
-// the texture filter (opt.x's meaning) fixed when the pipelines are made: only
+// the texture filter fixed when the pipelines are made: only
 // that filter's code is compiled in (the smooth and sharp filters' code made
 // the Adreno 630 take 1.6-3 times as long with the arcade filter; TECHNICAL 17 "Phase 5c")
 layout(constant_id = 0) const int FILTER = 0;
@@ -289,5 +290,6 @@ void main() {
     }
     o_glow = vec4(g * (1.0 - f), 0.0, 0.0, c.a);
     c.rgb = mix(c.rgb, pc.fog.rgb * pc.fog.a, f);
+    c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);   // the pause menu: towards grey
     o = c;
 }

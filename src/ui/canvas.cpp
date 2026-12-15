@@ -376,6 +376,8 @@ void Canvas::begin(float t) {
     out.verts.clear();
     out.time = t;
     out.background = 0;
+    out.game_desat = 0;
+    clip_on = false;
     time = t;
     fade = 1.0f;
 }
@@ -387,6 +389,33 @@ uint32_t Canvas::pack(Color c) const {
 
 void Canvas::quad4(const float* xy, const float* uv, const Color* c, uint32_t mode, float hw, float hh, float radius, float feather, float border) {
     static const int order[6] = {0, 1, 2, 2, 1, 3};
+    // clip_y: the top (0, 1) and bottom (2, 3) corners moved along the left
+    // (0-2) and right (1-3) sides; positions, UVs (a rounded rectangle's
+    // too: they are linear) and colours alike
+    float cxy[8], cuv[8];
+    Color cc[4];
+    if (clip_on) {
+        const float top = std::min(xy[1], xy[3]), bot = std::max(xy[5], xy[7]);
+        if (bot <= clip_y0 || top >= clip_y1) return;
+        if (top < clip_y0 || bot > clip_y1) {
+            for (int side = 0; side < 2; side++) {
+                const int a = side, b = side + 2;
+                const float ya = xy[a * 2 + 1], yb = xy[b * 2 + 1], dy = yb - ya;
+                const float ta = dy > 0 && ya < clip_y0 ? (clip_y0 - ya) / dy : 0.0f;
+                const float tb = dy > 0 && yb > clip_y1 ? (clip_y1 - ya) / dy : 1.0f;
+                auto lerp = [](float p, float q, float t) { return p + (q - p) * t; };
+                for (int k = 0; k < 2; k++) {
+                    cxy[a * 2 + k] = lerp(xy[a * 2 + k], xy[b * 2 + k], ta);
+                    cxy[b * 2 + k] = lerp(xy[a * 2 + k], xy[b * 2 + k], tb);
+                    cuv[a * 2 + k] = lerp(uv[a * 2 + k], uv[b * 2 + k], ta);
+                    cuv[b * 2 + k] = lerp(uv[a * 2 + k], uv[b * 2 + k], tb);
+                }
+                cc[a] = Color(lerp(c[a].r, c[b].r, ta), lerp(c[a].g, c[b].g, ta), lerp(c[a].b, c[b].b, ta), lerp(c[a].a, c[b].a, ta));
+                cc[b] = Color(lerp(c[a].r, c[b].r, tb), lerp(c[a].g, c[b].g, tb), lerp(c[a].b, c[b].b, tb), lerp(c[a].a, c[b].a, tb));
+            }
+            xy = cxy; uv = cuv; c = cc;
+        }
+    }
     for (int k : order) {
         m3::UiVertex v{};
         v.x = xy[k * 2]; v.y = xy[k * 2 + 1];

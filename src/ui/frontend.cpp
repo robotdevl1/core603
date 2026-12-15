@@ -1525,7 +1525,8 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         off = std::round(scroll);
         hits.clear();
     }
-    // the rows inside the panel only (a whole row or none)
+    // the rows inside the panel only: cut at its edges (Canvas::clip_y), so
+    // a scrolling list's rows slide in and out there
     const float top = y + pad * 0.5f + (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f), bottom = y + h - pad * 0.5f;
     const float right = x + w - 2 * cw, lx = x + 3 * cw;
     // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
@@ -1538,10 +1539,11 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         c.game_text(GAME_HINT, pad_x, y + pad, "PAD OR WHEEL", AMBER.alpha(alpha));
     }
     float yy = y + pad + head - off;
+    c.clip_y(top, bottom);
     for (size_t i = 0; i < it.size(); i++) {
         const Item& item = it[i];
         const float rh = height(item);
-        const bool inside = yy >= top - 0.5f && yy + rh <= bottom + 0.5f;
+        const bool inside = yy + rh > top && yy < bottom;
         if (!inside) { yy += rh; continue; }
         if (item.kind == SECTION) {
             if (!item.label.empty()) {
@@ -1648,9 +1650,13 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         default: break;
         }
-        if (live && selectable(item.kind)) hits.push_back(Hit{x, yy, w, row_h, int(i)});
+        if (live && selectable(item.kind)) {   // the mouse: the row's part that shows
+            const float h0 = std::max(yy, top), h1 = std::min(yy + row_h, bottom);
+            if (h1 > h0) hits.push_back(Hit{x, h0, w, h1 - h0, int(i)});
+        }
         yy += rh;
     }
+    c.clip_off();
     // where the list stands, when it scrolls
     if (content > view + 1) {
         const float th = view * view / content, sy = y + (view - th) * (off / (content - view));
@@ -1835,6 +1841,10 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     }
 }
 
+// how far the race under the pause menu goes towards grey (a little: its
+// colours still known, the menu's amber and red standing out)
+static constexpr float PAUSE_GREY = 0.6f;
+
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float s = c.s();
     float x0 = content_x(c);
@@ -1862,8 +1872,10 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     }
     const bool from_title = screen == TITLE || title_out >= 0;
     if (arcade_menu(c) && !from_title && (over_game || c.title.ok || alone_page())) {
-        // a pause: the race's last picture stays, darker; the main menu: the
-        // title's picture, darker (none yet: the menus' own background)
+        // a pause: the race's last picture stays, darker and greyer (the
+        // renderer's game_desat); the main menu: the title's picture, darker
+        // (none yet: the menus' own background)
+        if (over_game) c.frame().game_desat = PAUSE_GREY;
         if (!over_game && c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
         else if (!over_game) c.background();
         c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, over_game ? 0.5f : MAIN_DARK));

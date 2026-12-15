@@ -33,7 +33,7 @@ const uint32_t ui_frag_spv[] = {
 };
 #define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "vulkan: %s = %d\n", #x, int(r_)); } } while (0)
 
-struct LayerPC { float rect[4]; float uv[4]; uint32_t index; };
+struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; };
 struct UiPC { float screen[2]; float time; float pad; };
 }
 
@@ -794,6 +794,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     }
 
     const bool bg = ui && ui->background > 0;
+    const float desat = ui ? std::clamp(ui->game_desat, 0.0f, 1.0f) : 0.0f;   // the pause menu: the race towards grey
     if (bg) {
         // the background's own pass at its lower resolution
         barrier(cmd, bg_img.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -904,7 +905,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         // the layer image is layer_w wide around the 496 centre columns
         float lw = float(layer_w) * kx;
         float x0 = ax + area_w * 0.5f - lw * 0.5f, x1 = x0 + lw;
-        LayerPC pc{{x0 / W * 2 - 1, ay / H * 2 - 1, x1 / W * 2 - 1, (ay + area_h) / H * 2 - 1}, {0, 0, 1, 1}, uint32_t(index)};
+        LayerPC pc{{x0 / W * 2 - 1, ay / H * 2 - 1, x1 / W * 2 - 1, (ay + area_h) / H * 2 - 1}, {0, 0, 1, 1}, uint32_t(index), desat};
         if (zoomed && index == 0) { pc.rect[0] = pc.rect[1] = -1; pc.rect[2] = pc.rect[3] = 1; }   // a capture's backdrop: all of it
         if (index == 0 && scene.mirror) std::swap(pc.uv[0], pc.uv[2]);   // a mirrored race: the sky below the 3D turns with it
         // above layers stay 4:3 (HUD and text): only their 496 centre columns
@@ -1005,7 +1006,6 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         static const float near_z = getenv("M3_NEAR") ? float(atof(getenv("M3_NEAR"))) : 0.001f;
         static const int light_env = getenv("M3_LIGHTING") ? atoi(getenv("M3_LIGHTING")) : -1;   // debug: RenderSettings::lighting
         const int lighting = light_env >= 0 ? light_env : settings.lighting;
-        const int filter = pipe_filter;   // (model.frag's FILTER; the push constant for its tests only)
         // the spotlight's ellipse in output pixels: the viewport keeps the
         // 4:3 picture's scale (kx, ky) about its centre however it is widened
         const bool spot_on = v.spot_rgb[0] + v.spot_rgb[1] + v.spot_rgb[2] > 0.0f;
@@ -1013,7 +1013,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const float spy = vy + vh * 0.5f + (v.spot_y - (v.y + v.h * 0.5f)) * ky;
         const uint32_t l_first = std::min<uint32_t>(v.first_light, MAX_LIGHTS), l_count = std::min<uint32_t>(v.light_count, MAX_LIGHTS - l_first);
         float pc[32] = {sx, sy, near_z, shift_ndc + cx, v.fog[0], v.fog[1], v.fog[2], v.fog_ambient, v.fog_density, v.fog_start, v.ambient, float(lighting),
-                        v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, float(filter), samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, v.spot_start, v.spot_extent,
+                        v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, desat, samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, v.spot_start, v.spot_extent,
                         spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky),
                         v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], spot_on ? 1.0f : 0.0f,
                         float(l_first), float(l_count), glow_self, glow_lit};

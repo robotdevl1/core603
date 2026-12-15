@@ -79,6 +79,10 @@ public:
 
     // a multiplier on every colour's alpha (fades)
     float fade = 1.0f;
+    // what is drawn from now on cut to the band y0..y1 (a scrolling list's
+    // panel: its rows slide out at the edges); clip_off() (and begin) ends it
+    void clip_y(float y0, float y1) { clip_on = true; clip_y0 = y0; clip_y1 = y1; }
+    void clip_off() { clip_on = false; }
 
     void background(float alpha = 1.0f);
     void rect(float x, float y, float w, float h, Color c, float radius = 0, float border = 0);
@@ -127,6 +131,8 @@ private:
     int game_ks[GAME_SIZES] = {1, 1, 1};
     m3::UiFrame out;
     float time = 0;
+    bool clip_on = false;
+    float clip_y0 = 0, clip_y1 = 0;
 };
 
 // easing for animations

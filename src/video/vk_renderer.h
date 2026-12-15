@@ -26,6 +26,7 @@ struct UiFrame {
     std::vector<UiVertex> verts; // triangles
     float time = 0;
     float background = 0;        // > 0: the animated background under everything, this opaque
+    float game_desat = 0;        // the game's picture this much towards grey (0..1: the pause menu)
 };
 
 struct RenderSettings {
