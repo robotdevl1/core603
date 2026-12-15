@@ -185,6 +185,8 @@ private:
     Request update_courses(const Input& in);
     Request update_ask(const Input& in);
     void draw_ask(Canvas& c);
+    void draw_game_ask(Canvas& c);   // the same in the arcade look
+    bool alone_page() const { return screen == PREPARE || (screen == ROMS && roms_first); }   // no menu beside it
     void leave_prepare();
     void draw_courses(Canvas& c, float time);
     float content_x(const Canvas& c) const;

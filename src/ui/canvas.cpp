@@ -178,8 +178,19 @@ int Canvas::game_k(int mult) const {
     return GAME_MULTS[i] == mult ? game_ks[i] : std::max(1, int(std::lround(mult * scale)));
 }
 
+// Outfit in the game font's place: its own arrows for the font's triangles (it has none)
+static std::string outfit_plain(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        if (s.compare(i, 3, "\u25B6") == 0) { o += '>'; i += 3; }
+        else if (s.compare(i, 3, "\u25C0") == 0) { o += '<'; i += 3; }
+        else o += s[i++];
+    }
+    return o;
+}
+
 float Canvas::game_measure(int mult, const std::string& s0) const {
-    const std::string s = game_font_ok() ? game_plain(s0) : s0;
+    const std::string s = game_font_ok() ? game_plain(s0) : outfit_plain(s0);
     size_t n = 0;
     for (size_t i = 0; i < s.size();) { next_cp(s, i); n++; }
     if (!game_font_ok()) {
@@ -190,9 +201,9 @@ float Canvas::game_measure(int mult, const std::string& s0) const {
 }
 
 float Canvas::game_text(int mult, float x, float y, const std::string& s0, Color c, Align al) {
-    if (!game_font_ok()) {   // Outfit in its place until the font is made
+    if (!game_font_ok()) {   // Outfit in its place until the font is made, in the middle of the font's line
         const Style st = mult <= GAME_HINT ? SMALL : mult <= GAME_ROW ? ITEM : TITLE;
-        return text(st, x, y, s0, c, al);
+        return text(st, x, std::round(y + (game_line_h(mult) - line_h(st)) * 0.5f), outfit_plain(s0), c, al);
     }
     const std::string s = game_plain(s0);
     const int slot = game_slot(mult), k = game_ks[slot];

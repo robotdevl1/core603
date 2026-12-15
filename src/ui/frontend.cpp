@@ -909,6 +909,7 @@ Request FrontEnd::update_ask(const Input& in) {
 }
 
 void FrontEnd::draw_ask(Canvas& c) {
+    if (arcade_menu(c)) { draw_game_ask(c); return; }
     const float s = c.s(), a = ease_out(ask_t / 0.25f);
     c.rect(0, 0, c.W(), c.H(), Color(0.0f, 0.0f, 0.02f, 0.6f * a));
     const float w = std::min(1000 * s, c.W() - 80 * s), h = 400 * s;
@@ -1451,6 +1452,7 @@ FrontEnd::Id FrontEnd::page_row(Screen p) {
 }
 
 bool FrontEnd::arcade_menu(const Canvas& c) const {
+    if (alone_page()) return true;   // before the game's font is made too: Outfit in its place
     if (!c.game_font_ok()) return false;
     if (screen == PAUSE || screen == MAIN) return true;
     if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
@@ -1660,7 +1662,9 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float s = c.s(), W = c.W(), H = c.H();
     const float safe = std::min(W, H * 16.0f / 9.0f), sx0 = (W - safe) * 0.5f;
     const float enter = ease_out(t_screen / 0.3f) * alpha;
-    const Screen base = screen == PAUSE || screen == MAIN ? screen : stack[0];
+    // PREPARE and the first start's ROMs: a page with no menu beside it
+    const bool alone = alone_page();
+    const Screen base = screen == PAUSE || screen == MAIN || alone ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
     for (int row = 0; row < 2; row++)
@@ -1669,7 +1673,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE.alpha(alpha));
     {
         // a main menu's page: its name
-        const std::string t = base == PAUSE ? "PAUSE" : screen == MAIN ? "MAIN MENU" : screen == SETTINGS ? "SETTINGS" : screen == ARCADE ? "GAME OPTIONS"
+        const std::string t = base == PAUSE ? "PAUSE" : screen == PREPARE ? "PREPARING" : screen == MAIN ? "MAIN MENU" : screen == SETTINGS ? "SETTINGS" : screen == ARCADE ? "GAME OPTIONS"
                             : screen == CONTROLS ? "CONTROLS" : screen == LINK ? "LINK PLAY" : screen == LOBBY ? "LINKED RACE" : screen == ROMS ? "ROMS" : "CREDITS";
         const float tw = c.game_measure(GAME_BIG, t), th = c.game_line_h(GAME_BIG);
         const float ty = std::round(band + sq - th * 0.5f);
@@ -1677,11 +1681,11 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
         if (base == PAUSE && linked) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, "THE LINKED RACE GOES ON", AMBER.alpha(alpha), CENTER);
     }
-    if (own_logo) draw_logo(c, ARCADE_LOGO_X(sx0, safe, s), 20 * s, ARCADE_LOGO_W * s, alpha);
+    if (own_logo && c.logo_ok()) draw_logo(c, ARCADE_LOGO_X(sx0, safe, s), 20 * s, ARCADE_LOGO_W * s, alpha);
 
     // the menu's rows (on a page: the row that opened it stays red, dimmer)
     const std::vector<Item>& prow = items_for(base);
-    const bool on_page = screen != base;
+    const bool on_page = screen != base || alone;
     int psel = sel;
     if (on_page) {
         const Id want = page_row(screen);
@@ -1700,7 +1704,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float lx = sx0 + 160 * s, lwid = std::max(16 * cw, 520 * s);
     const float rx = lx + lwid + 60 * s, rw = sx0 + safe - 160 * s - rx;
     // the credits: one panel across both (their lines need the room)
-    const bool wide = screen == CREDITS;
+    const bool wide = screen == CREDITS || alone;
     if (!wide) game_panel(c, lx, py, lwid, ph, enter);
     if (!on_page) hits.clear();
     if (on_page) tab_hits.clear();
@@ -1731,7 +1735,10 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     else game_panel(c, rx, py, rw, ph, enter);
     const Item* cur = psel < int(prow.size()) ? &prow[size_t(psel)] : nullptr;
     std::string hint;
-    if (screen == CREDITS) {
+    if (alone) {
+        draw_game_rows(c, items(), sel, lx, py, rx + rw - lx, ph, enter, true);
+        if (sel < int(items().size())) hint = items()[size_t(sel)].hint;
+    } else if (screen == CREDITS) {
         // Back is the only item: the whole screen is its target
         hits.clear();
         hits.push_back(Hit{0, 0, W, H, 0});
@@ -1791,6 +1798,43 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     c.game_text(GAME_HINT, hx, keys_y, keys, GREY.alpha(enter));
 }
 
+// the Courses pop-up in the arcade look: one panel in the middle, its words
+// in the game's font, OK / CANCEL as two rows side by side
+void FrontEnd::draw_game_ask(Canvas& c) {
+    const float s = c.s(), W = c.W(), H = c.H(), a = ease_out(ask_t / 0.2f);
+    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
+    const float cw = float(8 * k), gh = float(16 * k), hw = float(8 * kh), hl = std::round(float(16 * kh) * 1.3f);
+    c.rect(0, 0, W, H, Color(0, 0, 0, 0.6f * a));
+    const float w = std::round(std::min(W - 8 * cw, std::max(34 * cw, 720 * s)));
+    const std::string text = "Their scenery is made once from your Scud Race zips, on this computer: about "
+                           + std::to_string(scud_prep_minutes) + " minutes, ~150 MB kept in cache/. OK makes them now (you may go on while they finish).";
+    const std::vector<std::string> lines = wrap(text, int((w - 4 * cw) / hw));
+    const float row_h = std::round(gh * 1.5f), pad = std::round(gh * 1.25f);
+    const float h = pad + gh + pad * 0.75f + float(lines.size()) * hl + pad * 0.75f + row_h + pad;
+    const float x = std::round((W - w) * 0.5f), y = std::round((H - h) * 0.5f);
+    c.rect(x, y, w, h, Color(0, 0, 0, 0.7f * a));   // over the panel's own: the menu behind does not show through
+    game_panel(c, x, y, w, h, a);
+    float yy = y + pad;
+    c.game_text(GAME_ROW, W * 0.5f, yy, "SCUD RACE'S COURSES", WHITE.alpha(a), CENTER);
+    yy += gh + pad * 0.75f;
+    for (const std::string& l : lines) { c.game_text(GAME_HINT, x + 2 * cw, yy, l, AMBER.alpha(a)); yy += hl; }
+    yy += pad * 0.75f;
+    ask_hits.clear();
+    const char* labels[2] = {"OK", "CANCEL"};
+    const float bw = std::round((w - 6 * cw) * 0.5f);
+    for (int n = 0; n < 2; n++) {
+        const float bx = x + 2 * cw + float(n) * (bw + 2 * cw);
+        const bool on = ask_sel == n;
+        const float ty = std::round(yy + (row_h - gh) * 0.5f);
+        if (on) {
+            c.rect(bx, yy, bw, row_h, RED_BAR.alpha(0.92f * a));
+            c.game_text(GAME_ROW, bx + cw, ty, "▶", WHITE.alpha(a));
+        }
+        c.game_text(GAME_ROW, bx + bw * 0.5f, ty, labels[n], (on ? WHITE : AMBER).alpha(a), CENTER);
+        ask_hits.push_back(Hit{bx, yy, bw, row_h, n});
+    }
+}
+
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float s = c.s();
     float x0 = content_x(c);
@@ -1817,10 +1861,11 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         return;
     }
     const bool from_title = screen == TITLE || title_out >= 0;
-    if (arcade_menu(c) && !from_title && (over_game || c.title.ok)) {
+    if (arcade_menu(c) && !from_title && (over_game || c.title.ok || alone_page())) {
         // a pause: the race's last picture stays, darker; the main menu: the
-        // title's picture, darker
-        if (!over_game) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
+        // title's picture, darker (none yet: the menus' own background)
+        if (!over_game && c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
+        else if (!over_game) c.background();
         c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, over_game ? 0.5f : MAIN_DARK));
         draw_arcade_menu(c, 1.0f, true);
         if (ask_on) draw_ask(c);
