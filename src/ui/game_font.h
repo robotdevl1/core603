@@ -29,7 +29,8 @@ inline bool has_game_font(const std::string& set) { return set == "dayto2pe" || 
 // our own glyphs, in the game's style (2-pixel strokes, a black outline all
 // round), for what the font has not: a row of the sheet after the game's,
 // codes 0x80 on: '%', the arrows up and down, a middle dot
-constexpr int GAME_OWN_GLYPHS = 4;
+constexpr int GAME_OWN_GLYPHS = 14;
+constexpr uint8_t GAME_MISSING = 0x84;   // our negative '?' for a character the font lacks
 constexpr int GAME_SHEET_ROWS = GAME_FONT_ROWS + 1;   // the sheet the menus draw from
 // the game's sheet (128x96) with our row added (128x112)
 std::vector<uint32_t> game_sheet_with_own(const std::vector<uint32_t>& font);
