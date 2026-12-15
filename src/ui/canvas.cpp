@@ -457,6 +457,40 @@ void Canvas::game_image(const Image& im, float gx, float gy, float gw, float gh,
     quad(x0, y0, x1, y1, flip ? im.u1 : im.u0, im.v0, flip ? im.u0 : im.u1, im.v1, tint, 3);
 }
 
+void Canvas::game_image_part(const Image& im, float gx, float gy, float gw, float gh, float fu0, float fv0, float fu1, float fv1, Color tint) {
+    if (!im.ok) return;
+    const GameArea& a = game_area;
+    auto u = [&](float f) { return im.u0 + (im.u1 - im.u0) * f; };
+    auto v = [&](float f) { return im.v0 + (im.v1 - im.v0) * f; };
+    const float x0 = std::round(a.x + gx * a.k), y0 = std::round(a.y + gy * a.k);
+    const float x1 = std::round(a.x + (gx + gw) * a.k), y1 = std::round(a.y + (gy + gh) * a.k);
+    quad(x0, y0, x1, y1, u(fu0), v(fv0), u(fu1), v(fv1), tint, 3);
+}
+
+float Canvas::game_text_at(float x, float y, float k, const std::string& s0, Color c, Align al) {
+    const std::string s = game_plain(s0);
+    float w = 0;
+    for (size_t i = 0; i < s.size();) { next_cp(s, i); w += float(GAME_GLYPH_W) * k; }
+    if (al == CENTER) x -= w * 0.5f;
+    else if (al == RIGHT) x -= w;
+    if (!game_font_ok()) return text(SMALL, x, y, outfit_plain(s0), c);   // Outfit until the font is made
+    const Image& im = game_sheet[0];   // any size's sheet: nearest texels, each a block
+    const float du = (im.u1 - im.u0) / GAME_FONT_COLS, dv = (im.v1 - im.v0) / GAME_SHEET_ROWS;
+    const float top = std::round(y), bottom = std::round(y + float(GAME_GLYPH_H) * k);
+    float pen = x;
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t code = game_font_code(next_cp(s, i));
+        const float x0 = std::round(pen), x1 = std::round(pen + float(GAME_GLYPH_W) * k);
+        if (code != ' ') {
+            const int col = (code - 0x20) % GAME_FONT_COLS, row = (code - 0x20) / GAME_FONT_COLS;
+            const float u0 = im.u0 + du * float(col), v0 = im.v0 + dv * float(row);
+            quad(x0, top, x1, bottom, u0, v0, u0 + du, v0 + dv, c, 3);
+        }
+        pen += float(GAME_GLYPH_W) * k;
+    }
+    return w;
+}
+
 void Canvas::game_rect(float gx, float gy, float gw, float gh, Color c) {
     const GameArea& a = game_area;
     const float x0 = std::round(a.x + gx * a.k), y0 = std::round(a.y + gy * a.k);

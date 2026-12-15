@@ -47,7 +47,7 @@ const char* const PLAY_FREE_HELP = "The arcade board, booted and in its attract,
 const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arcade's 4:3. F9 also switches it.";
 const char* const DEVICE = "computer";
 #endif
-const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f, OUT_COURSE = 0.45f;
+const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f;
 // Scud Race's courses by its index (scud_graft, course_pictures) and the
 // order its own select shows them in, left to right
 const char* const SCUD_COURSE_NAMES[5] = {"BEGINNER DAY", "MEDIUM", "BEGINNER NIGHT", "EXPERT", "SUPER BEGINNER"};
@@ -239,8 +239,8 @@ void FrontEnd::show_courses(float seconds) {
     course_pos = 1;   // BEGINNER DAY: Scud's wheel centred
     course = SCUD_COURSE_ORDER[course_pos];
     course_time = seconds;
-    photo_from = -1;
-    photo_mix = 1;
+    wheel_seen = wheel_on = false;
+    wheel_pos = -1;
     course_held = false;
     course_start = course_start_shown = course_mirror = false;
     course_preparing = -1;
@@ -681,7 +681,7 @@ Request FrontEnd::update(float dt, const Input& in) {
     if (out_t >= 0) {
         out_t += frame_dt;
         float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : out_req == Request::Resume ? 0.12f
-                  : out_req == Request::CourseChosen ? OUT_COURSE : OUT_QUIT;
+                  : out_req == Request::CourseChosen ? 0.0f : OUT_QUIT;
         if (out_t >= dur) {
             Request r = out_req; out_req = Request::None; out_t = -1;
             if (r == Request::CourseChosen) course_held = true;
@@ -918,14 +918,9 @@ void FrontEnd::draw_ask(Canvas& c) {
 }
 
 Request FrontEnd::update_courses(const Input& in) {
-    photo_mix = std::min(1.0f, photo_mix + frame_dt / 0.22f);
     auto move_to = [&](int pos) {
-        pos = std::clamp(pos, 0, 4);
-        if (pos == course_pos) return;
-        photo_from = SCUD_COURSE_ORDER[course_pos];
-        photo_mix = 0;
-        course_pos = pos;
-        course = SCUD_COURSE_ORDER[pos];
+        course_pos = std::clamp(pos, 0, 4);
+        course = SCUD_COURSE_ORDER[course_pos];
     };
     auto pick = [&]() { course_mirror = course_start; out_req = Request::CourseChosen; out_t = 0; return Request::None; };
     int over = -1;
@@ -940,6 +935,29 @@ Request FrontEnd::update_courses(const Input& in) {
     }
     if (t_screen >= course_time) return pick();
     return Request::None;
+}
+
+void FrontEnd::course_wheel(float w) {
+    if (screen != COURSES || course_held || out_t >= 0) return;
+    if (!wheel_seen) { wheel_seen = true; wheel_rest = w; return; }
+    if (!wheel_on && std::fabs(w - wheel_rest) > 0.3f) wheel_on = true;   // (past a pad stick's 0.25: those step, main.cpp)
+    if (!wheel_on) return;
+    // Scud's own thresholds on channel 0 (0x80 centred): SB to 0x48, BD to
+    // 0xA4, BN to 0xB8, MEDIUM to 0xC8, EXPERT beyond (the middle of each
+    // gap measured); a little hysteresis so a wheel on a border does not flicker
+    const float ch = 128.0f + w * 127.0f;
+    const float edge[4] = {0x48, 0xA4, 0xB8, 0xC8};
+    int pos = 0;
+    while (pos < 4 && ch > edge[pos]) pos++;
+    if (wheel_pos >= 0 && pos != wheel_pos) {
+        const float lo = wheel_pos > 0 ? edge[wheel_pos - 1] - 2 : -1e9f, hi = wheel_pos < 4 ? edge[wheel_pos] + 2 : 1e9f;
+        if (ch > lo && ch <= hi) pos = wheel_pos;
+    }
+    if (pos != wheel_pos) {   // only when the wheel's place changes: the keys still step between
+        wheel_pos = pos;
+        course_pos = pos;
+        course = SCUD_COURSE_ORDER[pos];
+    }
 }
 
 float FrontEnd::music_level() const {
@@ -1263,11 +1281,7 @@ void FrontEnd::draw_hints(Canvas& c, float alpha) {
     const auto& it = items();
     bool adjust = (screen == SETTINGS || screen == ARCADE) && sel < int(it.size()) && (it[size_t(sel)].kind == SLIDER || it[size_t(sel)].kind == CHOICE || it[size_t(sel)].kind == TOGGLE);
     bool only_back = screen == CREDITS;
-    if (screen == COURSES) {
-        hs.push_back({pad_hints ? "A" : "Enter", "Race"});
-        hs.push_back({pad_hints ? "Start held + A" : key_label(settings->bind[START].key) + " held + Enter", "Mirror"});
-        hs.push_back({"←→", "Course"});
-    } else if (edit_on) {
+    if (edit_on) {
         hs.push_back({"Esc", "Cancel"});
         hs.push_back({"Enter", "Done"});
     } else if (capture >= 0) {
@@ -1302,64 +1316,89 @@ void FrontEnd::draw_hints(Canvas& c, float alpha) {
            "Cab603  ·  Daytona USA 2: Power Edition (Model 3, 1998)", INK.alpha(0.45f * alpha));
 }
 
-void FrontEnd::draw_courses(Canvas& c, float time) {
-    float s = c.s();
-    float x0 = content_x(c);
-    float enter = ease_out(t_screen / 0.45f);
-    float slide = (1.0f - enter) * 28 * s;
+// our course select over Daytona's own (local/plans/SCUD_SELECT_PLAN.md):
+// drawn at the game's 496x384 pixels (Canvas::game_area, nearest), where the
+// board's layer 2 (PE's cards, the panel's black box) and layer 0's lap
+// badges are left out, so it reads as the tile layers: Scud's five cards in
+// its own select's places, the red corner brackets of PE's lit card, the
+// panel's box with two lines in the game's font (TECHNICAL 15 "Our course
+// select in the window")
+void FrontEnd::draw_scud_select(Canvas& c) {
+    static const char* const LENGTH[5] = {"SHORT", "MEDIUM", "SHORT", "LONG", "VERY SHORT"};   // by Scud's course index, as its cards read
+    const Color AMBER = Color::hex(0xF0C000), WHITE = Color::hex(0xFFFFFF), GREY = Color::hex(0x8C8C8C),
+                RED = Color::hex(0xEB0000), BLACK = Color(0, 0, 0, 1);
+    const Canvas::GameArea& a = c.game_area;
     auto pic = [&](int i) -> const Image* {
         return size_t(i) < c.pictures.size() && c.pictures[size_t(i)].ok ? &c.pictures[size_t(i)] : nullptr;
     };
-    // the heading and the countdown
-    c.text(CAPTION, x0 - 10 * s + slide, 52 * s, "SCUD RACE COURSES", ACCENT.alpha(enter), LEFT, 5);
-    c.text(ui::TITLE, x0 - 10 * s + slide, 76 * s, "Choose a course", INK.alpha(enter));
-    int left = std::max(0, int(std::ceil(course_time - t_screen)));
-    float hurry = left <= 5 ? 0.6f + 0.4f * std::sin(time * 9.0f) : 1.0f;
-    float rx = c.W() - x0 + 10 * s;
-    c.text(ui::TITLE, rx, 60 * s, std::to_string(left), (left <= 5 ? ACCENT : INK).alpha(enter * hurry), RIGHT);
-    c.text(CAPTION, rx, 60 * s + c.line_h(ui::TITLE) - 6 * s, "SECONDS", INK.alpha(0.55f * enter), RIGHT, 4);
-
-    // the photo of the course highlighted (cross-faded from the one before)
-    float ph = 440 * s, pw = ph * 496.0f / 384.0f;
-    float px = (c.W() - pw) * 0.5f, py = 196 * s + slide;
-    c.shadow(px, py, pw, ph, 14 * s, 36 * s, Color(0, 0, 0, 0.55f * enter));
-    c.rect(px, py, pw, ph, Color::hex(0x0B1222, enter), 14 * s);
-    if (photo_from >= 0 && photo_mix < 1)
-        if (const Image* im = pic(photo_from)) c.image(*im, px, py, pw, ph, Color(1, 1, 1, enter));
-    if (const Image* im = pic(course)) c.image(*im, px, py, pw, ph, Color(1, 1, 1, enter * (photo_from >= 0 ? ease_out(photo_mix) : 1.0f)));
-    c.rect_v(px, py + ph * 0.62f, pw, ph * 0.38f, Color(0, 0, 0, 0), Color(0.01f, 0.02f, 0.05f, 0.78f * enter));
-    c.text(HEADING, px + 28 * s, py + ph - 30 * s - c.line_h(HEADING), SCUD_COURSE_NAMES[course], INK.alpha(enter), LEFT, 3);
-    if (course_start_shown)
-        c.text(CAPTION, px + pw - 28 * s, py + ph - 30 * s - c.line_h(HEADING) * 0.5f - c.line_h(CAPTION) * 0.5f, "MIRROR", ACCENT.alpha(enter), RIGHT, 5);
-    c.rect(px, py, pw, ph, ACCENT.alpha(0.9f * enter), 14 * s, 3 * s);
-
-    // the five cards, Scud's order; the highlighted one raised and lit
+    // text in the game's 8x16 font at the game's pixels (one font pixel a game pixel)
+    auto text = [&](float gx, float gy, const std::string& t, Color col, Align al = LEFT) {
+        c.game_text_at(a.x + gx * a.k, a.y + gy * a.k, a.k, t, col, al);
+    };
+    // the five cards (88x184, Scud's places: x 8 + 98 k, y 72); the lit one
+    // bright, the others dimmed; PE's red corner brackets round it, under it.
+    // Through PE's intro they come as PE's do (select_anim): the header
+    // (card rows 0-40) with PE's header plates (layer 2), the body (rows
+    // 40-184) dropping out from under it with PE's maps (layer 3's scroll:
+    // its fall, bounce and sideways shake), the panel's box last
+    const float CW = 88, CH = 184, CY = 72, HEAD = 40;
+    const SelectAnim& an = select_anim;
+    const bool settled = an.head && an.body && an.box;   // (the box comes as the maps land: no flicker through their bounce)
     hits.clear();
-    float ch = 250 * s, cw = ch * 88.0f / 184.0f, gap = 26 * s;
-    float total = 5 * cw + 4 * gap;
-    float cx0 = (c.W() - total) * 0.5f, cy = py + ph + 34 * s;
-    for (int k = 0; k < 5; k++) {
-        int n = SCUD_COURSE_ORDER[k];
-        float on = k == course_pos ? 1.0f : 0.0f;
-        float x = cx0 + float(k) * (cw + gap), y = cy - on * 12 * s;
-        float a = enter * (0.5f + 0.5f * on);
-        c.shadow(x, y, cw, ch, 8 * s, 18 * s, Color(0, 0, 0, 0.5f * a));
-        if (const Image* im = pic(5 + n)) {
-            if (!course_start_shown) c.image(*im, x, y, cw, ch, Color(1, 1, 1, a));
-            else {   // START held: the map's band (card rows 40-168 of 184) mirrored, as Scud's select shows a mirror course
-                const float v0 = 40.0f / 184.0f, v1 = 168.0f / 184.0f;
-                c.image_part(*im, x, y, cw, ch * v0, 0, 0, 1, v0, Color(1, 1, 1, a));
-                c.image_part(*im, x, y + ch * v0, cw, ch * (v1 - v0), 1, v0, 0, v1, Color(1, 1, 1, a));
-                c.image_part(*im, x, y + ch * v1, cw, ch * (1 - v1), 0, v1, 1, 1, Color(1, 1, 1, a));
-            }
-        } else {   // not made: the name alone
-            c.rect(x, y, cw, ch, PANEL.alpha(a), 8 * s);
-            c.text(SMALL, x + cw * 0.5f, y + ch * 0.5f - c.line_h(SMALL) * 0.5f, std::to_string(k + 1), INK.alpha(a), CENTER);
+    if (settled) {
+        const float x = 8 + 98 * float(course_pos) + float(an.bx), o = 5, t = 7, arm = 23;
+        const float x0 = x - o, y0 = CY - o, x1 = x + CW + o, y1 = CY + CH + o;
+        for (int corner = 0; corner < 4; corner++) {
+            const float cx = corner & 1 ? x1 - arm : x0, cy = corner & 2 ? y1 - t : y0;   // the horizontal arm
+            const float vx = corner & 1 ? x1 - t : x0, vy = corner & 2 ? y1 - arm : y0;   // the vertical one
+            c.game_rect(cx, cy, arm, t, RED);
+            c.game_rect(vx, vy, t, arm, RED);
         }
-        if (on > 0) c.rect(x - 5 * s, y - 5 * s, cw + 10 * s, ch + 10 * s, ACCENT.alpha(enter), 8 * s, 3 * s);
-        hits.push_back(Hit{x, y, cw, ch, k});
     }
-    draw_hints(c, enter);
+    // the card's rows r0..r1 drawn at game y (a part; START held: the map band 40-168 mirrored)
+    auto rows = [&](const Image& im, float x, float r0, float r1, float y, Color tint) {
+        auto part = [&](float a0, float a1, bool flip) {
+            const float p0 = std::max(r0, a0), p1 = std::min(r1, a1);
+            if (p1 <= p0) return;
+            c.game_image_part(im, x, y + (p0 - r0), CW, p1 - p0, flip ? 1.0f : 0.0f, p0 / CH, flip ? 0.0f : 1.0f, p1 / CH, tint);
+        };
+        if (!course_start_shown) part(0, CH, false);
+        else { part(0, 40, false); part(40, 168, true); part(168, CH, false); }
+    };
+    for (int k = 0; k < 5; k++) {
+        const int n = SCUD_COURSE_ORDER[k];
+        const float x = 8 + 98 * float(k);
+        const Color tint = k == course_pos || !settled ? WHITE : Color(0.55f, 0.55f, 0.55f, 1);
+        if (const Image* im = pic(5 + n)) {
+            if (an.body) {   // the body: moved by layer 3's scroll, never above the header's foot (it comes out from under it)
+                const float y = CY + HEAD + float(an.by);
+                const float cut = std::max(0.0f, CY + HEAD - y);   // rows of the body hidden under the header
+                if (cut < CH - HEAD) rows(*im, x + float(an.bx), HEAD + cut, CH, y + cut, tint);
+            }
+            if (an.head) rows(*im, x + float(an.hx), 0, HEAD, CY, tint);
+        } else if (an.head) {   // not made: a plain card with its place's number
+            c.game_rect(x, CY, CW, CH, Color(0.2f, 0.2f, 0.2f, 1));
+            text(x + CW * 0.5f, CY + CH * 0.5f - 8, std::to_string(k + 1), tint, CENTER);
+        }
+        hits.push_back(Hit{a.x + x * a.k, a.y + CY * a.k, CW * a.k, CH * a.k, k});
+    }
+    if (!an.box) return;
+    // the panel's black box (layer 2's, left out) and its two lines
+    c.game_rect(106, 318, 382, 51, BLACK);
+    const int n = SCUD_COURSE_ORDER[course_pos];
+    text(116, 322, std::string("SCUD RACE  ") + SCUD_COURSE_NAMES[n], AMBER);
+    if (course_held && course_preparing >= 0) {   // the pick's scenery pack being made (once, from Scud's ROMs)
+        const int pct = std::clamp(int(course_preparing * 100.0f), 0, 99);
+        text(116, 344, std::string(preparing_other ? "ANOTHER COURSE FIRST " : "PREPARING THE COURSE ") + std::to_string(pct) + "%", WHITE);
+        c.game_rect(116, 362, 362, 3, Color(0.25f, 0.2f, 0, 1));
+        c.game_rect(116, 362, std::max(2.0f, 362 * std::clamp(course_preparing, 0.0f, 1.0f)), 3, AMBER);
+        return;
+    }
+    const int laps = settings ? settings->scud.laps[std::clamp(n, 0, 4)] : 0;
+    text(116, 344, std::string(LENGTH[n]) + " COURSE x " + std::to_string(laps) + " LAPS", WHITE);
+    if (course_start_shown) text(478, 322, "MIRROR", RED, RIGHT);
+    // keys and pads: what moves and picks (a wheel's player has PE's caption)
+    if (!wheel_on) text(478, 344, pad_hints ? "\u2190\u2192 A" : "\u2190\u2192 ENTER", GREY, RIGHT);
 }
 
 // ---- the arcade look (local/plans/INGAME_MENU_PLAN.md): the game's 8x16
@@ -1848,20 +1887,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     tab_hits.clear();
     if (screen == COURSES) {   // over Daytona's own select (over_game), the board running it under ours
         if (!over_game) c.background();
-        draw_courses(c, time);
-        if (course_held) {
-            c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, 1));
-            if (course_preparing >= 0) {   // the course's scenery made from Scud's ROMs (once)
-                const float s = c.s(), w = std::min(900 * s, c.W() * 0.7f), x = (c.W() - w) * 0.5f, y = c.H() * 0.5f;
-                c.text(ui::TITLE, c.W() * 0.5f, y - 150 * s, std::string(SCUD_COURSE_NAMES[std::clamp(course, 0, 4)]), INK, CENTER, 3);
-                c.text(ITEM, c.W() * 0.5f, y - 50 * s,
-                       preparing_other ? "Another course's scenery is being finished first" : "Preparing the course's scenery (once, from Scud Race's ROMs)",
-                       INK.alpha(0.7f), CENTER);
-                c.rect(x, y + 20 * s, w, 16 * s, PANEL, 8 * s);
-                c.rect(x, y + 20 * s, std::max(16 * s, w * std::clamp(course_preparing, 0.0f, 1.0f)), 16 * s, ACCENT, 8 * s);
-            }
-        }
-        else if (out_t >= 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / OUT_COURSE)));
+        if (course_held && course_preparing < 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, 1));   // Daytona's select passed under the black
+        else draw_scud_select(c);
         return;
     }
     const bool from_title = screen == TITLE || title_out >= 0;

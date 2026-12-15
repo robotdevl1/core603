@@ -84,16 +84,26 @@ public:
     void show_title();
     void show_main();
     void show_pause();
-    // our course select over the stopped game (Scud Race's courses in Daytona
-    // 2, TECHNICAL 15): five pictures (Canvas::pictures 0-4 the photos, 5-9
-    // the cards, by Scud's course index; names alone when not made), a
-    // countdown; CourseChosen with `course` (Scud's index) when one is picked
-    // or the time runs out
+    // our course select over Daytona's running one (Scud Race's courses in
+    // Daytona 2, TECHNICAL 15): Scud's five cards (Canvas::pictures 5-9, by
+    // Scud's course index; 0-4 the photos) at the game's pixels; timed by
+    // Daytona's timer (courses_left); CourseChosen with `course` (Scud's
+    // index) when one is picked or the time runs out
     void show_courses(float seconds = 20);
     bool on_courses() const { return screen == COURSES; }
     // the time left on Daytona's own select timer under ours (the board runs
     // it; TECHNICAL 15 "Our course select in the window"): picked at 0
     void courses_left(float seconds) { course_time = t_screen + seconds; }
+    // the cabinet's wheel alone (-1..1, controls.wheel_alone) each frame on
+    // our select: once it has moved from where it rested, the course lit is
+    // the wheel's place, as on Scud's own select (TECHNICAL 15 "Scud's course
+    // select follows the wheel's position"); the keys' hint then goes
+    void course_wheel(float w);
+    // PE's select's intro, set each frame by the caller (main.cpp's
+    // select_anim): which of its card parts are up (headers, maps, the
+    // panel's box) and how far its layers 2 and 3 move them (game pixels);
+    // Scud's cards' headers and bodies follow, so they drop in as PE's
+    struct SelectAnim { bool head = true, body = true, box = true; int hx = 0, bx = 0, by = 0; } select_anim;
     int course = 0;
     // Scud's "reverse" (a mirror, TECHNICAL 15): the caller sets course_start
     // each frame while the cabinet's START is held (and course_start_shown,
@@ -104,7 +114,8 @@ public:
     // leaves it: Daytona's own select, passed under it, never seen
     bool course_held = false;
     // while held: the picked course's scenery pack being made (0..1; < 0 not
-    // making, plain black); preparing_other: another course's pack, already
+    // making, plain black); the select stays up (the board held under it), its
+    // panel reading PREPARING; preparing_other: another course's pack, already
     // under way, is finished first
     float course_preparing = -1;
     bool preparing_other = false;
@@ -191,7 +202,7 @@ private:
     void draw_game_ask(Canvas& c);   // the same in the arcade look
     bool alone_page() const { return screen == PREPARE || (screen == ROMS && roms_first); }   // no menu beside it
     void leave_prepare();
-    void draw_courses(Canvas& c, float time);
+    void draw_scud_select(Canvas& c);   // at the game's pixels over Daytona's select (TECHNICAL 15)
     float content_x(const Canvas& c) const;
     // the main menu's (or the pause menu's) pages as tabs over a page opened
     // from it: empty when the screen is not one of them (lobby, first ROMs)
@@ -238,11 +249,12 @@ private:
     std::string edit_before;        // to put back on Esc
     Request pending = Request::None;   // from back(): out of the lobby
     // COURSES: the place highlighted (in Scud's left-to-right order), the
-    // seconds given, the photo shown before (fading out)
+    // seconds given; the wheel: where it rested, moved since, its last place
     int course_pos = 1;
     float course_time = 20;
-    int photo_from = -1;
-    float photo_mix = 1;
+    float wheel_rest = 0;
+    bool wheel_seen = false, wheel_on = false;
+    int wheel_pos = -1;
 };
 
 } // namespace ui

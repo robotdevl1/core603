@@ -96,6 +96,11 @@ public:
     struct GameArea { float x = 0, y = 0, k = 1; } game_area;
     void game_image(const Image& im, float gx, float gy, float gw, float gh, Color tint = Color(), bool flip = false);
     void game_rect(float gx, float gy, float gw, float gh, Color c);
+    // a part of the image (fu, fv in 0..1; fu0 > fu1 flipped), at the game's pixels
+    void game_image_part(const Image& im, float gx, float gy, float gw, float gh, float fu0, float fv0, float fu1, float fv1, Color tint = Color());
+    // the game's 8x16 font at any scale (k window pixels a font pixel),
+    // nearest-filtered: text at the game's pixels (x, y in the window)
+    float game_text_at(float x, float y, float k, const std::string& utf8, Color c, Align al = LEFT);
     // text: y is the top of the line box; returns the advance
     float text(Style st, float x, float y, const std::string& utf8, Color c, Align al = LEFT, float tracking = 0);
     float measure(Style st, const std::string& utf8, float tracking = 0) const;
