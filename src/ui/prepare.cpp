@@ -114,7 +114,6 @@ void Preparer::run_logo(Job* j, std::string set) {
     auto lg = std::make_shared<Logo>();
     lg->set = set;
     std::string e;
-    j->progress = -1;   // no measure of the run to the title frame (~4400 frames): "Making"
     // the font and the title picture need no GPU: written here as soon as the
     // run has them (~frame 2000), the logo later
     const std::string d = root_ + "/" + set;
@@ -136,7 +135,11 @@ void Preparer::run_logo(Job* j, std::string set) {
         pieces_.push_back(set);
         j->pieces_done = true;
     };
-    if (!run_to_logo(d, lg->src, e, pieces)) {
+    auto frame = [&](uint64_t f, uint64_t at) {
+        j->progress = float(f) / float(at);
+        j->pieces_progress = std::min(1.0f, float(f) / float(std::max<uint64_t>(GAME_FONT_FRAME, title_frame(set))));
+    };
+    if (!run_to_logo(d, lg->src, e, pieces, frame)) {
         fprintf(stderr, "logo: %s\n", e.c_str());
         j->state = FAILED;
         return;
@@ -206,6 +209,12 @@ std::vector<std::string> Preparer::logos_making() {
         if (j->key.rfind("logo ", 0) == 0 && j->state != DONE && j->state != FAILED
             && std::find(pieces_.begin(), pieces_.end(), j->key.substr(5)) == pieces_.end() && !j->pieces_done) v.push_back(j->key.substr(5));
     return v;
+}
+
+float Preparer::pieces_progress(const std::string& set) {
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& j : jobs_) if (j->key == "logo " + set) return j->pieces_done ? 1.0f : float(j->pieces_progress);
+    return 0;
 }
 
 int Preparer::count() { return int(rows().size()); }

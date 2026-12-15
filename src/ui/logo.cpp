@@ -239,7 +239,8 @@ bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, i
     return make_logo(on_black, on_white, w, h, rgba, lw, lh);
 }
 
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces) {
+bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces,
+                 const std::function<void(uint64_t f, uint64_t at)>& frame) {
     auto board = std::make_unique<m3::Model3>();
     if (!board->load(data, err)) return false;
     const uint64_t at = logo_frame(board->cfg.set);
@@ -264,6 +265,7 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, con
     for (uint64_t f = 1; f <= at; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
         board->run_frame();
+        if (frame) frame(f, at);
         // the game's font: in the tile RAM through the attract's race, gone by the title (4400)
         if (f == GAME_FONT_FRAME && has_game_font(board->cfg.set) && !make_game_font(*board, out.font)) out.font.clear();
         if (board->frame_3d_ready) {   // (Scud's logo is tile layers: its 3D only for the title picture)

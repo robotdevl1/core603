@@ -75,7 +75,9 @@ struct LogoSource {
 // pieces: called once (on this thread) as soon as the font and the title
 // picture's frame are both taken (~frame 2000), long before the logo (4400):
 // the first start's menus need them, not the logo
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces = {});
+// frame: called each frame of the run (f of `at`, logo_frame), for a progress bar
+bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces = {},
+                 const std::function<void(uint64_t f, uint64_t at)>& frame = {});
 // a PNG to RGBA (0xAABBGGRR)
 bool load_png(const std::string& path, std::vector<uint32_t>& rgba, int& w, int& h);
 

@@ -53,6 +53,8 @@ struct RomsView {
     std::vector<Game> games;
     std::string status;            // what the import is doing, or what went wrong
     bool busy = false;             // an import running (the buttons wait)
+    std::string making;            // the first start, the zips made: the game whose menus are being made (its font), or empty
+    float making_progress = 0;     // 0..1
     std::string folder = "roms";   // the folder looked in
     std::vector<std::string> elsewhere;   // the other programs' folders also looked in (zips by name), as shown
 };
@@ -64,6 +66,7 @@ struct PrepareView {
     float progress = 0;            // all of them, 0..1
     bool done = false;             // every job ended
     std::vector<std::string> logos_making;   // games whose font is still being made (Preparer::logos_making)
+    float menus_progress = 0;      // the starting game's way to its font (the first start's ROMs screen)
 };
 
 // The link's lobby as the menus show it; the program fills it every frame
@@ -224,8 +227,6 @@ private:
     std::vector<Item> link_items;   // LINK and LOBBY: rebuilt every frame
     std::string notice;             // LINK: why the last link ended or failed
     bool roms_first = false;        // ROMS: no game made yet
-    bool loading = false;           // PREPARE before the game's font is made: the loading screen (draw sets it)
-    void draw_loading(Canvas& c, float time);
     bool ask_on = false;            // the Courses pop-up over the page
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown

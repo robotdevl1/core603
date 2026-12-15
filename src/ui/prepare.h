@@ -45,6 +45,7 @@ public:
     float progress();     // all of them, 0..1
     // the games whose logo run (with their font and title picture) is not over yet
     std::vector<std::string> logos_making();
+    float pieces_progress(const std::string& set);   // that game's way to its font and title picture, 0..1
     // a game whose font and title picture were just written (before its
     // logo: the menus' look can load them now), or empty
     std::string take_pieces();
@@ -70,6 +71,7 @@ private:
         std::atomic<int> state{WAITING};
         std::atomic<float> progress{0};
         bool pieces_done = false;   // a logo job: its font and title picture written (m_ held)
+        std::atomic<float> pieces_progress{0};   // a logo job: the way to them, 0..1
     };
     Job* job(const std::string& key, const std::string& name);   // with m_ held: null when there already
     void run_logo(Job* j, std::string set);

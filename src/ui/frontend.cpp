@@ -716,7 +716,6 @@ Request FrontEnd::update(float dt, const Input& in) {
     }
 
     if (on_link_screens() || screen == ROMS || screen == PREPARE) rebuild_link();
-    if (loading) return Request::None;   // the first start's loading screen: no keys until the font is made
     // typing an address
     if (edit_on) {
         std::string& a = settings->link_address;
@@ -808,12 +807,13 @@ void FrontEnd::rebuild_link() {
         v.push_back({prep.done ? "All made." : "All of it: " + std::to_string(int(prep.progress * 100.0f + 0.5f)) + "%", "", NOTE, NONE});
         v.push_back({"Continue in the background", "Go on to the game now: these are finished meanwhile (the game runs slower until then; what is not made yet is waited for or left out).", BUTTON, PREPARE_CONTINUE});
     } else if (screen == ROMS) {
-        if (roms_first) v.push_back({"No game is set up yet: give the program your arcade zips (MAME's sets).", "", NOTE, NONE});
-        v.push_back({std::string("Each game is made from them once, on this ") + DEVICE + "; the zips are only read.", "", NOTE, NONE});
-        v.push_back({"Games", "", SECTION, NONE});
+        // one screen, no scrolling: the zips to look for by name, what is done
+        v.push_back({std::string(roms_first ? "No game is set up yet: give" : "Give") + " the program your arcade zips (MAME's sets); each game is made from them once, on this " + DEVICE + ".", "", NOTE, NONE});
+        v.push_back({"The zips to find", "", SECTION, NONE});
         for (const RomsView::Game& g : roms.games) v.push_back({g.title, g.state, STATUS, NONE, g.ready ? 1 : 0});
-        v.push_back({"", "", SECTION, NONE});
         if (!roms.status.empty()) v.push_back({roms.status, "", NOTE, NONE});
+        if (!roms.making.empty())   // found and made: now the menus, from the game's own font (then PREPARE)
+            v.push_back({"Found: making the menus from " + roms.making + "\u2026", std::to_string(int(roms.making_progress * 100.0f + 0.5f)) + "%", STATUS, NONE});
         const std::string wait = roms.busy ? " (when this one is done)" : "";
 #ifdef __ANDROID__
         v.push_back({"Choose zips…", "Pick the zips in the phone's files (several at once; Downloads, a USB stick, a cloud drive): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. They are copied in, then removed once made." + wait, BUTTON, ROMS_CHOOSE});
@@ -821,9 +821,12 @@ void FrontEnd::rebuild_link() {
 #else
         v.push_back({"Choose zips…", "Pick the zips (several at once, from any folder): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. Or drop them on this window." + wait, BUTTON, ROMS_CHOOSE});
         v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this. Then the folders below, for zips named dayto2pe, daytona2, scudplus, scud." + wait, BUTTON, ROMS_LOOK});
-        v.push_back({"Also looked in", "", SECTION, NONE});
-        if (roms.elsewhere.empty()) v.push_back({"EmuDeck's, RetroDECK's or MAME's ROM folders: none here", "", NOTE, NONE});
-        for (const std::string& f : roms.elsewhere) v.push_back({f, "", NOTE, NONE});
+        {   // the other folders looked in, on one line
+            std::string also = "Also looked in: ";
+            if (roms.elsewhere.empty()) also += "EmuDeck's, RetroDECK's or MAME's ROM folders (none here)";
+            for (size_t i = 0; i < roms.elsewhere.size(); i++) also += (i ? ", " : "") + roms.elsewhere[i];
+            v.push_back({also, "", NOTE, NONE});
+        }
 #endif
         v.push_back({roms_first ? "Quit" : "Back", "", BUTTON, roms_first ? QUIT : BACK});
     } else if (screen == LINK) {
@@ -1473,7 +1476,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     const float s = c.s(), dt = frame_dt;
     const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
     const float cw = float(8 * k), gh = float(16 * k);
-    const float row_h = std::round(gh * 1.4f), sec_h = std::round(float(16 * kh) * 1.7f);
+    float row_h = std::round(gh * 1.4f), sec_h = std::round(float(16 * kh) * 1.7f);
     const bool binds = &it == &items_for(CONTROLS);
     // a note: its words wrapped at the hints' size, as many lines as it needs
     const int note_room = std::max(8, int((w - 5 * cw) / float(8 * kh)));
@@ -1486,6 +1489,16 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     float content = pad * 2;
     for (const Item& i : it) content += height(i);
     const float view = h - (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f);
+    if (content > view && alone_page()) {
+        // ROMs and PREPARE alone: the rows closer together so all of it shows (no scrolling)
+        int n = 0, ns = 0;
+        for (const Item& i : it) { n += i.kind != NOTE && i.kind != SECTION; ns += i.kind == SECTION; }
+        const float less = (content - view) / float(std::max(1, n) + ns * 0.5f);
+        row_h = std::max(std::round(gh * 0.95f), std::round(row_h - less));
+        sec_h = std::max(std::round(float(16 * kh) * 1.2f), std::round(sec_h - less * 0.5f));
+        content = pad * 2;
+        for (const Item& i : it) content += height(i);
+    }
     float sel_top = pad, sel_hh = row_h;
     for (size_t i = 0; i < it.size(); i++) {
         if (int(i) == cur) { sel_hh = height(it[i]); break; }
@@ -1570,7 +1583,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         case STATUS:
             val = upper(item.hint);
-            vx = std::max(lx + 12 * cw, right - float(chars(val)) * cw);
+            vx = std::max(lx + 12 * cw, right - std::max(float(chars(val)) * cw, c.game_measure(GAME_ROW, val)));   // (Outfit standing in: its own width)
             break;
         default: break;
         }
@@ -1578,7 +1591,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         const int room = int((vx - lx) / cw) - 1;
         std::string lab = upper(item.label);
         const Color lc = item.kind == NOTE ? GREY.alpha(alpha) : body;
-        if (chars(lab) <= room) c.game_text(GAME_ROW, lx, ty, lab, lc);
+        if (chars(lab) <= room || c.game_measure(GAME_ROW, lab) <= vx - lx - cw) c.game_text(GAME_ROW, lx, ty, lab, lc);   // (Outfit, standing in: its own width)
         else {
             const int room2 = int((vx - lx) / float(8 * kh)) - 1;
             c.game_text(GAME_HINT, lx, std::round(yy + (row_h - float(16 * kh)) * 0.5f), fit(lab, room2), lc);
@@ -1826,20 +1839,6 @@ void FrontEnd::draw_game_ask(Canvas& c) {
 // colours still known, the menu's amber and red standing out)
 static constexpr float PAUSE_GREY = 0.6f;
 
-// the first start's loading screen: black, a line in the middle, three dots in turn
-void FrontEnd::draw_loading(Canvas& c, float time) {
-    const float s = c.s(), W = c.W(), H = c.H();
-    c.rect(0, 0, W, H, Color(0, 0, 0, 1));
-    const float y = std::round(H * 0.5f - c.line_h(HEADING) * 0.5f);
-    c.text(HEADING, W * 0.5f, y, "Please wait, loading", WHITE, CENTER);
-    const float dot = std::round(10 * s), gap = std::round(26 * s), dy = y + c.line_h(HEADING) + 28 * s;
-    for (int i = 0; i < 3; i++) {
-        const float a = 0.25f + 0.75f * std::max(0.0f, std::sin(time * 4.0f - float(i) * 0.9f));
-        c.rect(W * 0.5f + float(i - 1) * gap - dot * 0.5f, dy, dot, dot, AMBER.alpha(a), dot * 0.5f);
-    }
-    c.text(SMALL, W * 0.5f, H - c.line_h(SMALL) - 40 * s, std::string("The first start: the game's pieces are made from your ROMs, once."), Color(0.6f, 0.6f, 0.6f, 1), CENTER);
-}
-
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float s = c.s();
     float x0 = content_x(c);
@@ -1865,13 +1864,6 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         else if (out_t >= 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / OUT_COURSE)));
         return;
     }
-    // the first start: a plain loading screen until the game's font is made,
-    // then PREPARE in the arcade look shows what is being made
-    // (and while the zips found are unpacked: the ROMs screen only when there
-    // are none, or one failed, for the player to point to theirs)
-    loading = (screen == PREPARE && !c.game_font_ok() && std::find(prep.logos_making.begin(), prep.logos_making.end(), game) != prep.logos_making.end())
-           || (screen == ROMS && roms_first && (roms.busy || std::any_of(roms.games.begin(), roms.games.end(), [](const RomsView::Game& g) { return g.ready; })));
-    if (loading) { draw_loading(c, time); return; }
     const bool from_title = screen == TITLE || title_out >= 0;
     if (arcade_menu(c) && !from_title && (over_game || c.title.ok || alone_page())) {
         // a pause: the race's last picture stays, darker and greyer (the
