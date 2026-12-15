@@ -1865,7 +1865,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         return;
     }
     const bool from_title = screen == TITLE || title_out >= 0;
-    if (arcade_menu(c) && !from_title && (over_game || c.title.ok || alone_page())) {
+    if (arcade_menu(c) && !from_title) {   // (its picture not drawn yet: black behind, Canvas::background)
         // a pause: the race's last picture stays, darker and greyer (the
         // renderer's game_desat); the main menu: the title's picture, darker
         // (none yet: the menus' own background)
@@ -1887,14 +1887,14 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     else c.background();
 
     float bob = std::sin(time * 0.9f) * 4 * s;
-    if ((screen == TITLE || title_out >= 0) && c.title.ok) {
+    if ((screen == TITLE || title_out >= 0) && (c.title.ok || c.game_font_ok())) {   // (the font made, its picture not yet: on black)
         // the arcade look's title (local/plans/INGAME_MENU_PLAN.md): the
         // attract's picture edge to edge, the logo in its sky, a chequered
         // band, PRESS START BUTTON in the game's font; going to the main
         // menu, the picture fades and the logo moves to the menu's place
         float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
         const bool arcade = screen == MAIN && arcade_menu(c);   // the picture stays behind the menu, darker
-        c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, arcade ? 1.0f : 1 - p));
+        if (c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, arcade ? 1.0f : 1 - p));
         if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
