@@ -1412,7 +1412,11 @@ void FrontEnd::draw_scud_select(Canvas& c) {
 
 namespace {
 const Color AMBER = Color::hex(0xF0C000), WHITE = Color::hex(0xFFFFFF), GREY = Color::hex(0x8C8C8C),
-            DIM = Color::hex(0x3A3A3A), RED_BAR = Color::hex(0x960C0C), RED_LINE = Color::hex(0xE01010);
+            DIM = Color::hex(0x3A3A3A);
+// the chosen row's bar and the band's line: the menu colour (settings: 0
+// yellow, 1 blue, 2 red, the game's own), set as each frame is drawn
+const uint32_t BARS[3] = {0x8A6A00, 0x0C3C96, 0x960C0C}, LINES[3] = {0xF0C000, 0x1070F0, 0xE01010};
+Color RED_BAR = Color::hex(BARS[2]), RED_LINE = Color::hex(LINES[2]);
 std::string upper(const std::string& s) {
     std::string o = s;
     for (char& ch : o)
@@ -1889,6 +1893,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float enter = ease_out(t_screen / 0.45f);
     float slide = (1.0f - enter) * 28 * s;
     ACCENT = Color::hex(ACCENTS[std::clamp(settings->menu_colour, 0, 2)]);
+    RED_BAR = Color::hex(BARS[std::clamp(settings->menu_colour, 0, 2)]);
+    RED_LINE = Color::hex(LINES[std::clamp(settings->menu_colour, 0, 2)]);
     tab_hits.clear();
     if (screen == COURSES) {   // over Daytona's own select (over_game), the board running it under ours
         if (!over_game) c.background();
