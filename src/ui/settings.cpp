@@ -98,7 +98,7 @@ bool Settings::save(const std::string& path) const {
     fprintf(f, "# Cab603 settings\n");
     fprintf(f, "# the game played (its saves in a folder of that name): dayto2pe, scudplus\ngame = %s\n", game_set.c_str());
     fprintf(f, "# BEGINNER's scenery: 0 outdoor, 1 the dome (Battle on the Edge's)\nbeginner = %d\n", beginner);
-    fprintf(f, "# the courses: 0 Daytona USA 2's, 1 Scud Race's (our select; needs scudplus)\nscud_courses = %d\n", scud_courses);
+    fprintf(f, "# with game = dayto2pe: 1 = the main menu's Game \"Daytona USA 2 + Scud\" (Scud Race's courses on our select; needs scudplus)\nscud_courses = %d\n", scud_courses);
     fprintf(f, "# Scud's courses' start: 0 each its own (MEDIUM and EXPERT standing), 1 all rolling\nscud_start = %d\n", scud_rolling);
     fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 540, 720, 1080\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
     fprintf(f, "# the player's car: 1 a shadow under it as the AI cars have, 0 none (the arcade's)\ncar_shadow = %d\n", car_shadow);

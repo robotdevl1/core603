@@ -26,6 +26,7 @@ const char* scud_tune_name(int t) {
 namespace {
 Color ACCENT = Color::hex(0xFF0000);   // the menu colour (settings), set as each frame is drawn
 // yellow, blue, red: Daytona USA 2's logo's (its flag's yellow and sky blue, the "2"'s red)
+const char* const GAME_BOTH = "Daytona USA 2 + Scud";   // the main menu's Game: Daytona with Scud's courses
 const uint32_t ACCENTS[3] = {0xFFFF00, 0x00A5FF, 0xFF0000};
 const Color INK = Color::hex(0xF4F1EA);
 const Color PANEL = Color::hex(0x0B1222, 0.74f);
@@ -172,7 +173,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
             main_dyn.push_back(i);
             if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
             if (i.id == PLAY && games.size() > 1)
-                main_dyn.push_back({"Game", "Which arcade game: the board starts it behind the menu. Its saves and options are its own.", CHOICE, GAME});
+                main_dyn.push_back({"Game", "Which arcade game: the board starts it behind the menu. Its saves and options are its own. Daytona USA 2 + Scud: Daytona with Scud Race's five courses on its select, raced in Scud's scenery (not linked; made from scud.zip once; their laps: Scud Race's Game options).", CHOICE, GAME});
         }
         return main_dyn;
     }
@@ -181,18 +182,15 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     case CONTROLS: return controls_items;
     case ARCADE: {
         if (is_scud()) return scud_arcade_items;
-        // Courses: Scud Race's, with its ROMs made
-        int key = int(have_scud());
+        // Scud start: Daytona USA 2 + Scud only (the main menu's Game)
+        int key = int(have_scud() && settings->scud_courses);
         if (key == arcade_key) return arcade_dyn;
         arcade_key = key;
         arcade_dyn.clear();
         for (const Item& i : arcade_items) {
             arcade_dyn.push_back(i);
             if (i.id == BEGINNER && key)
-            {
-                arcade_dyn.push_back({"Courses", "Daytona 2's own, or Scud Race's five, picked on our select and raced in Scud's scenery (not linked). Made from scud.zip once. Their laps: Scud Race's Game options.", CHOICE, SCUD_COURSES});
                 arcade_dyn.push_back({"Scud start", "Scud Race's courses: each starts as in Scud Race (Medium and Expert from a standing grid), or all rolling.", CHOICE, SCUD_START});
-            }
         }
         return arcade_dyn;
     }
@@ -275,9 +273,9 @@ void FrontEnd::leave_prepare() {
     else if (prev == PAUSE) show_pause();
     else {
         go(prev, false);
-        // back on the Courses row (the pop-up's OK) or the ROMs page's rows
+        // back on the Game row (the pop-up's OK) or the ROMs page's rows
         for (size_t i = 0; i < items().size(); i++)
-            if (items()[i].id == SCUD_COURSES) sel = int(i);
+            if (items()[i].id == GAME) sel = int(i);
     }
 }
 
@@ -367,7 +365,6 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case LIGHTING: return settings->lighting ? "Enhanced" : "Arcade";
     case BEGINNER: return settings->beginner ? "The dome" : "Outdoor";
-    case SCUD_COURSES: return settings->scud_courses ? "Scud Race" : "Daytona USA 2";
     case SCUD_START: return settings->scud_rolling ? "Rolling" : "Default";
     case TEXTURE_FILTER: {
         static const char* names[] = {"Arcade", "Smooth", "Sharp"};
@@ -432,6 +429,7 @@ std::string FrontEnd::value_text(const Item& it) const {
         return names[std::clamp(settings->scud.country, 0, 2)];
     }
     case GAME:
+        if (game == "dayto2pe" && settings->scud_courses && have_scud()) return GAME_BOTH;
         for (const auto& gm : games) if (gm.first == game) return gm.second;
         return game;
     default: return "";
@@ -548,9 +546,25 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
             return Request::ArcadeChanged;
         }
         if (games.size() < 2) return Request::None;
-        int n = int(games.size()), at = 0;
-        for (int i = 0; i < n; i++) if (games[size_t(i)].first == game) at = i;
-        game = games[size_t((at + dir + n) % n)].first;
+        // the games made, then Daytona USA 2 + Scud (Daytona with Scud's
+        // courses on our select: dayto2pe, scud_courses on)
+        const bool both = have_scud() && std::any_of(games.begin(), games.end(), [](const auto& g) { return g.first == "dayto2pe"; });
+        int n = int(games.size()) + int(both), at = 0;
+        for (int i = 0; i < int(games.size()); i++) if (games[size_t(i)].first == game) at = i;
+        if (both && game == "dayto2pe" && settings->scud_courses) at = n - 1;
+        const int to = (at + dir + n) % n;
+        const bool to_both = both && to == n - 1;
+        const std::string set = to_both ? std::string("dayto2pe") : games[size_t(to)].first;
+        if (to_both && scud_needs_prep) {   // Scud's courses made first: the pop-up asks
+            ask_on = true;
+            ask_sel = 0;
+            ask_t = 0;
+            ask_hits.clear();
+            return Request::None;
+        }
+        settings->scud_courses = to_both;
+        if (set == game) return Request::SettingsChanged;   // Daytona USA 2 <-> + Scud: the same board
+        game = set;
         settings->game_set = game;
         return Request::GameChanged;
     }
@@ -604,16 +618,6 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         return Request::SettingsChanged;
     case BEGINNER:
         settings->beginner = !settings->beginner;
-        return Request::SettingsChanged;
-    case SCUD_COURSES:
-        if (!settings->scud_courses && scud_needs_prep) {   // made first: the pop-up asks
-            ask_on = true;
-            ask_sel = 0;
-            ask_t = 0;
-            ask_hits.clear();
-            return Request::None;
-        }
-        settings->scud_courses = !settings->scud_courses;
         return Request::SettingsChanged;
     case SCUD_START:
         settings->scud_rolling = !settings->scud_rolling;
@@ -862,13 +866,15 @@ void FrontEnd::rebuild_link() {
 }
 // our course select: left / right along Scud's order, accept (or the time
 // running out) picks; no way back (the cabinet's select has none)
-// the Courses pop-up (Scud Race's courses not made yet): OK makes them now
+// the Courses pop-up (Daytona USA 2 + Scud chosen, Scud Race's courses not
+// made yet): OK makes them now (and Daytona's board, if Scud's was running)
 Request FrontEnd::update_ask(const Input& in) {
     ask_t += frame_dt;
     auto choose = [&](int k) -> Request {
         ask_on = false;
-        if (k != 0) return Request::None;   // Cancel: Courses stays Daytona USA 2's
+        if (k != 0) return Request::None;   // Cancel: the Game stays as it was
         settings->scud_courses = true;
+        if (game != "dayto2pe") { game = "dayto2pe"; settings->game_set = game; }
         return Request::ScudAccept;
     };
     for (const Hit& h : ask_hits) {
