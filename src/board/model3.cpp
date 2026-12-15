@@ -782,6 +782,8 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
                 if (getenv("M3_LOG_UART")) fprintf(stderr, "uart w +%u = %02x frame %llu pc %08x\n", off, v, (unsigned long long)frame, cpu.s.pc);
                 if (off == 0) {
                     set_irq(0x40, false);
+                    if (course_call && v == 0x3B && uart_last[0] == 0xA0 && uart_last[1] == 0x14) v = course_call;
+                    uart_last[0] = uart_last[1]; uart_last[1] = v;
                     if (snd_async) snd_writes.push_back({line, v});   // to the sound thread with the next frame
                     else { sound.from_main(v); dsb.from_main(v); dsbz.from_main(v); }
                 }

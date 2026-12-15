@@ -183,7 +183,15 @@ public:
     // device path; the first frame each 4 KB page of crom_bank.bin was read
     // (0 = never; frame + 1)
     std::vector<uint32_t> crom_touch;
+
+    // the announcer's course call at Daytona's select (TECHNICAL 15 "The
+    // announcer calls the Scud course"): PE sends A0 14 3B for BEGINNER (3C
+    // MEDIUM, 3D EXPERT) when its select decides; while not 0 (set by the
+    // Scud graft's hook, which passes the select on BEGINNER) a 3B after
+    // A0 14 goes to the sound boards as this byte
+    uint8_t course_call = 0;
 private:
+    uint8_t uart_last[2] = {};   // the two bytes sent before (for course_call)
     // the sound thread's state (model3.cpp)
     struct SoundWorker;
     std::unique_ptr<SoundWorker> snd_worker;

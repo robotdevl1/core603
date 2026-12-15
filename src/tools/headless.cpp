@@ -886,7 +886,7 @@ int main(int argc, char** argv) {
         }
         m3::apply_presses(*board, presses);
         scud_hook.inputs(*board);
-        if (drive_from && board->frame >= drive_from) m3::drive(*board, board->frame % (getenv("M3_DRIVE_EVERY") ? atoi(getenv("M3_DRIVE_EVERY")) : 300) == 0);
+        if (drive_from && board->frame >= drive_from && !scud_hook.asking && !scud_hook.passing) m3::drive(*board, board->frame % (getenv("M3_DRIVE_EVERY") ? atoi(getenv("M3_DRIVE_EVERY")) : 300) == 0);
         if (const char* dp = getenv("M3_PRINT_DL_POINT")) {   // debug: display-list words pointing into culling words LO-HI (hex), printed when they change (bug 24: the LED board's message)
             static uint32_t lo = 0, hi = 0; static std::vector<uint32_t> seen;
             if (!hi) { sscanf(dp, "%x-%x", &lo, &hi); seen.assign(board->real3d.display_list_ram.size(), 0); }

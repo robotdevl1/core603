@@ -1348,6 +1348,7 @@ void FrontEnd::draw_scud_select(Canvas& c) {
     const SelectAnim& an = select_anim;
     const bool settled = an.head && an.body && an.box;   // (the box comes as the maps land: no flicker through their bounce)
     const bool decided = course_held && course_preparing < 0;   // Daytona's "course decided": every card dimmed, no bracket (as PE's)
+    const bool mirrored = course_held ? course_mirror : course_start_shown;   // after the pick: as picked, START held or not
     hits.clear();
     if (settled && !decided) {
         const float x = 8 + 98 * float(course_pos) + float(an.bx), o = 5, t = 7, arm = 23;
@@ -1366,7 +1367,7 @@ void FrontEnd::draw_scud_select(Canvas& c) {
             if (p1 <= p0) return;
             c.game_image_part(im, x, y + (p0 - r0), CW, p1 - p0, flip ? 1.0f : 0.0f, p0 / CH, flip ? 0.0f : 1.0f, p1 / CH, tint);
         };
-        if (!course_start_shown) part(0, CH, false);
+        if (!mirrored) part(0, CH, false);
         else { part(0, 40, false); part(40, 168, true); part(168, CH, false); }
     };
     for (int k = 0; k < 5; k++) {
@@ -1400,7 +1401,7 @@ void FrontEnd::draw_scud_select(Canvas& c) {
     }
     const int laps = settings ? settings->scud.laps[std::clamp(n, 0, 4)] : 0;
     text(116, 344, std::string(LENGTH[n]) + " COURSE x " + std::to_string(laps) + " LAPS", WHITE);
-    if (course_start_shown) text(478, 322, "MIRROR", RED, RIGHT);
+    if (mirrored) text(478, 322, "MIRROR", RED, RIGHT);
     // keys and pads: what moves and picks (a wheel's player has PE's caption)
     if (!wheel_on) text(478, 344, pad_hints ? "\u2190\u2192 A" : "\u2190\u2192 ENTER", GREY, RIGHT);
 }
