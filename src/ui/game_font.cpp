@@ -104,6 +104,7 @@ std::string game_plain(const std::string& s) {
         const std::string seq = s.substr(i, n);
         i += n;
         if (cp == 0x2026) { o += "..."; continue; }
+        if (cp == 0xA9) { o += "(C)"; continue; }
         if (cp == 0x2013 || cp == 0x2014 || cp == 0x2212) { o += '-'; continue; }
         if (cp == 0x2018 || cp == 0x2019) { o += '\''; continue; }
         if (cp == 0x201C || cp == 0x201D) { o += '"'; continue; }

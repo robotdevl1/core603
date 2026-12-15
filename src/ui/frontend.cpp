@@ -32,6 +32,9 @@ const Color INK = Color::hex(0xF4F1EA);
 const Color PANEL = Color::hex(0x0B1222, 0.74f);
 // the main menu: the logo's width at the top right, the list's top (reference pixels, 1080 lines)
 const float MENU_LOGO_W = 640, MENU_LIST_Y = 180;
+// the arcade look's logo: top right of the 16:9 middle, over the band's end
+const float ARCADE_LOGO_W = 420, MAIN_DARK = 0.62f;
+float ARCADE_LOGO_X(float sx0, float safe, float s) { return sx0 + safe - 60 * s - ARCADE_LOGO_W * s; }
 #ifdef __ANDROID__
 const char* const QUIT_HELP = "Close the app.";
 const char* const PLAY_HELP = "The arcade board, booted and in its attract: insert a coin (the pad's Back) and press Start.";
@@ -1196,30 +1199,33 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
         c.text(SMALL, x + 8 * s, y + total + 22 * s, it[size_t(sel)].hint, INK.alpha(0.62f * alpha));
 }
 
+namespace {
+struct CreditLine { Style st; const char* text; bool accent; };
+const CreditLine CREDIT_LINES[] = {
+    {CAPTION, "THE GAME", true},
+    {BODY, "Daytona USA 2: Power Edition  © SEGA 1994, 1998.  Scud Race Plus  © SEGA 1996, 1997", false},
+    {SMALL, "The program, the music and the logo you see come from your own ROMs, translated on your machine.", false},
+    {CAPTION, "THIS PORT", true},
+    {BODY, "Cab603: our own PowerPC interpreter and recompiler, Model 3 board, Real3D,", false},
+    {BODY, "SCSP and DSB2 sound and front end, drawn with Vulkan, with SDL3 for the window, sound and controls.", false},
+    {CAPTION, "WITH THANKS", true},
+    {SMALL, "MAME (BSD-3-Clause): the hardware reference. R. Belmont, Ville Linde, ElSemi, MetalliC and the MAME team.", false},
+    {SMALL, "MIR by Vladimir Makarov (MIT): the compiler the recompiler uses  ·  Musashi 68000 core by Karl Stenerud (MIT).", false},
+    {SMALL, "stb_truetype and stb_image by Sean Barrett  ·  Outfit typeface (SIL Open Font License 1.1).", false},
+    {SMALL, "SDL3 (zlib licence)  ·  Vulkan headers by Khronos.", false},
+};
+}
+
 void FrontEnd::draw_credits(Canvas& c, float x, float y, float w, float alpha) {
     float s = c.s();
-    struct Line { Style st; const char* text; bool accent; };
-    static const Line lines[] = {
-        {CAPTION, "THE GAME", true},
-        {BODY, "Daytona USA 2: Power Edition  © SEGA 1994, 1998.  Scud Race Plus  © SEGA 1996, 1997", false},
-        {SMALL, "The program, the music and the logo you see come from your own ROMs, translated on your machine.", false},
-        {CAPTION, "THIS PORT", true},
-        {BODY, "Cab603: our own PowerPC interpreter and recompiler, Model 3 board, Real3D,", false},
-        {BODY, "SCSP and DSB2 sound and front end, drawn with Vulkan, with SDL3 for the window, sound and controls.", false},
-        {CAPTION, "WITH THANKS", true},
-        {SMALL, "MAME (BSD-3-Clause): the hardware reference. R. Belmont, Ville Linde, ElSemi, MetalliC and the MAME team.", false},
-        {SMALL, "MIR by Vladimir Makarov (MIT): the compiler the recompiler uses  ·  Musashi 68000 core by Karl Stenerud (MIT).", false},
-        {SMALL, "stb_truetype and stb_image by Sean Barrett  ·  Outfit typeface (SIL Open Font License 1.1).", false},
-        {SMALL, "SDL3 (zlib licence)  ·  Vulkan headers by Khronos.", false},
-    };
     float total = 40 * s;
-    for (const Line& l : lines) total += l.st == CAPTION ? 52 * s : c.line_h(l.st) + 8 * s;
+    for (const CreditLine& l : CREDIT_LINES) total += l.st == CAPTION ? 52 * s : c.line_h(l.st) + 8 * s;
     total += 24 * s;
     c.shadow(x, y + 14 * s, w, total, 26 * s, 46 * s, Color(0, 0, 0, 0.45f * alpha));
     c.rect(x, y, w, total, PANEL.alpha(alpha), 26 * s);
     c.rect(x, y, w, total, Color(1, 1, 1, 0.08f * alpha), 26 * s, 1.2f * s);
     float yy = y + 22 * s;
-    for (const Line& l : lines) {
+    for (const CreditLine& l : CREDIT_LINES) {
         if (l.st == CAPTION) {
             yy += 22 * s;
             c.text(CAPTION, x + 40 * s, yy, l.text, ACCENT.alpha(0.9f * alpha), LEFT, 3.5f);
@@ -1432,9 +1438,51 @@ std::vector<std::string> wrap(const std::string& s, int n) {
 }
 }
 
-bool FrontEnd::arcade_pause(const Canvas& c) const {
+FrontEnd::Id FrontEnd::page_row(Screen p) {
+    switch (p) {
+    case SETTINGS: return OPEN_SETTINGS;
+    case ARCADE: return OPEN_ARCADE;
+    case CONTROLS: return OPEN_CONTROLS;
+    case LINK: case LOBBY: return OPEN_LINK;
+    case ROMS: return OPEN_ROMS;
+    case CREDITS: return OPEN_CREDITS;
+    default: return NONE;
+    }
+}
+
+bool FrontEnd::arcade_menu(const Canvas& c) const {
     if (!c.game_font_ok()) return false;
-    return screen == PAUSE || (stack.size() == 1 && stack[0] == PAUSE && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS));
+    if (screen == PAUSE || screen == MAIN) return true;
+    if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
+    if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
+    // the main menu's Link play, ROMs, Credits; the lobby opened from Link play
+    if (stack[0] != MAIN) return false;
+    return (stack.size() == 1 && (screen == LINK || screen == ROMS || screen == CREDITS)) || (stack.size() == 2 && stack[1] == LINK && screen == LOBBY);
+}
+
+// the credits in the game's font: the hints' size, wrapped, the headings amber with a line
+void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha) {
+    const float s = c.s();
+    const int kh = c.game_k(GAME_HINT);
+    const float cw = float(8 * kh), lh = std::round(float(16 * kh) * 1.3f);
+    const int room = int((w - 6 * cw) / cw);
+    float yy = y + std::round(16 * s);
+    const float end = y + h - std::round(8 * s);   // whole lines inside the panel only
+    for (const CreditLine& l : CREDIT_LINES) {
+        if (l.st == CAPTION) {
+            yy += std::round(lh * 0.5f);
+            if (yy + lh > end) return;
+            const float tw = c.game_text(GAME_HINT, x + 3 * cw, yy, l.text, AMBER.alpha(alpha));
+            c.rect(x + 3 * cw + tw + cw, std::round(yy + float(8 * kh)), w - 6 * cw - tw - cw, float(kh), AMBER.alpha(0.45f * alpha));
+            yy += lh;
+            continue;
+        }
+        for (const std::string& line : wrap(l.text, room)) {
+            if (yy + lh > end) return;
+            c.game_text(GAME_HINT, x + 3 * cw, yy, line, (l.st == BODY ? WHITE : Color(0.8f, 0.8f, 0.8f)).alpha(alpha));
+            yy += lh;
+        }
+    }
 }
 
 // the rows of a page in the game's font; `live`: the screen's own (scrolls,
@@ -1445,7 +1493,13 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     const float cw = float(8 * k), gh = float(16 * k);
     const float row_h = std::round(gh * 1.4f), sec_h = std::round(float(16 * kh) * 1.7f);
     const bool binds = &it == &items_for(CONTROLS);
-    auto height = [&](const Item& i) { return i.kind == SECTION ? (i.label.empty() ? sec_h * 0.5f : sec_h) : row_h; };
+    // a note: its words wrapped at the hints' size, as many lines as it needs
+    const int note_room = std::max(8, int((w - 5 * cw) / float(8 * kh)));
+    const float note_lh = std::round(float(16 * kh) * 1.3f);
+    auto height = [&](const Item& i) {
+        if (i.kind == NOTE) return std::max(std::round(row_h * 0.8f), float(wrap(i.label, note_room).size()) * note_lh + std::round(12 * s));
+        return i.kind == SECTION ? (i.label.empty() ? sec_h * 0.5f : sec_h) : row_h;
+    };
     const float pad = std::round(16 * s);
     float content = pad * 2;
     for (const Item& i : it) content += height(i);
@@ -1497,6 +1551,16 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             yy += rh;
             continue;
         }
+        if (item.kind == NOTE) {   // Link play's first note (what goes on) amber, the rest grey
+            float ny = yy + std::round((rh - float(wrap(item.label, note_room).size()) * note_lh) * 0.5f);
+            const Color nc = (i == 0 && screen == LINK ? AMBER : GREY).alpha(alpha);
+            for (const std::string& line : wrap(item.label, note_room)) {
+                c.game_text(GAME_HINT, lx - cw, ny, line, nc);
+                ny += note_lh;
+            }
+            yy += rh;
+            continue;
+        }
         const bool on = int(i) == cur;
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
@@ -1516,8 +1580,12 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         }
         case SLIDER: vx = vcol; break;
         case BIND: vx = key_x + cw; break;
-        case EDIT: case STATUS: case NOTE:
-            val = upper(item.kind == EDIT ? value_text(item) : item.hint);
+        case EDIT:   // typed text as typed (the font has lower case); room for 18 characters
+            val = value_text(item);
+            vx = right - 19 * cw;
+            break;
+        case STATUS:
+            val = upper(item.hint);
             vx = std::max(lx + 12 * cw, right - float(chars(val)) * cw);
             break;
         default: break;
@@ -1563,8 +1631,18 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             }
             break;
         }
-        case EDIT: case STATUS: case NOTE:
-            c.game_text(GAME_ROW, vx, ty, val, body);
+        case EDIT: {
+            const bool typing = edit_on && on && live;
+            c.rect(vx - cw * 0.5f, yy + 6 * s, 19 * cw, row_h - 12 * s, Color(0, 0, 0, 0.6f * alpha));
+            c.rect(vx - cw * 0.5f, yy + row_h - 6 * s - float(kh), 19 * cw, float(kh), (typing ? WHITE : GREY).alpha(alpha));
+            std::string v = val;
+            if (chars(v) > 17) v = "..." + v.substr(v.size() - 14);
+            if (v.empty() && !typing) c.game_text(GAME_HINT, vx, std::round(yy + (row_h - float(16 * kh)) * 0.5f), "TYPE IT HERE", GREY.alpha(alpha));
+            else c.game_text(GAME_ROW, vx, ty, v + (typing && std::fmod(t_total, 1.0f) < 0.6f ? "_" : ""), body);
+            break;
+        }
+        case STATUS:
+            c.game_text(GAME_ROW, vx, ty, val, (item.action ? AMBER : GREY).alpha(alpha));
             break;
         default: break;
         }
@@ -1578,53 +1656,57 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     }
 }
 
-void FrontEnd::draw_arcade_pause(Canvas& c, float time) {
-    (void)time;
+void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float s = c.s(), W = c.W(), H = c.H();
     const float safe = std::min(W, H * 16.0f / 9.0f), sx0 = (W - safe) * 0.5f;
-    const float enter = ease_out(t_screen / 0.3f);
-    // the race's last picture stays, darker
-    c.rect(0, 0, W, H, Color(0, 0, 0, 0.5f));
-    // the chequered band across, a red line under it, PAUSE over it
+    const float enter = ease_out(t_screen / 0.3f) * alpha;
+    const Screen base = screen == PAUSE || screen == MAIN ? screen : stack[0];
+    // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
     for (int row = 0; row < 2; row++)
         for (int n = 0; float(n) * sq < W; n++)
-            c.rect(float(n) * sq, band + float(row) * sq, sq, sq, (n + row) % 2 == 0 ? Color(0.92f, 0.92f, 0.92f) : Color(0.06f, 0.06f, 0.07f));
-    c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE);
+            c.rect(float(n) * sq, band + float(row) * sq, sq, sq, (n + row) % 2 == 0 ? Color(0.92f, 0.92f, 0.92f, alpha) : Color(0.06f, 0.06f, 0.07f, alpha));
+    c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE.alpha(alpha));
     {
-        const std::string t = "PAUSE";
+        // a main menu's page: its name
+        const std::string t = base == PAUSE ? "PAUSE" : screen == MAIN ? "MAIN MENU" : screen == SETTINGS ? "SETTINGS" : screen == ARCADE ? "GAME OPTIONS"
+                            : screen == CONTROLS ? "CONTROLS" : screen == LINK ? "LINK PLAY" : screen == LOBBY ? "LINKED RACE" : screen == ROMS ? "ROMS" : "CREDITS";
         const float tw = c.game_measure(GAME_BIG, t), th = c.game_line_h(GAME_BIG);
         const float ty = std::round(band + sq - th * 0.5f);
-        c.rect(W * 0.5f - tw * 0.5f - 24 * s, ty - 6 * s, tw + 48 * s, th + 12 * s, Color(0, 0, 0, 0.85f));
-        c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE, CENTER);
-        if (linked) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, "THE LINKED RACE GOES ON", AMBER, CENTER);
+        c.rect(W * 0.5f - tw * 0.5f - 24 * s, ty - 6 * s, tw + 48 * s, th + 12 * s, Color(0, 0, 0, 0.85f * alpha));
+        c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
+        if (base == PAUSE && linked) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, "THE LINKED RACE GOES ON", AMBER.alpha(alpha), CENTER);
     }
-    const float lw = 420 * s;
-    draw_logo(c, sx0 + safe - 60 * s - lw, 20 * s, lw, 1.0f);
+    if (own_logo) draw_logo(c, ARCADE_LOGO_X(sx0, safe, s), 20 * s, ARCADE_LOGO_W * s, alpha);
 
-    // the pause menu's rows (on a page: the row that opened it stays red, dimmer)
-    const std::vector<Item>& prow = items_for(PAUSE);
-    const bool on_page = screen != PAUSE;
+    // the menu's rows (on a page: the row that opened it stays red, dimmer)
+    const std::vector<Item>& prow = items_for(base);
+    const bool on_page = screen != base;
     int psel = sel;
     if (on_page) {
-        const Id want = screen == SETTINGS ? OPEN_SETTINGS : screen == ARCADE ? OPEN_ARCADE : OPEN_CONTROLS;
+        const Id want = page_row(screen);
         for (size_t i = 0; i < prow.size(); i++)
             if (prow[i].id == want) psel = int(i);
     }
     const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
     const float cw = float(8 * k), gh = float(16 * k), hint_line = std::round(float(16 * kh) * 1.3f);
-    // the panels from under the band to the hint lines and the keys' line
+    // the panels from under the band to the hint lines (a page's: two) and the keys' line
+    const float keys_y = std::round(H - hint_line - 18 * s);
     const float py = std::round(band + 2 * sq + 74 * s);
-    const float ph = std::round(H - py - 3 * hint_line - 24 * s - 60 * s);
     const float pad_top = std::round(16 * s);
-    const float row_h = std::round(std::min(gh * 1.5f, (ph - 2 * pad_top) / float(prow.size())));
+    const float bottom = keys_y - ((on_page && screen != CREDITS) || base == PAUSE ? 2 * hint_line : base == MAIN && !background_note.empty() ? hint_line : 0) - 24 * s;
+    const float ph = std::round(bottom - py);
+    const float row_h = std::round(std::min(gh * 1.5f, std::max(gh * 1.05f, (ph - 2 * pad_top) / float(prow.size()))));
     const float lx = sx0 + 160 * s, lwid = std::max(16 * cw, 520 * s);
     const float rx = lx + lwid + 60 * s, rw = sx0 + safe - 160 * s - rx;
-    game_panel(c, lx, py, lwid, ph, enter);
+    // the credits: one panel across both (their lines need the room)
+    const bool wide = screen == CREDITS;
+    if (!wide) game_panel(c, lx, py, lwid, ph, enter);
     if (!on_page) hits.clear();
     if (on_page) tab_hits.clear();
+    if (!on_page) choice_w = 0;   // the Game row: a click steps it on
     float yy = py + std::round((ph - row_h * float(prow.size())) * 0.5f);
-    for (size_t i = 0; i < prow.size(); i++) {
+    for (size_t i = 0; i < prow.size() && !wide; i++) {
         const bool on = int(i) == psel;
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
@@ -1634,36 +1716,56 @@ void FrontEnd::draw_arcade_pause(Canvas& c, float time) {
         c.game_text(GAME_ROW, lx + 3 * cw, ty, upper(prow[i].label), (on && !on_page ? WHITE : AMBER).alpha(enter * (on_page && !on ? 0.6f : 1.0f)));
         if (!on_page) hits.push_back(Hit{lx, yy, lwid, row_h, int(i)});
         else {   // a click on another page's row goes to that page
-            const Id id = prow[i].id;
-            const int pi = id == OPEN_SETTINGS ? 0 : id == OPEN_ARCADE ? 1 : id == OPEN_CONTROLS ? 2 : -3;
-            if (pi >= 0) tab_hits.push_back(Hit{lx, yy, lwid, row_h, pi});
+            const std::vector<Screen> pg = pages();
+            int at = -3;
+            for (size_t n = 0; n < pg.size(); n++)
+                if (page_row(pg[n]) == prow[i].id) at = int(n);
+            if (at >= 0) tab_hits.push_back(Hit{lx, yy, lwid, row_h, at});
         }
         yy += row_h;
     }
 
     // the panel beside it: the page that is open, or the one the row opens
     // (a still preview), or what the row does
-    game_panel(c, rx, py, rw, ph, enter);
+    if (wide) game_panel(c, lx, py, rx + rw - lx, ph, enter);
+    else game_panel(c, rx, py, rw, ph, enter);
     const Item* cur = psel < int(prow.size()) ? &prow[size_t(psel)] : nullptr;
     std::string hint;
-    if (on_page) {
+    if (screen == CREDITS) {
+        // Back is the only item: the whole screen is its target
+        hits.clear();
+        hits.push_back(Hit{0, 0, W, H, 0});
+        draw_game_credits(c, lx, py, rx + rw - lx, ph, enter);
+    } else if (on_page) {
         draw_game_rows(c, items(), sel, rx, py, rw, ph, enter, true);
         if (sel < int(items().size())) hint = items()[size_t(sel)].hint;
+    } else if (cur && cur->id == OPEN_CREDITS) {
+        draw_game_credits(c, rx, py, rw, ph, enter * 0.75f);
     } else if (cur && (cur->id == OPEN_SETTINGS || cur->id == OPEN_ARCADE || cur->id == OPEN_CONTROLS)) {
         const Screen p = cur->id == OPEN_SETTINGS ? SETTINGS : cur->id == OPEN_ARCADE ? ARCADE : CONTROLS;
         draw_game_rows(c, items_for(p), -1, rx, py, rw, ph, enter * 0.75f, false);
-        hint = cur->hint;
     } else if (cur) {
-        c.game_text(GAME_ROW, rx + 2 * cw, py + 40 * s, upper(cur->label), WHITE.alpha(enter));
-        float hy = py + 40 * s + gh + 24 * s;
+        float hy = py + 40 * s;
+        c.game_text(GAME_ROW, rx + 2 * cw, hy, upper(cur->label), WHITE.alpha(enter));
+        hy += gh + 24 * s;
+        if (cur->kind == CHOICE) {   // the main menu's Game: its value, ◀ ▶ change it
+            const std::string v = upper(value_text(*cur));
+            c.game_text(GAME_ROW, rx + 2 * cw, hy, "◀", WHITE.alpha(enter));
+            c.game_text(GAME_ROW, rx + 4 * cw, hy, v, AMBER.alpha(enter));
+            c.game_text(GAME_ROW, rx + float(chars(v) + 5) * cw, hy, "▶", WHITE.alpha(enter));
+            hy += gh + 24 * s;
+        }
         for (const std::string& line : wrap(cur->hint, int((rw - 4 * cw) / float(8 * kh)))) {
             c.game_text(GAME_HINT, rx + 2 * cw, hy, line, AMBER.alpha(enter));
             hy += float(16 * kh) * 1.3f;
         }
     }
-    // what the chosen row does, under the panels (the game's HUD darker there)
-    c.rect_v(0, py + ph - 40 * s, W, 40 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.45f * enter));
-    c.rect(0, py + ph, W, H - py - ph, Color(0, 0, 0, 0.45f * enter));
+    // under the panels: a page's hint for its row, the main menu's jobs in
+    // the background, the keys (a pause's race HUD darker there)
+    if (base == PAUSE) {
+        c.rect_v(0, py + ph - 40 * s, W, 40 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.45f * enter));
+        c.rect(0, py + ph, W, H - py - ph, Color(0, 0, 0, 0.45f * enter));
+    }
     const float hx = lx, hw = rx + rw - lx;
     float hy = py + ph + 20 * s;
     if (on_page) {
@@ -1673,17 +1775,20 @@ void FrontEnd::draw_arcade_pause(Canvas& c, float time) {
             c.game_text(GAME_HINT, hx, hy, line, Color(0.85f, 0.85f, 0.85f, enter));
             hy += hint_line;
         }
+    } else if (base == MAIN && !background_note.empty()) {
+        c.game_text(GAME_HINT, hx, hy, fit(background_note, int(hw / float(8 * kh))), Color(0.85f, 0.85f, 0.85f, enter));
     }
     // the keys
     std::string keys;
-    const bool adjust = on_page && sel < int(items().size()) && (items()[size_t(sel)].kind == SLIDER || items()[size_t(sel)].kind == CHOICE || items()[size_t(sel)].kind == TOGGLE);
+    const bool adjust = sel < int(items().size()) && (items()[size_t(sel)].kind == SLIDER || items()[size_t(sel)].kind == CHOICE || items()[size_t(sel)].kind == TOGGLE);
     if (capture >= 0) keys = pad_hints ? "START CANCEL   DEL UNBIND" : "ESC CANCEL   DEL UNBIND";
     else {
         keys = "↑↓ MOVE   ";
         if (adjust) keys += "◀▶ CHANGE   ";
-        keys += pad_hints ? "A SELECT   B BACK   L1/R1 PAGE" : "ENTER SELECT   ESC BACK   Q/E PAGE";
+        keys += pad_hints ? "A SELECT   B BACK" : "ENTER SELECT   ESC BACK";
+        if (!pages().empty()) keys += pad_hints ? "   L1/R1 PAGE" : "   Q/E PAGE";
     }
-    c.game_text(GAME_HINT, hx, py + ph + 20 * s + 2 * hint_line + 4 * s, keys, GREY.alpha(enter));
+    c.game_text(GAME_HINT, hx, keys_y, keys, GREY.alpha(enter));
 }
 
 void FrontEnd::draw(Canvas& c, float time, bool over_game) {
@@ -1711,8 +1816,13 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         else if (out_t >= 0) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / OUT_COURSE)));
         return;
     }
-    if (over_game && arcade_pause(c)) {
-        draw_arcade_pause(c, time);
+    const bool from_title = screen == TITLE || title_out >= 0;
+    if (arcade_menu(c) && !from_title && (over_game || c.title.ok)) {
+        // a pause: the race's last picture stays, darker; the main menu: the
+        // title's picture, darker
+        if (!over_game) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
+        c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, over_game ? 0.5f : MAIN_DARK));
+        draw_arcade_menu(c, 1.0f, true);
         if (ask_on) draw_ask(c);
         if (out_t >= 0 && out_req != Request::Resume) {
             float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : OUT_QUIT;
@@ -1730,7 +1840,9 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         // band, PRESS START BUTTON in the game's font; going to the main
         // menu, the picture fades and the logo moves to the menu's place
         float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
-        c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1 - p));
+        const bool arcade = screen == MAIN && arcade_menu(c);   // the picture stays behind the menu, darker
+        c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, arcade ? 1.0f : 1 - p));
+        if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
         c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
@@ -1738,10 +1850,11 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
             for (int k = 0; float(k) * sq < W; k++)
                 if ((k + row) % 2 == 0) c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.92f, 0.92f, 0.92f, 1 - p));
                 else c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.08f, 0.08f, 0.09f, 1 - p));
-        float tw = 620 * s, mw = MENU_LOGO_W * s;
+        const float safe = std::min(W, H * 16.0f / 9.0f);
+        float tw = 620 * s, mw = (arcade ? ARCADE_LOGO_W : MENU_LOGO_W) * s;
         float tx = (W - tw) * 0.5f, ty = 24 * s;
-        float mx = W - x0 + 10 * s - mw, my = 64 * s;
-        draw_left_shade(c, x0, p);
+        float mx = arcade ? ARCADE_LOGO_X((W - safe) * 0.5f, safe, s) : W - x0 + 10 * s - mw, my = (arcade ? 20 : 64) * s;
+        if (!arcade) draw_left_shade(c, x0, p);
         draw_logo(c, tx + (mx - tx) * p, ty + (my - ty) * p, tw + (mw - tw) * p, 1.0f);
         // the arcade's blink: on 0.6 s, off 0.4 s
         const float ta = (1 - p) * std::min(1.0f, t_screen / 0.6f);
@@ -1749,7 +1862,9 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
         c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
                     "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA 1994,1998", Color(0.75f, 0.75f, 0.75f, ta), CENTER);
-        if (screen == MAIN) {
+        if (arcade) {
+            draw_arcade_menu(c, ease_out((title_out - 0.35f) / 0.55f), false);
+        } else if (screen == MAIN) {
             float a = ease_out((title_out - 0.35f) / 0.55f);
             draw_list(c, x0, MENU_LIST_Y * s, a);
             draw_hints(c, a);

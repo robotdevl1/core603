@@ -174,9 +174,12 @@ private:
     void draw_list(Canvas& c, float x0, float y0, float alpha);
     void draw_panel_rows(Canvas& c, float x, float y, float w, float alpha);
     void draw_hints(Canvas& c, float alpha);
-    // the arcade look (the game's font): the pause menu and its pages
-    bool arcade_pause(const Canvas& c) const;
-    void draw_arcade_pause(Canvas& c, float time);
+    // the arcade look (the game's font): the pause and main menus and their
+    // pages; `alpha` fades it in (from the title), `own_logo`: draw the logo
+    bool arcade_menu(const Canvas& c) const;
+    void draw_arcade_menu(Canvas& c, float alpha, bool own_logo);
+    void draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha);
+    static Id page_row(Screen p);   // the menu's row that opens a page
     void draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live);
     void draw_credits(Canvas& c, float x, float y, float w, float alpha);
     Request update_courses(const Input& in);
