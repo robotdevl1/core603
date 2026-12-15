@@ -236,7 +236,7 @@ void FrontEnd::show_courses(float seconds) {
     go(COURSES, false);
     title_out = -1;
     out_t = -1;
-    course_pos = 1;   // BEGINNER DAY (the maintainer, 2026-12-15), the timeout's pick if nothing moves; the wheel takes over once turned
+    course_pos = 1;   // BEGINNER DAY (the maintainer, 2026-12-15): the wheel centred, the timeout's pick if nothing moves
     course = SCUD_COURSE_ORDER[course_pos];
     course_time = seconds;
     wheel_seen = wheel_on = false;
@@ -942,13 +942,14 @@ void FrontEnd::course_wheel(float w) {
     if (!wheel_seen) { wheel_seen = true; wheel_rest = w; return; }
     if (!wheel_on && std::fabs(w - wheel_rest) > 0.04f) wheel_on = true;   // (a wheel held turned when the screen opened: left be until it moves)
     if (!wheel_on) return;
-    // Daytona's own select's place on channel 0 (0x80 centred), measured
-    // (TECHNICAL 15 "Our select steered as Daytona's"): its leftmost card up
-    // to 0x8E, the next from 0x8F, 0xAC, 0xC8, and Scud's fifth card one
-    // step (0x1C) on, from 0xE4; the left half all the first card. A little
+    // Daytona's own select's places on channel 0 (0x80 centred), measured
+    // (TECHNICAL 15 "Our select steered as Daytona's"): centred BEGINNER DAY
+    // (where the screen opens; the maintainer, 2026-12-15), then BN from
+    // 0x8F, MEDIUM from 0xAC, EXPERT from 0xC8 (PE's three edges); SB on the
+    // left, past PE's first step mirrored (0x70 and below). A little
     // hysteresis so a wheel on a border does not flicker
     const float ch = 128.0f + w * 127.0f;
-    const float edge[4] = {0x8E, 0xAB, 0xC7, 0xE3};
+    const float edge[4] = {0x70, 0x8E, 0xAB, 0xC7};
     int pos = 0;
     while (pos < 4 && ch > edge[pos]) pos++;
     if (wheel_pos >= 0 && pos != wheel_pos) {
