@@ -155,6 +155,9 @@ float round_box(vec2 p, vec2 b, float r) {
 void main() {
     if (mode == 0u) {
         out_color = color * texture(atlas, uv);
+    } else if (mode == 3u) {   // nearest texel (the game's pixels: our course select, TECHNICAL 15)
+        ivec2 ts = textureSize(atlas, 0);
+        out_color = color * texelFetch(atlas, clamp(ivec2(uv * vec2(ts)), ivec2(0), ts - 1), 0);
     } else if (mode == 1u) {
         float d = round_box(uv, shape.xy, shape.z);
         if (border > 0.0) d = abs(d + border * 0.5) - border * 0.5;

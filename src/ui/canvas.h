@@ -88,6 +88,14 @@ public:
     void image(const Image& im, float x, float y, float w, float h, Color tint = Color());
     // a part of it: fu0, fv0 - fu1, fv1 in 0..1 of the image (fu0 > fu1: flipped left to right)
     void image_part(const Image& im, float x, float y, float w, float h, float fu0, float fv0, float fu1, float fv1, Color tint = Color());
+    // the arcade picture's 4:3 area in this frame (output pixels; set by the
+    // window from VkRenderer::game_area): x, y its top left, k output pixels
+    // a game pixel. game_image / game_rect draw at the game's 496x384 pixels
+    // there, images nearest-filtered, so they look like the tile layers
+    // (our course select over Daytona's, TECHNICAL 15)
+    struct GameArea { float x = 0, y = 0, k = 1; } game_area;
+    void game_image(const Image& im, float gx, float gy, float gw, float gh, Color tint = Color(), bool flip = false);
+    void game_rect(float gx, float gy, float gw, float gh, Color c);
     // text: y is the top of the line box; returns the advance
     float text(Style st, float x, float y, const std::string& utf8, Color c, Align al = LEFT, float tracking = 0);
     float measure(Style st, const std::string& utf8, float tracking = 0) const;

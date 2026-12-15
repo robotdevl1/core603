@@ -449,6 +449,20 @@ void Canvas::image_part(const Image& im, float x, float y, float w, float h, flo
     quad(x, y, x + w, y + h, u(fu0), v(fv0), u(fu1), v(fv1), tint, 0);
 }
 
+void Canvas::game_image(const Image& im, float gx, float gy, float gw, float gh, Color tint, bool flip) {
+    if (!im.ok) return;
+    const GameArea& a = game_area;
+    const float x0 = std::round(a.x + gx * a.k), y0 = std::round(a.y + gy * a.k);
+    const float x1 = std::round(a.x + (gx + gw) * a.k), y1 = std::round(a.y + (gy + gh) * a.k);
+    quad(x0, y0, x1, y1, flip ? im.u1 : im.u0, im.v0, flip ? im.u0 : im.u1, im.v1, tint, 3);
+}
+
+void Canvas::game_rect(float gx, float gy, float gw, float gh, Color c) {
+    const GameArea& a = game_area;
+    const float x0 = std::round(a.x + gx * a.k), y0 = std::round(a.y + gy * a.k);
+    rect(x0, y0, std::round(a.x + (gx + gw) * a.k) - x0, std::round(a.y + (gy + gh) * a.k) - y0, c);
+}
+
 const Canvas::Glyph* Canvas::glyph(const Face& f, uint32_t cp) const {
     int i = cp_index(cp);
     if (i < 0 || i >= int(f.glyphs.size())) i = cp_index('?');

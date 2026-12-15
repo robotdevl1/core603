@@ -1846,8 +1846,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     float slide = (1.0f - enter) * 28 * s;
     ACCENT = Color::hex(ACCENTS[std::clamp(settings->menu_colour, 0, 2)]);
     tab_hits.clear();
-    if (screen == COURSES) {   // its own background: Daytona's select under it is hidden
-        c.background();
+    if (screen == COURSES) {   // over Daytona's own select (over_game), the board running it under ours
+        if (!over_game) c.background();
         draw_courses(c, time);
         if (course_held) {
             c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, 1));

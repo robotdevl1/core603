@@ -62,6 +62,10 @@ public:
     const RenderSettings& output() const { return settings; }
     // the 2D layers' width for this output (496: 4:3; wider for widescreen)
     int layer_width() const;
+    // the 4:3 area the arcade picture (its 496x384 layers' middle) fills in
+    // the output, in output pixels (our course select draws at the game's
+    // pixels there: TECHNICAL 15 "Our course select in the window")
+    void game_area(float& x, float& y, float& w, float& h) const;
 
     // the 2D layers below and above the 3D: RGBA8 (0xAABBGGRR), layer_w x 384;
     // layer_w > 496 for widescreen (centred, the extra on both sides)

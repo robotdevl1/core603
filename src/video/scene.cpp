@@ -358,12 +358,14 @@ void Walker::block(uint32_t addr) {
                 }
             return v;
         }();
-        for (auto& [lo, hi] : hide)
-            if (rp == own_rp && addr >= lo && addr < hi) {
-                node_depth--;
-                if ((node[0] & 7) != 6) link(node[8 - off]);
-                return;
-            }
+        bool hidden = false;
+        for (auto& [lo, hi] : hide) hidden |= addr >= lo && addr < hi;
+        for (auto& [lo, hi] : s.hide) hidden |= addr >= lo && addr < hi;
+        if (hidden && rp == own_rp) {
+            node_depth--;
+            if ((node[0] & 7) != 6) link(node[8 - off]);
+            return;
+        }
         in_static = true;
         if (sections_out && rp == own_rp) (*sections_out)[uint64_t(top_node) << 32 | addr]++;
         // (not in priority-3 viewports: drawn over everything, the HUD's level;

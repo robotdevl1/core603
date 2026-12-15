@@ -283,7 +283,7 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
 }
 
 TileSrc TileSrc::of(const Model3& b) {
-    return {b.char_ram.data(), b.tile_ram.data(), b.palette_ram.data(), b.layer_priority, {b.layer_scroll[0], b.layer_scroll[1]}};
+    return {b.char_ram.data(), b.tile_ram.data(), b.palette_ram.data(), b.layer_priority, {b.layer_scroll[0], b.layer_scroll[1]}, 0, {}};
 }
 
 void TileMem::copy_from(const Model3& b) {
@@ -637,8 +637,22 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
     for (int i = 0; i < 4; i++) {
         int layer = order[i];
         bool layer_above = (b.layer_priority & (1 << layer)) != 0;
-        if (layer_above != above) continue;
-        if (width <= W) { draw_layer(b, pal32.data(), layer, rgba, width, 0, 512, moving_rows); continue; }
+        if (layer_above != above || (b.layers_off & (1 << layer))) continue;
+        const bool cut = b.cut.layer == layer;
+        auto cut_out = [&](uint32_t* p) {   // the rectangle left out (our course select)
+            const int ox = (width - W) / 2;
+            for (int y = std::max(0, b.cut.y0); y < std::min(H, b.cut.y1); y++)
+                for (int x = std::max(0, b.cut.x0 + ox); x < std::min(width, b.cut.x1 + ox); x++) p[size_t(y) * width + x] = 0;
+        };
+        if (width <= W && !cut) { draw_layer(b, pal32.data(), layer, rgba, width, 0, 512, moving_rows); continue; }
+        if (width <= W) {
+            thread_local std::vector<uint32_t> t;
+            t.assign(size_t(width) * H, 0);
+            draw_layer(b, pal32.data(), layer, t.data(), width, 0, 512, moving_rows);
+            cut_out(t.data());
+            for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = t[i];
+            continue;
+        }
         // widescreen: the sides go on with the tile map, unless its hidden
         // columns (496-511) look nothing like the picture's own edges (the
         // title screen keeps black and magenta there): then the picture
@@ -664,6 +678,7 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
                     if (moving_rows[y]) std::copy(first.begin() + size_t(y) * width, first.begin() + size_t(y + 1) * width, t.begin() + size_t(y) * width);
         }
         wide_sides(t.data(), width, row_lsx, !made);
+        if (cut) cut_out(t.data());
         for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = t[i];
     }
 }

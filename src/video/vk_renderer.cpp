@@ -536,6 +536,16 @@ static bool backdrop_width(const Scene& sc, const SceneInstance& in, float sx, f
     return x1 * kx < 1.0f || x0 * kx > -1.0f;   // only if it does not already fill the wide picture
 }
 
+void VkRenderer::game_area(float& x, float& y, float& w, float& h) const {
+    const float W = float(settings.width), H = float(settings.height);
+    w = std::min(W, H * 4.0f / 3.0f);
+    h = settings.widescreen ? H : std::min(H, W * 3.0f / 4.0f);
+    if (!settings.widescreen) w = h * 4.0f / 3.0f;
+    if (settings.zoom < 0.999f) { h = std::min(H, W * 3.0f / 4.0f) * settings.zoom; w = h * 4.0f / 3.0f; }
+    x = (W - w) * 0.5f;
+    y = (H - h) * 0.5f;
+}
+
 int VkRenderer::layer_width() const {
     if (!settings.widescreen) return 496;
     double a = double(settings.width) / settings.height;
@@ -888,12 +898,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (settings.widescreen && settings.max_aspect > 0 && W > H * settings.max_aspect) bw = std::max(H * 4.0f / 3.0f, H * settings.max_aspect);
     const float bx = (W - bw) * 0.5f;
     // the 4:3 area the arcade picture fills, centred
-    float area_w = std::min(W, H * 4.0f / 3.0f);
-    float area_h = settings.widescreen ? H : std::min(H, W * 3.0f / 4.0f);
-    if (!settings.widescreen) area_w = area_h * 4.0f / 3.0f;
+    float ax, ay, area_w, area_h;
+    game_area(ax, ay, area_w, area_h);
     const bool zoomed = settings.zoom < 0.999f;
-    if (zoomed) { area_h = std::min(H, W * 3.0f / 4.0f) * settings.zoom; area_w = area_h * 4.0f / 3.0f; }
-    float ax = (W - area_w) * 0.5f, ay = (H - area_h) * 0.5f;
     float kx = area_w / 496.0f, ky = area_h / 384.0f;
     VkViewport full{0, 0, W, H, 0, 1};
     VkRect2D full_sc{{0, 0}, {uint32_t(settings.width), uint32_t(settings.height)}};

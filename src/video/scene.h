@@ -113,6 +113,10 @@ struct Scene {
     // but for the course map, flipped about its own middle
     bool mirror = false;
     bool corners_blue = false;        // PE's course select: the corners around BEGINNER blue (DomeChoice)
+    // culling-RAM ranges [lo, hi) not drawn this frame (our course select over
+    // Daytona's: its checker, turning car and red bracket; TECHNICAL 15
+    // "PE's course select: nodes, timer, badges, the car select's map")
+    std::vector<std::pair<uint32_t, uint32_t>> hide;
     bool car_corners_blue = false;    // PE's car select: its frame blue (START held on SB grafted: a special car; scud_graft::Hook::special_asked)
     // objects of our own drawn with the dome's memories at world matrices (the
     // bowling pins, scud_bowling.h); the pack's recorded objects of node

@@ -18,6 +18,11 @@ struct TileSrc {
     const uint8_t* palette_ram;   // 128 KB
     uint16_t layer_priority;
     uint64_t layer_scroll[2];
+    // our course select over Daytona's (TECHNICAL 15 "Our course select in
+    // the window"): layers not drawn (bit per layer), and a rectangle of one
+    // layer left out (arcade pixels, x0 <= x < x1, y0 <= y < y1; layer -1 none)
+    uint8_t layers_off = 0;
+    struct Cut { int layer = -1; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; } cut;
     static TileSrc of(const Model3& b);
 };
 
@@ -26,8 +31,10 @@ struct TileMem {
                          palette_ram = std::vector<uint8_t>(0x20000);
     uint16_t layer_priority = 0;
     uint64_t layer_scroll[2] = {};
+    uint8_t layers_off = 0;   // as TileSrc's (set by the game thread, not by copy_from)
+    TileSrc::Cut cut;
     void copy_from(const Model3& b);
-    TileSrc src() const { return {char_ram.data(), tile_ram.data(), palette_ram.data(), layer_priority, {layer_scroll[0], layer_scroll[1]}}; }
+    TileSrc src() const { return {char_ram.data(), tile_ram.data(), palette_ram.data(), layer_priority, {layer_scroll[0], layer_scroll[1]}, layers_off, cut}; }
 };
 
 struct TileGen {

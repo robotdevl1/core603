@@ -91,6 +91,9 @@ public:
     // or the time runs out
     void show_courses(float seconds = 20);
     bool on_courses() const { return screen == COURSES; }
+    // the time left on Daytona's own select timer under ours (the board runs
+    // it; TECHNICAL 15 "Our course select in the window"): picked at 0
+    void courses_left(float seconds) { course_time = t_screen + seconds; }
     int course = 0;
     // Scud's "reverse" (a mirror, TECHNICAL 15): the caller sets course_start
     // each frame while the cabinet's START is held (and course_start_shown,
