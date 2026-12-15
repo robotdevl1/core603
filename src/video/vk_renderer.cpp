@@ -1093,7 +1093,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (ui_n) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on ? pipe_ui_1x : pipe_ui);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
-        UiPC pc{{W, H}, ui->time, 0};
+        UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0};   // the menus laid out at the window's size
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &zero);
         uint32_t first = 0;

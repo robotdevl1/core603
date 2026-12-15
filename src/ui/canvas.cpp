@@ -339,6 +339,7 @@ void Canvas::begin(float t) {
     out.time = t;
     out.background = 0;
     out.game_desat = 0;
+    out.width = W(); out.height = H();
     clip_on = false;
     time = t;
     fade = 1.0f;

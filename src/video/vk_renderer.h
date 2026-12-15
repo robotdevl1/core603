@@ -27,6 +27,7 @@ struct UiFrame {
     float time = 0;
     float background = 0;        // > 0: the animated background under everything, this opaque
     float game_desat = 0;        // the game's picture this much towards grey (0..1: the pause menu)
+    float width = 0, height = 0; // the menus' own size (their pixels mapped onto the picture); 0: the picture's
 };
 
 struct RenderSettings {
