@@ -133,6 +133,9 @@ struct Scene {
     int player_toy = -1;
     // the rocket special boosting (scud_graft::Hook::boosting): its flame
     // drawn with it (DomePack::TOY_FLAME, a frame of it each picture)
+    // the race is over (PE's game mode 0x105005 at 0x12 on: GOAL!, the
+    // results): the goal's orbit round the player's toy pushed out (TECHNICAL 15)
+    bool player_toy_goal = false;
     bool player_boost = false;
     // Scud's LED lap board on a grafted course (DomePack::board_now): the
     // player's laps done, plus one past half the lap (-1: the board as

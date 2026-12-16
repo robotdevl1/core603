@@ -77,6 +77,7 @@ uint32_t toy_build = 0;   // pictures built (Scene::build)
 // the camera shift (Walker::viewport): where Daytona's own camera has it
 float player_toy_at[3] = {0, 0, 0};
 uint32_t player_toy_build = ~0u;
+bool player_toy_pushed = false;   // this viewport's eye pushed out from the player's toy (the goal's orbit): it is never hidden
 // viewports (their first nodes) found holding the player's car, this picture
 // and the last: PE's fence range is not given to a pack there (the Hornet's
 // parts are loaded into it: bug 23, TECHNICAL 15 "The Hornet's body on Scud's courses")
@@ -810,7 +811,7 @@ void Walker::draw_toy(int car) {
         for (int j = 0; j < 3; j++) player_toy_at[j] = v.m[3][j] - coord.m[3][j];
         static const bool print_at = getenv("M3_PRINT_PLAYER_TOY") != nullptr;   // debug: where the player's toy is, the camera's shift
         const float* e = dome->toy_cam.size() == 256 * 3 ? &dome->toy_cam[size_t(s.player_toy & 255) * 3] : nullptr;
-        if (print_at) fprintf(stderr, "player toy %u: at %.2f %.2f %.2f, shift %.2f %.2f, Scud's camera %.2f %.2f %.2f\n", toy_build, player_toy_at[0], player_toy_at[1], player_toy_at[2], coord.m[3][1], coord.m[3][2],
+        if (print_at) fprintf(stderr, "player toy %u (frame %llu): at %.2f %.2f %.2f, shift %.2f %.2f, Scud's camera %.2f %.2f %.2f\n", toy_build, (unsigned long long)s.board_frame, player_toy_at[0], player_toy_at[1], player_toy_at[2], coord.m[3][1], coord.m[3][2],
                               e ? e[0] : 0.f, e ? e[1] : 0.f, e ? e[2] : 0.f);
         player_toy_build = toy_build;
     }
@@ -834,7 +835,7 @@ void Walker::draw_toy(int car) {
     // not drawn (Daytona's car is left out all the same): the eye would be inside it
     if (car == 0) {
         const float* q = player_toy_at;
-        if (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] < 9.0f) from = to;
+        if (!player_toy_pushed && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] < 9.0f) from = to;
     }
     // the rocket boosting: one of its flame's frames, a new one each picture
     // (Scud's: frame & 7, in node order backwards), in the rocket's axes
@@ -1272,11 +1273,22 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     // camera goes where Scud's chase camera sits for that toy (up and back
     // for the bus, nearer for the cat), from where the toy was the picture
     // before; the HUD's viewports (priority 3) stay
+    player_toy_pushed = false;
     if (pri < 3 && s.player_toy >= 0 && dome && dome->toy_cam.size() == 256 * 3 && player_toy_build + 2 >= toy_build && player_toy_build != ~0u) {
         const float* e = &dome->toy_cam[size_t(s.player_toy & 255) * 3];
         const float* q = player_toy_at;
         const float d = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-        if (q[2] < 0 && d > 3.0f && d < 12.0f && e[2] > 1.0f) {
+        if (s.player_toy_goal && q[2] < 0 && d > 0.05f && d < 12.0f && e[2] > 1.0f) {
+            // the goal's orbit (GOAL! on; Daytona's camera circles its car 1.6-5.1
+            // away): the eye pushed out along its line to the toy, the orbit as
+            // much wider as Scud's chase camera is for that toy, never nearer
+            // than 0.85 of that camera's distance nor 3 (the bus is 9.6 long,
+            // 3.4 tall, the tank 3.7 long: the eye was inside them)
+            const float scud = std::sqrt(e[1] * e[1] + e[2] * e[2]);
+            const float k = std::max(std::max(1.0f, scud / 4.25f), std::max(3.0f, 0.85f * scud) / d);
+            for (int j = 0; j < 3; j++) coord.m[3][j] = (k - 1) * q[j];
+            player_toy_pushed = true;
+        } else if (!s.player_toy_goal && q[2] < 0 && d > 3.0f && d < 12.0f && e[2] > 1.0f) {
             // Daytona's far chase (VIEW4, ~6.6 away; the near one ~4.2) as much farther
             const float k = std::max(1.0f, d / 4.25f);
             coord.m[3][1] = k * e[1] - q[1];   // (y grows downward here)
