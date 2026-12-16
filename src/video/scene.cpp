@@ -83,6 +83,10 @@ uint32_t player_toy_build = ~0u;
 uint32_t car_tops[2][4] = {};
 constexpr uint32_t TOY_KEEP = 8;      // pictures a car the game left out keeps its toy
 constexpr float TOY_KEEP_NEAR = 40;   // ... within this of the eye
+constexpr float TOY_BODY_UP = 0.16f;  // Daytona's car body: this far above its place (+ a crash clip's lift)
+constexpr float TOY_BODY_ASIDE = 0.08f;   // ... within this in x, z: an AI car's (<= 0.06, in a flip; smoke at the body's height from 0.118)
+constexpr float TOY_BODY_ASIDE_0 = 0.13f; // the player's (its body shakes 0.1 aside; smoke from 0.165)
+constexpr float TOY_BODY_NEAR = 0.1f;     // ... and in height
 
 // The player's car shadow (TECHNICAL 5d): the game's own shadow node, learnt
 // from the AI cars' (a display-list node whose matrix is the car's with its
@@ -175,6 +179,7 @@ struct Walker {
     bool toy_parent_ok = false;  // toy_parent: this viewport's world -> view (where its AI cars were)
     Mat toy_parent{};
     void draw_lost_toys();
+    void toy_drawn_at(int n, const Mat& own, const Mat& parent);
     bool player_shadow_done = false;   // the player's car has its shadow this walk (the game's or ours)
     // light along the track (TECHNICAL 5d "Light along the track"): with a
     // Scud pack (below the HUD's viewports), Daytona's cars take the probes' light at
@@ -522,22 +527,35 @@ void Walker::block(uint32_t addr) {
                 rigid = std::fabs(dot(a, a) / l - 1.0f) < 0.05f;
                 for (int b = a + 1; b < 3 && rigid; b++) rigid = std::fabs(dot(a, b)) / l < 0.05f;
             }
-            // the player's special: only at the body's own node (the car's
-            // matrix, at its place); others there (0x800dac 0.44 aside, 0x800eba
-            // placed without a rotation) are hidden but carry no toy
-            // (TECHNICAL 15 "SB's special drawn twice")
-            if (n == 0 && s.player_toy >= 0) {
-                const float dx = own.m[3][0] - s.toy_cars[0], dz = own.m[3][2] - s.toy_cars[2];
-                if (moved_only || dx * dx + dz * dz > 0.2f * 0.2f) rigid = false;
-            }
+            // the toy goes only on the body's own node: at the car's place (x,
+            // z) now or a picture ago, 0.16 above it plus the lift of a crash
+            // clip (bowling::car_lifts). Others there are hidden but carry no
+            // toy: smoke puffs (rigid, turned, up to ~3 above, 0.04-0.6 aside)
+            // listed before the body made it jump and turn for a picture (TECHNICAL
+            // 15 "The toys turning and jumping"); the player's 0x800dac / 0x800eba
+            // ("SB's special drawn twice"). A car with no body this picture keeps
+            // its toy from the last (draw_lost_toys).
             if (rigid && n >= 0 && n < 64 && !(toys_drawn >> n & 1)) {
-                toys_drawn |= 1ull << n;
-                draw_toy(n);
-                ToyMemo& tm = toy_memo[n];
-                for (int r = 0; r < 4; r++)
-                    for (int c = 0; c < 3; c++) tm.m[r * 3 + c] = own.m[r][c] - (r == 3 ? s.toy_cars[size_t(n) * 6 + c] : 0.0f);
-                tm.build = toy_build; tm.ok = true;
-                toy_parent = stack[sp - 1]; toy_parent_ok = true;
+                bool body = false;
+                for (int e = 0; e < 2 && !body; e++) {
+                    const float* p = &s.toy_cars[size_t(n) * 6 + size_t(e) * 3];
+                    const float lift = s.toy_lifts.size() > size_t(n) * 2 + 1 ? s.toy_lifts[size_t(n) * 2 + size_t(e)] : 0.0f;
+                    const float ex = own.m[3][0] - p[0], ez = own.m[3][2] - p[2], up = own.m[3][1] - p[1] - TOY_BODY_UP - lift;
+                    const float aside = n == 0 ? TOY_BODY_ASIDE_0 : TOY_BODY_ASIDE;
+                    body = ex * ex + ez * ez < aside * aside && std::fabs(up) < TOY_BODY_NEAR;
+                }
+                static const bool print_body = getenv("M3_PRINT_TOY_BODY") != nullptr;   // debug: each rigid node at a toy's car: taken as its body or not
+                if (print_body) {
+                    const float* p = &s.toy_cars[size_t(n) * 6];
+                    const float lift = s.toy_lifts.size() > size_t(n) * 2 ? s.toy_lifts[size_t(n) * 2] : 0.0f;
+                    fprintf(stderr, "toy body f%llu: car %d dl %06x %s aside %.3f up %.2f lift %.2f node %.3f %.3f now %.3f %.3f last %.3f %.3f\n", (unsigned long long)s.board_frame, n, addr, body ? "body" : "not ",
+                            std::sqrt((own.m[3][0] - p[0]) * (own.m[3][0] - p[0]) + (own.m[3][2] - p[2]) * (own.m[3][2] - p[2])), own.m[3][1] - p[1] - TOY_BODY_UP, lift, own.m[3][0], own.m[3][2], p[0], p[2], p[3], p[5]);
+                }
+                if (body && !moved_only) {
+                    toys_drawn |= 1ull << n;
+                    draw_toy(n);
+                    toy_drawn_at(n, own, stack[sp - 1]);
+                }
             }
             sp--;
             tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
@@ -750,6 +768,16 @@ void Walker::draw_lost_toys() {
         sp--;
     }
     node_depth = save_depth;
+}
+
+void Walker::toy_drawn_at(int n, const Mat& own, const Mat& parent) {
+    static const bool print = getenv("M3_PRINT_TOY_YAW") != nullptr;   // debug: each toy's yaw and place where drawn
+    if (print) fprintf(stderr, "toy yaw %u: car %d yaw %.1f at %.2f %.2f %.2f\n", toy_build, n, std::atan2(own.m[2][0], own.m[2][2]) * 57.3f, own.m[3][0], own.m[3][1], own.m[3][2]);
+    ToyMemo& tm = toy_memo[n];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 3; c++) tm.m[r * 3 + c] = own.m[r][c] - (r == 3 ? s.toy_cars[size_t(n) * 6 + c] : 0.0f);
+    tm.build = toy_build; tm.ok = true;
+    toy_parent = parent; toy_parent_ok = true;
 }
 
 // a toy at the car's matrix (stack[sp]): the recorded car's parts (TECHNICAL 15)

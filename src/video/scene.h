@@ -127,6 +127,7 @@ struct Scene {
     // each, by car number, 0 the player's); with a dome pack holding toys,
     // the AI cars found at these places are drawn as its recorded cars
     std::vector<float> toy_cars;   // 6 floats a car: x, y, z now, x, y, z a picture ago (bowling::car_places)
+    std::vector<float> toy_lifts;  // 2 floats a car: Daytona's crash clip's lift now, a picture ago (bowling::car_lifts)
     // the player's car (0) drawn as this toy kind too (SB's special cars:
     // scud_graft::Hook::special_now; the pack's kinds 0 bus .. 3 rocket); -1 Daytona's own
     int player_toy = -1;

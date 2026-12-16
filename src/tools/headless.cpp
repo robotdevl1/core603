@@ -1040,10 +1040,11 @@ int main(int argc, char** argv) {
             if (bowling_on) { bowling.objects(scene.objects); scene.objects_hide = m3::bowling::PIN_NODE; }
             if (scene.dome) scene.dome->track_at(board->frame, scene.objects);   // SB's cat and rat, on their own clock
             scene.toy_cars.clear();
+            scene.toy_lifts.clear();
             static const bool no_toys = getenv("M3_NO_TOYS") != nullptr;   // debug: Daytona's own AI cars on SB
-            static std::vector<float> toy_last;
-            if (bowling_on && !no_toys) m3::bowling::car_places(*board, scene.toy_cars, toy_last);
-            else toy_last.clear();   // SB's toys in place of the AI cars
+            static std::vector<float> toy_last, lift_last;
+            if (bowling_on && !no_toys) { m3::bowling::car_places(*board, scene.toy_cars, toy_last); m3::bowling::car_lifts(*board, scene.toy_lifts, lift_last); }
+            else { toy_last.clear(); lift_last.clear(); }   // SB's toys in place of the AI cars
             static std::vector<float> player_last;   // the player's car's place at the last picture (its shadow)
             if (board->cfg.step >= 0x20) m3::bowling::car_places(*board, scene.player_car, player_last, 1);
             else { scene.player_car.clear(); player_last.clear(); }
