@@ -232,7 +232,7 @@ private:
     bool pad_hints = false;
     float music_fade = 0;
     float frame_dt = 0;
-    float slider_x = 0, slider_w = 0, choice_x = 0, choice_w = 0; // last frame's widgets (mouse)
+    float slider_x = 0, slider_w = 0, choice_x = 0, choice_w = 0, play_arrows_x = 0, play_arrows_w = 0; // last frame's widgets (mouse; play_arrows: the main menu's Play, its game name and arrows)
     int capture = -1;               // the Controls row waiting for a key or button
     int free_play_off = 1;          // the coin setting to go back to when free play is turned off (Daytona 2)
     int scud_free_play_off = 1;     // the same for Scud Race Plus

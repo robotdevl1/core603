@@ -174,11 +174,15 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         if (key == main_key) return main_dyn;
         main_key = key;
         main_dyn.clear();
+        // more than one game: Play is the game's choice (left / right pick
+        // the game, Enter / A / Start play it); one game: a plain button
         for (const Item& i : main_items) {
+            if (i.id == PLAY && games.size() > 1) {
+                main_dyn.push_back({"Play", std::string(is_scud() ? GAME_HELP_SCUD : both ? GAME_HELP_BOTH : GAME_HELP_DAYTONA) + "\n" + (free ? PLAY_FREE_HELP : PLAY_HELP), CHOICE, GAME});
+                continue;
+            }
             main_dyn.push_back(i);
             if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
-            if (i.id == PLAY && games.size() > 1)
-                main_dyn.push_back({"Game", is_scud() ? GAME_HELP_SCUD : both ? GAME_HELP_BOTH : GAME_HELP_DAYTONA, CHOICE, GAME});
         }
         return main_dyn;
     }
@@ -536,7 +540,12 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         return Request::ArcadeChanged;
     }
     case GAME: case SCUD_COUNTRY: case SCUD_LAPS: {
-        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        if (it.id == GAME) {   // the main menu's Play: a click on its arrows or left / right change the game; else play it
+            if (mx >= 0 && play_arrows_w > 0 && mx >= play_arrows_x && mx < play_arrows_x + play_arrows_w)
+                dir = mx < play_arrows_x + play_arrows_w * 0.5f ? -1 : 1;
+            if (!dir) { out_req = Request::Play; out_t = 0; return Request::None; }
+        }
+        if (it.id != GAME && mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         if (!dir) dir = 1;
         if (it.id == SCUD_COUNTRY) {
             settings->scud.country = (std::clamp(settings->scud.country, 0, 2) + dir + 3) % 3;
@@ -778,7 +787,7 @@ Request FrontEnd::update(float dt, const Input& in) {
             break;
         }
         case Nav::Accept:
-            if (item.kind != SLIDER) r = activate(item, 1);
+            if (item.kind != SLIDER) r = activate(item, item.id == GAME ? 0 : 1);   // (Play: plays)
             break;
         case Nav::Back: back(); break;
         default: break;
@@ -1013,6 +1022,7 @@ void FrontEnd::draw_list(Canvas& c, float x0, float y0, float alpha) {
     const auto& it = items();
     float item_h = 70 * s, pill_w = 470 * s, pill_h = 58 * s;
     hits.clear();
+    play_arrows_w = 0;
     float sel_y = y0 + float(sel) * item_h;
     if (hl_y < 0) hl_y = sel_y;
     hl_y = approach(hl_y, sel_y, 22.0f, dt);
@@ -1033,7 +1043,9 @@ void FrontEnd::draw_list(Canvas& c, float x0, float y0, float alpha) {
             float vy = y + (pill_h - c.line_h(BODY)) * 0.5f;
             std::string v = value_text(it[i]);
             if (int(i) == sel) v = "\u2039  " + v + "  \u203A";
-            c.text(BODY, x0 - 30 * s + pill_w - 22 * s, vy, v, ACCENT.alpha((0.7f + 0.3f * a) * alpha), RIGHT);
+            const float vr = x0 - 30 * s + pill_w - 22 * s;
+            c.text(BODY, vr, vy, v, ACCENT.alpha((0.7f + 0.3f * a) * alpha), RIGHT);
+            if (it[i].id == GAME && int(i) == sel) { play_arrows_w = c.measure(BODY, v); play_arrows_x = vr - play_arrows_w; }
         }
         hits.push_back(Hit{x0 - 30 * s, y, pill_w, item_h - 4 * s, int(i)});
     }
@@ -1772,7 +1784,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     if (!wide) game_panel(c, lx, py, lwid, ph, enter);
     if (!on_page) hits.clear();
     if (on_page) tab_hits.clear();
-    if (!on_page) choice_w = 0;   // the Game row: a click steps it on
+    if (!on_page) { choice_w = 0; play_arrows_w = 0; }   // Play's arrows: set again where they are drawn
     float yy = py + std::round((ph - row_h * float(prow.size())) * 0.5f);
     for (size_t i = 0; i < prow.size() && !wide; i++) {
         const bool on = int(i) == psel;
@@ -1824,6 +1836,10 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
             c.game_text(GAME_ROW, rx + 2 * cw, hy, "◀", WHITE.alpha(enter));
             c.game_text(GAME_ROW, rx + 4 * cw, hy, v, AMBER.alpha(enter));
             c.game_text(GAME_ROW, rx + float(chars(v) + 5) * cw, hy, "▶", WHITE.alpha(enter));
+            if (cur->id == GAME && !on_page) {   // the arrows and the name: a click changes the game
+                play_arrows_x = rx + 2 * cw; play_arrows_w = float(chars(v) + 4) * cw;
+                hits.push_back(Hit{play_arrows_x, hy, play_arrows_w, gh, psel});
+            }
             hy += gh + 24 * s;
         }
         for (const std::string& line : wrap(cur->hint, int((rw - 4 * cw) / float(8 * kh)))) {
@@ -1856,7 +1872,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     else {
         keys = "↑↓ MOVE   ";
         if (adjust) keys += "◀▶ CHANGE   ";
-        keys += pad_hints ? "A SELECT   B BACK" : "ENTER SELECT   ESC BACK";
+        const bool play_row = sel < int(items().size()) && items()[size_t(sel)].id == GAME;
+        keys += pad_hints ? (play_row ? "A PLAY   B BACK" : "A SELECT   B BACK") : (play_row ? "ENTER PLAY   ESC BACK" : "ENTER SELECT   ESC BACK");
         if (!pages().empty()) keys += pad_hints ? "   L1/R1 PAGE" : "   Q/E PAGE";
     }
     c.game_text(GAME_HINT, hx, keys_y, keys, GREY.alpha(enter));
