@@ -1,0 +1,14 @@
+diff --git a/mir-aarch64.h b/mir-aarch64.h
+index a036ded3..f9fb4b18 100644
+--- a/mir-aarch64.h
++++ b/mir-aarch64.h
+@@ -46,7 +46,8 @@ static inline int target_hard_reg_type_ok_p (MIR_reg_t hard_reg, MIR_type_t type
+ 
+ static inline int target_fixed_hard_reg_p (MIR_reg_t hard_reg) {
+   assert (hard_reg <= MAX_HARD_REG);
+-#if defined(__APPLE__)
++#if defined(__APPLE__) || defined(__ANDROID__)
++  /* x18 is the platform register: Apple's, and Android's shadow call stack */
+   if (hard_reg == R18_HARD_REG) return TRUE;
+ #endif
+   return (hard_reg == R29_HARD_REG /*FP*/ || hard_reg == SP_HARD_REG
