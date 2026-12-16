@@ -30,7 +30,7 @@ const char* const GAME_BOTH = "Daytona USA 2 + Scud";   // the main menu's Game:
 // the Game row's text for each game (lines kept by wrap)
 const char* const GAME_HELP_DAYTONA = "Daytona USA 2: Power Edition, the arcade game. Optional: Battle on the Edge's indoor dome as the beginner course.\nNeeds: dayto2pe.zip\nThe dome: daytona2.zip";
 const char* const GAME_HELP_SCUD = "Scud Race Plus, the original arcade game, with enhanced lighting (Settings).\nNeeds: scudplus.zip, scud.zip";
-const char* const GAME_HELP_BOTH = "Scud Race's courses in Daytona USA 2's arcade engine: Scud's scenery with Daytona's cars, mirror courses and secrets.\nNeeds: dayto2pe.zip, scudplus.zip, scud.zip";
+const char* const GAME_HELP_BOTH = "Scud Race's courses in Daytona USA 2's arcade engine: Scud's scenery with Daytona's cars and mirror courses.\nNeeds: dayto2pe.zip, scudplus.zip, scud.zip";
 const uint32_t ACCENTS[3] = {0xFFFF00, 0x00A5FF, 0xFF0000};
 const Color INK = Color::hex(0xF4F1EA);
 const Color PANEL = Color::hex(0x0B1222, 0.74f);
