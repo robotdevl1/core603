@@ -677,6 +677,9 @@ void Walker::draw_dome() {
             inst_light = vl && dome->vlight_first[i + 1] > dome->vlight_first[i] ? &dome->vlight[size_t(dome->vlight_first[i]) * 8] : nullptr;
             inst_polys = vl ? dome->vlight_first[i + 1] - dome->vlight_first[i] : 0;
             poly_n = 0;
+            // MEDIUM's stone head stands under the hall's roof: the bake took its light to a third,
+            // where Scud lights it fully (TECHNICAL 5d "The head left out of the baked light")
+            if (dome->sections[i] == SCUD_MEDIUM_HEAD) inst_light = nullptr;
             block(dome->sections[i]);
         }
         inst_light = nullptr;

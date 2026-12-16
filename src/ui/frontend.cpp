@@ -27,6 +27,10 @@ namespace {
 Color ACCENT = Color::hex(0xFF0000);   // the menu colour (settings), set as each frame is drawn
 // yellow, blue, red: Daytona USA 2's logo's (its flag's yellow and sky blue, the "2"'s red)
 const char* const GAME_BOTH = "Daytona USA 2 + Scud";   // the main menu's Game: Daytona with Scud's courses
+// the Game row's text for each game (lines kept by wrap)
+const char* const GAME_HELP_DAYTONA = "Daytona USA 2: Power Edition, the arcade game. Optional: Battle on the Edge's indoor dome as the beginner course.\nNeeds: dayto2pe.zip\nThe dome: daytona2.zip";
+const char* const GAME_HELP_SCUD = "Scud Race Plus, the original arcade game, with enhanced lighting (Settings).\nNeeds: scudplus.zip, scud.zip";
+const char* const GAME_HELP_BOTH = "Scud Race's courses in Daytona USA 2's arcade engine: Scud's scenery with Daytona's cars, mirror courses and secrets.\nNeeds: dayto2pe.zip, scudplus.zip, scud.zip";
 const uint32_t ACCENTS[3] = {0xFFFF00, 0x00A5FF, 0xFF0000};
 const Color INK = Color::hex(0xF4F1EA);
 const Color PANEL = Color::hex(0x0B1222, 0.74f);
@@ -165,7 +169,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         // the Game row with more than one game; Link play is Daytona 2's for now
         // Play's line: free play (the default) or a coin first
         const bool free = is_scud() ? settings->scud.free_play() : settings->game.free_play();
-        int key = int(games.size() > 1) | int(is_scud()) << 1 | int(free) << 2;
+        const bool both = !is_scud() && settings->scud_courses && have_scud();
+        int key = int(games.size() > 1) | int(is_scud()) << 1 | int(free) << 2 | int(both) << 3;
         if (key == main_key) return main_dyn;
         main_key = key;
         main_dyn.clear();
@@ -173,7 +178,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
             main_dyn.push_back(i);
             if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
             if (i.id == PLAY && games.size() > 1)
-                main_dyn.push_back({"Game", "Which arcade game: the board starts it behind the menu. Its saves and options are its own. Daytona USA 2 + Scud: Daytona with Scud Race's five courses on its select, raced in Scud's scenery (not linked; made from scud.zip once; their laps: Scud Race's Game options).", CHOICE, GAME});
+                main_dyn.push_back({"Game", is_scud() ? GAME_HELP_SCUD : both ? GAME_HELP_BOTH : GAME_HELP_DAYTONA, CHOICE, GAME});
         }
         return main_dyn;
     }
@@ -1204,7 +1209,11 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
         c.rect(x + w - 12 * s, ty + 14 * s, 4 * s, th - 28 * s, Color(1, 1, 1, 0.22f * alpha), 2 * s);
     }
     if (sel < int(it.size()) && !it[size_t(sel)].hint.empty())
-        c.text(SMALL, x + 8 * s, y + total + 22 * s, it[size_t(sel)].hint, INK.alpha(0.62f * alpha));
+    {
+        std::string h = it[size_t(sel)].hint;   // one line here: wrap's line breaks as spaces
+        std::replace(h.begin(), h.end(), '\n', ' ');
+        c.text(SMALL, x + 8 * s, y + total + 22 * s, h, INK.alpha(0.62f * alpha));
+    }
 }
 
 namespace {
@@ -1468,6 +1477,7 @@ std::vector<std::string> wrap(const std::string& s, int n) {
     };
     for (char ch : s) {
         if (ch == ' ') flush_word();
+        else if (ch == '\n') { flush_word(); out.push_back(line); line.clear(); }
         else word += ch;
     }
     flush_word();
