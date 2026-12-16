@@ -159,8 +159,13 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
                     // IS BACK's word landing) is not one: drawn as 4:3,
                     // through its stencil, with no offset (TECHNICAL 11
                     // "Only marquees are drawn whole")
-                    constexpr int MARQUEE_RUN = 8;
-                    const bool same = m.last >= 0 && m.step && std::abs(d - m.step) <= 2;
+                    // Exactly the step (or 2-3 of them: pictures the window
+                    // skipped): car select's plate eases by 5, 5, 5, 5, 4, 4,
+                    // 4, 3, which a +-2 match took for a marquee after a few
+                    // moves (TECHNICAL 11 "Only marquees are drawn whole")
+                    constexpr int MARQUEE_RUN = 12;
+                    const int sd = d > 256 ? d - 512 : d, ss = m.step > 256 ? m.step - 512 : m.step;
+                    const bool same = m.last >= 0 && ss && sd % ss == 0 && sd / ss >= 1 && sd / ss <= 3;
                     if (same) { if (++m.run >= MARQUEE_RUN) m.marquee = true; }
                     else if (m.marquee && m.moving && m.last >= 0)
                         m.offset = (m.offset + m.last + m.step - lsx) & 0x1ff;   // a jump: the copies go on where they were going
