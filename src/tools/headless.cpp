@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
             std::vector<std::string> paths(argv + i + 1, argv + argc);
             // none given: roms/, then the other programs' folders (as the window)
             const bool dflt = paths.empty();
-            if (dflt) paths.push_back("roms");
+            if (dflt && std::filesystem::is_directory("roms")) paths.push_back("roms");   // a missing roms/ is no error
             return import_roms(root, paths, dflt ? m3::roms::common_folders() : std::vector<std::string>{});
         }
         else if (a == "--course-pictures") course_pics = next();   // stage 11 B: Scud's five course pictures into DIR
