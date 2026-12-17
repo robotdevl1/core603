@@ -13,6 +13,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,15 @@ public:
     // one video frame of the board; wheel: 0x00 full left .. 0x80 .. 0xFF full right
     void run_frame(double frame_hz, uint8_t wheel);
     uint8_t reply() const { return reply_; }
+    // the game cannot see the reply (the default: M3_DRIVE_REPLY off), so it
+    // does not wait for the board's start-up; commands it sends then, other
+    // than the start-up's own CB / C1, are held and given once the board is
+    // ready, a few frames apart, as a game that saw the reply would send them
+    // (TECHNICAL 9c6). Set by the main board.
+    bool hold_startup = false;
+    // the program's start-up is over: its reply has shown 0xCC (ready) and
+    // left it (frame 649 in Daytona), or 2000 frames have passed
+    bool ready() const { return ready_; }
 
     // the motor's last outputs (control port, data port)
     uint8_t motor_ctl = 0xff, motor_data = 0xff;
@@ -69,6 +79,9 @@ private:
     std::array<uint8_t, 0x2000> ram{};
     z80 cpu{};
     uint8_t latch = 0xff, reply_ = 0xff;
+    bool saw_ready = false, ready_ = false;
+    std::deque<uint8_t> held;       // commands held during the start-up (hold_startup)
+    int held_gap = 0;               // frames until the next held command goes into the latch
     uint8_t wheel_pos = 0x80;
     uint8_t adc_port = 0;           // the ADC channel asked for (0x24-0x27) and the bit to give
     int adc_bit = 0;

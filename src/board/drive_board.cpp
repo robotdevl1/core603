@@ -28,6 +28,9 @@ void DriveBoard::reset() {
     last_out.fill(-1);
     seen_in.fill(false);
     latch = reply_ = 0xff;
+    saw_ready = ready_ = false;
+    held.clear();
+    held_gap = 0;
     motor_ctl = motor_data = 0xff;
     torque_raw = 0x80; gain_raw = reg_fd = 0; idle = true;
     for (uint8_t& s : sub) s = 0;
@@ -46,9 +49,18 @@ void DriveBoard::reset() {
 }
 
 void DriveBoard::command(uint8_t v) {
+    commands++;
+    // a game that does not see the reply: hold what comes before the board is
+    // ready (TECHNICAL 9c6), and what comes after while older ones still wait
+    if (hold_startup && ((!ready_ && v != 0xcb && v != 0xc1) || !held.empty())) {
+        if ((held.empty() || held.back() != v) && held.size() < 64) {
+            held.push_back(v);
+            if (log) printf("drive: cmd %02x held frame %llu\n", v, (unsigned long long)frame);
+        }
+        return;
+    }
     if (log && v != latch) printf("drive: cmd %02x frame %llu\n", v, (unsigned long long)frame);
     latch = v;
-    commands++;
 }
 
 // ROM below 0xE000 (the program, 64 KB at most), RAM 0xE000-0xFFFF
@@ -200,6 +212,18 @@ void DriveBoard::run_frame(double frame_hz, uint8_t wheel) {
         }
     }
     decode();
+    // the start-up: the reply counts 0xCF down to 0xCC, then leaves it when
+    // the program takes commands (a command before then is lost: 9c6)
+    if (!ready_) {
+        if (reply_ == 0xcc) saw_ready = true;
+        else if (saw_ready || frame >= 2000) ready_ = true;
+    }
+    if (ready_ && !held.empty() && --held_gap <= 0) {
+        latch = held.front();
+        held.pop_front();
+        held_gap = 3;   // the game's own spacing (C2, then C4 three frames later)
+        if (log) printf("drive: cmd %02x (held) frame %llu\n", latch, (unsigned long long)frame);
+    }
     if (print) {
         static std::string last;
         char b[160];

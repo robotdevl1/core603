@@ -87,6 +87,7 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (cfg.music == "dsb2" && !dsb.load(dir)) { err = dir + "/dsb_prog.bin or dsb_mpeg.bin missing (run tools/romtool.py)"; return false; }
     if (!drive.load(dir)) drive.unload();   // no drive board program: none (a set without one)
     drive_reply = getenv("M3_DRIVE_REPLY") != nullptr;
+    drive.hold_startup = !drive_reply;   // the game will not wait for the board: hold its early commands (TECHNICAL 9c6)
     if (cfg.music == "dsbz80" && !dsbz.load(dir)) { err = dir + "/dsb_prog.bin or dsb_mpeg.bin missing (run tools/romtool.py)"; return false; }
     // MAME's m_vrom: 16M words, little-endian in the file, as the hosts are
     static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "VROM is used in place as little-endian words");
