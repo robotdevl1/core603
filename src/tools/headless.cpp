@@ -610,6 +610,7 @@ int main(int argc, char** argv) {
         m3::RenderSettings rs;
         rs.width = gpu_w; rs.height = gpu_h; rs.widescreen = wide;
         if (getenv("M3_MAX_ASPECT")) rs.max_aspect = float(atof(getenv("M3_MAX_ASPECT")));
+        if (getenv("M3_NO_SPREAD")) rs.hud_spread = false;   // debug: the HUD left where the arcade draws it
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
         gpu.set_output(rs);

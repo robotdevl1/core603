@@ -572,6 +572,10 @@ bool picture_sides(uint32_t* t, int width) {
         for (int k = 0; k < P; k++) n += pic(y)[side ? W - 1 - k : k] == c;
         return n;
     };
+    auto grey = [](uint32_t c) {   // all three channels within 0x20: a word's outline or its edge
+        int r = c & 0xff, g = (c >> 8) & 0xff, b = (c >> 16) & 0xff;
+        return std::max({r, g, b}) - std::min({r, g, b}) <= 0x20;
+    };
     auto good_fill = [&](int y, int side, uint32_t c) { return c && (light(c) || edge_share(y, side, c) * 10 >= P * 9); };
     auto edge_fill = [&](int y, int side) {
         uint32_t e[PMAX];
@@ -589,14 +593,15 @@ bool picture_sides(uint32_t* t, int width) {
         const uint32_t* p = pic(y);
         // not chequer: one colour over half the edge's strip (a plain margin
         // with the words' ends in it) fills that side; else it is mirrored
-        // (a light one: a dark one is a word's outline, and a light fill
-        // within 8 lines is taken instead)
+        // (a light one: a grey or black one is a word's outline, and a light
+        // fill within 8 lines is taken instead; a coloured one, such as a
+        // flame's blue, is not: it is mirrored)
         uint32_t fill[2] = {0, 0};
         if (!in_band(y))
             for (int side = 0; side < 2; side++) {
                 fill[side] = edge_fill(y, side);
                 bool ok = good_fill(y, side, fill[side]);
-                for (int dy = 1; dy <= 8 && fill[side] && !ok; dy++)
+                for (int dy = 1; dy <= 8 && fill[side] && !ok && grey(fill[side]); dy++)
                     for (int yy : {y - dy, y + dy})
                         if (yy >= 0 && yy < H && !in_band(yy) && good_fill(yy, side, edge_fill(yy, side))) {
                             fill[side] = edge_fill(yy, side); ok = true; break;
