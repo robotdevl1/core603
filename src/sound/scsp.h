@@ -1,7 +1,7 @@
 // Yamaha YMF292 "SCSP": 32 PCM/FM slots, timers and interrupts, a MIDI
 // port and an effects DSP. Our code; the chip's behaviour as MAME 0.289's
 // scsp.cpp / scspdsp.cpp model it (BSD-3-Clause, ElSemi, R. Belmont,
-// kingshriek). TECHNICAL.md 11.
+// kingshriek). SegaBassNative's TECHNICAL.md 11; ours 6.
 #pragma once
 #include <cstdint>
 #include <functional>

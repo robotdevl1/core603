@@ -656,7 +656,8 @@ uint64_t Model3::read64(uint32_t a, uint64_t mask) {
                     uint8_t v;
                     if (i & 1) v = uint8_t(0x85 | (uart_ready() ? 0x02 : 0)); // TxRDY TxEMPTY DSR (+RxRDY)
                     else v = uart_reply();
-                    if (getenv("M3_LOG_UART")) fprintf(stderr, "uart r +%u = %02x frame %llu pc %08x\n", unsigned(b - 0xf0080000) + i, v, (unsigned long long)frame, cpu.s.pc);
+                    static const bool log_uart = getenv("M3_LOG_UART") != nullptr;   // debug: every UART read
+                    if (log_uart) fprintf(stderr, "uart r +%u = %02x frame %llu pc %08x\n", unsigned(b - 0xf0080000) + i, v, (unsigned long long)frame, cpu.s.pc);
                     r |= uint64_t(v) << (56 - i * 8);
                 }
             return r;
@@ -779,7 +780,8 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
                 if (!((mask >> (56 - i * 8)) & 0xff)) continue;
                 uint8_t v = uint8_t(data >> (56 - i * 8));
                 uint32_t off = (b - 0xf0080000) + uint32_t(i);
-                if (getenv("M3_LOG_UART")) fprintf(stderr, "uart w +%u = %02x frame %llu pc %08x\n", off, v, (unsigned long long)frame, cpu.s.pc);
+                static const bool log_uart = getenv("M3_LOG_UART") != nullptr;   // debug: every UART write
+                if (log_uart) fprintf(stderr, "uart w +%u = %02x frame %llu pc %08x\n", off, v, (unsigned long long)frame, cpu.s.pc);
                 if (off == 0) {
                     set_irq(0x40, false);
                     if (course_call && v == 0x3B && uart_last[0] == 0xA0 && uart_last[1] == 0x14) v = course_call;

@@ -102,7 +102,10 @@ void Scsp::build_tables() {
         for (int b = 0; b < 8; b++) if (itl & (1 << b)) db -= tl_db[b];
         float tlv = std::pow(10.0f, db / 20.0f);
         float pdb = 0;
-        if (ipan & 1) pdb -= 3; if (ipan & 2) pdb -= 6; if (ipan & 4) pdb -= 12; if (ipan & 8) pdb -= 24;
+        if (ipan & 1) pdb -= 3;
+        if (ipan & 2) pdb -= 6;
+        if (ipan & 4) pdb -= 12;
+        if (ipan & 8) pdb -= 24;
         float pan = (ipan & 0xf) == 0xf ? 0.0f : std::pow(10.0f, pdb / 20.0f);
         float lp = ipan < 0x10 ? pan : 1.0f, rp = ipan < 0x10 ? 1.0f : pan;
         float sdl = isdl ? std::pow(10.0f, send_db[isdl] / 20.0f) : 0.0f;
