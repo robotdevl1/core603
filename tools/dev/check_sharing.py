@@ -14,7 +14,8 @@
    not reported.
 
 Prints a few lines; exit status 1 when anything is found.
-Usage: tools/dev/check_sharing.py [PROGRAM ...]   (from the project folder)
+Usage: tools/dev/check_sharing.py [PROGRAM|FOLDER ...]   (from the project folder;
+a folder, e.g. the guide's built site build/guide-site, is looked through file by file)
 """
 import glob, os, re, subprocess, sys, zipfile
 
@@ -62,7 +63,8 @@ def main():
     print(f"{len(ps)} pieces from {len(games)} game files")
     tracked = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.decode().split("\0")
     tracked = [t for t in tracked if t and os.path.isfile(t)]
-    progs = sys.argv[1:] or [p for p in ("build/cab603", "build/cab603_headless", "build-win/cab603.exe", "build-win/cab603_headless.exe") if os.path.isfile(p)]
+    progs = [os.path.join(t, n) for a in sys.argv[1:] for t, _, ns in (os.walk(a) if os.path.isdir(a) else [("", None, [a])]) for n in ns]
+    progs = progs or [p for p in ("build/cab603", "build/cab603_headless", "build-win/cab603.exe", "build-win/cab603_headless.exe") if os.path.isfile(p)]
     bad = 0
     for path in tracked + progs:
         data = open(path, "rb").read()
