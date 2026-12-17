@@ -60,6 +60,11 @@ void Cpu::reset() {
     tb_frac = 0;
     dec_pending = false;
     irq_line = false;
+    // the statistics count from the same power on as `cycles` (a new
+    // EEPROM's power on at frame 400 made "translated" read over 100%)
+    poll_skipped = 0;
+    native_insns = native_calls = native_links = native_io = 0;
+    interp_forced = interp_never = interp_cold = interp_budget = 0;
 }
 
 void Cpu::tick(uint32_t n) {
