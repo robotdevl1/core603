@@ -1025,7 +1025,7 @@ int main(int argc, char** argv) {
         if (progress && board->frame % progress == 0)
             printf("frame %llu: 3D frames %llu, DMA runs %llu, pc %08x\n", (unsigned long long)board->frame,
                    (unsigned long long)board->real3d.frames, (unsigned long long)board->dma_runs, board->cpu.s.pc);
-        if (brk.hit) { printf("stopped in frame %llu\n", (unsigned long long)board->frame); break; }
+        if (brk.hit) { printf("stopped in frame %llu\n", (unsigned long long)board->frame); frames = f + 1; break; }   // the summary counts the frames run
         if (!wav_path.empty()) wav.insert(wav.end(), board->audio.begin(), board->audio.end());
         board->audio.clear();
         uint64_t fr = board->frame;
