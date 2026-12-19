@@ -25,6 +25,15 @@ if [ "$1" = "--app" ]; then
     # libmain.so (cab603 with SDL static inside) by our CMake, then the APK by Gradle (android/):
     # SDL's own Java and Gradle wrapper, taken from the fetched SDL source so they match it
     BUILD=build-android-app
+    # what Gradle and the signing need, checked before the long native build
+    KIND=debug TASK=assembleDebug
+    if [ "$2" = "--release" ]; then
+        KIND=release TASK=assembleRelease
+        [ -f "${CAB603_KEYSTORE:-}" ] && [ -n "${CAB603_KEYSTORE_PASS:-}" ] || {
+            echo "--release needs CAB603_KEYSTORE (a file) and CAB603_KEYSTORE_PASS (TECHNICAL 17)."; exit 1; }
+    fi
+    JDK=${JAVA17_HOME:-/usr/lib/jvm/java-17-openjdk}
+    [ -x "$JDK/bin/java" ] || { echo "JDK 17 not found at $JDK (set JAVA17_HOME; TECHNICAL 17)."; exit 1; }
     cmake -S . -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
@@ -36,17 +45,9 @@ if [ "$1" = "--app" ]; then
     "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
         -o $BUILD/jniLibs/arm64-v8a/libmain.so $BUILD/libmain.so
     rm -rf $BUILD/gradle/app/outputs/apk   # (else Gradle updates the APK in place, keeping holes)
-    KIND=debug TASK=assembleDebug
-    if [ "$2" = "--release" ]; then
-        KIND=release TASK=assembleRelease
-        [ -f "${CAB603_KEYSTORE:-}" ] && [ -n "${CAB603_KEYSTORE_PASS:-}" ] || {
-            echo "--release needs CAB603_KEYSTORE (a file) and CAB603_KEYSTORE_PASS (TECHNICAL 17)."; exit 1; }
-    fi
     VERSION=()
     [ -n "${CAB603_VERSION_NAME:-}" ] && VERSION+=(-Pcab603.versionName="$CAB603_VERSION_NAME")
     [ -n "${CAB603_VERSION_CODE:-}" ] && VERSION+=(-Pcab603.versionCode="$CAB603_VERSION_CODE")
-    JDK=${JAVA17_HOME:-/usr/lib/jvm/java-17-openjdk}
-    [ -x "$JDK/bin/java" ] || { echo "JDK 17 not found at $JDK (set JAVA17_HOME; TECHNICAL 17)."; exit 1; }
     JAVA_HOME=$JDK ANDROID_HOME=$SDK "$SDL_SRC/android-project/gradlew" -q -p android \
         -Pcab603.jniLibs="$PWD/$BUILD/jniLibs" -Pcab603.sdlJava="$SDL_SRC/android-project/app/src/main/java" \
         -Pcab603.buildDir="$PWD/$BUILD/gradle" "${VERSION[@]}" $TASK
