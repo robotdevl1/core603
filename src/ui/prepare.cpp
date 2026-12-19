@@ -227,6 +227,14 @@ int Preparer::done_count() {
 
 bool Preparer::busy() { return done_count() < count(); }
 
+std::string Preparer::making() {
+    std::string s;
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& j : jobs_)
+        if (j->state == MAKING) s += (s.empty() ? "" : "; ") + j->name;
+    return s;
+}
+
 float Preparer::progress() {
     float sum = 0;
     int k = 0;

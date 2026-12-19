@@ -42,6 +42,9 @@ public:
     bool busy();
     int count();          // jobs shown
     int done_count();     // of them, ended (made or failed)
+    // the jobs being made now, by name ("; " between), or empty: for the
+    // slow-play report and the state dump (a dome made beside a race is slow)
+    std::string making();
     float progress();     // all of them, 0..1
     // the games whose logo run (with their font and title picture) is not over yet
     std::vector<std::string> logos_making();
