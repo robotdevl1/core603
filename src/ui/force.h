@@ -28,7 +28,7 @@ public:
     // a device going away (SDL_EVENT_JOYSTICK_REMOVED)
     void removed(SDL_JoystickID id);
     void close();
-    // what the wheel gets now (tests, M3_LOG_FORCE=1 prints it when it changes)
+    // what the wheel last took (tests, M3_LOG_FORCE=1 prints it when it changes)
     float level = 0, spring = 0, shake = 0;
 
 private:
@@ -40,6 +40,7 @@ private:
     uint32_t features = 0;
     int e_const = -1, e_spring = -1, e_sine = -1;
     bool running = false;
+    Uint64 started = 0;             // when the effects were last run (they are finite: force.cpp)
     float rumble_lo = 0, rumble_hi = 0;
     bool rumbling = false;
     void open(SDL_Joystick* j);

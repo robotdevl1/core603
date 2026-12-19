@@ -12,6 +12,14 @@ namespace ui {
 namespace {
 bool logging() { static const bool l = getenv("M3_LOG_FORCE") != nullptr; return l; }
 Sint16 s16(float v) { return Sint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f)); }
+// Effects are long but finite, and run again before they end. SDL sends
+// SDL_HAPTIC_INFINITY to Linux as a length of 0. Linux's software-timed
+// wheels (ff-memless: Logitech) take 0 as "for ever", but the iforce driver
+// (Guillemot, Logitech WingMan Force, Microsoft's I-Force wheels) passes it
+// to the wheel as 0 ms, and nothing is felt. SDL clamps a length to 32767 ms.
+// TECHNICAL 9c7.
+constexpr Uint32 kLength = 30000;
+constexpr Uint64 kRerun = 20000;
 }
 
 void Force::set(int strength_pct, bool rumble, bool rev) {
@@ -62,13 +70,13 @@ void Force::open(SDL_Joystick* j) {
     SDL_zero(e);
     e.type = SDL_HAPTIC_CONSTANT;
     e.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
-    e.constant.length = SDL_HAPTIC_INFINITY;
+    e.constant.length = kLength;
     e_const = SDL_CreateHapticEffect(hap, &e);
     if (features & SDL_HAPTIC_SPRING) {
         SDL_zero(e);
         e.type = SDL_HAPTIC_SPRING;
         e.condition.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.condition.length = SDL_HAPTIC_INFINITY;
+        e.condition.length = kLength;
         e.condition.right_sat[0] = e.condition.left_sat[0] = 0xffff;
         e_spring = SDL_CreateHapticEffect(hap, &e);
     }
@@ -76,7 +84,7 @@ void Force::open(SDL_Joystick* j) {
         SDL_zero(e);
         e.type = SDL_HAPTIC_SINE;
         e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.periodic.length = SDL_HAPTIC_INFINITY;
+        e.periodic.length = kLength;
         e.periodic.period = 55;
         e_sine = SDL_CreateHapticEffect(hap, &e);
     }
@@ -103,43 +111,55 @@ void Force::push(const m3::DriveBoard::Motor& m) {
     const float lv = std::clamp(m.torque * k, -1.0f, 1.0f) * dir;
     const float sp = m.centring * k;
     const float sh = std::min(1.0f, m.vibration * k * 0.5f);
+    const Uint64 now = SDL_GetTicks();
+    // the finite lengths (kLength): every effect playing starts again in time
+    const bool rerun = running && now - started >= kRerun;
+    if (!running || rerun) started = now;
+    // A value is kept only once the device took it: the iforce driver refuses
+    // an update (EAGAIN) until the wheel has answered the last one, so a
+    // refused one is sent again next frame. TECHNICAL 9c7.
+    const float was_level = level, was_spring = spring, was_shake = shake;
     SDL_HapticEffect e;
     if (!running || std::abs(lv - level) >= 1.0f / 256) {
         SDL_zero(e);
         e.type = SDL_HAPTIC_CONSTANT;
         e.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.constant.length = SDL_HAPTIC_INFINITY;
+        e.constant.length = kLength;
         e.constant.level = s16(lv);
-        SDL_UpdateHapticEffect(hap, e_const, &e);
-        if (!running) SDL_RunHapticEffect(hap, e_const, 1);
+        if (SDL_UpdateHapticEffect(hap, e_const, &e)) level = lv;
+        else if (logging()) printf("force: constant not taken (%s): again\n", SDL_GetError());
     }
-    if (e_spring >= 0 && (!running || std::abs(sp - spring) >= 1.0f / 256)) {
-        SDL_zero(e);
-        e.type = SDL_HAPTIC_SPRING;
-        e.condition.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.condition.length = SDL_HAPTIC_INFINITY;
-        e.condition.right_sat[0] = e.condition.left_sat[0] = 0xffff;
-        e.condition.right_coeff[0] = e.condition.left_coeff[0] = s16(sp);
-        SDL_UpdateHapticEffect(hap, e_spring, &e);
-        if (sp > 0 && (spring == 0 || !running)) SDL_RunHapticEffect(hap, e_spring, 1);
-        else if (sp == 0 && spring > 0) SDL_StopHapticEffect(hap, e_spring);
+    if (!running || rerun) SDL_RunHapticEffect(hap, e_const, 1);
+    if (e_spring >= 0) {
+        if (!running || std::abs(sp - spring) >= 1.0f / 256) {
+            SDL_zero(e);
+            e.type = SDL_HAPTIC_SPRING;
+            e.condition.direction.type = SDL_HAPTIC_STEERING_AXIS;
+            e.condition.length = kLength;
+            e.condition.right_sat[0] = e.condition.left_sat[0] = 0xffff;
+            e.condition.right_coeff[0] = e.condition.left_coeff[0] = s16(sp);
+            if (SDL_UpdateHapticEffect(hap, e_spring, &e)) spring = sp;
+        }
+        if (sp > 0 && (!running || rerun || was_spring == 0)) SDL_RunHapticEffect(hap, e_spring, 1);
+        else if (sp == 0 && was_spring > 0) SDL_StopHapticEffect(hap, e_spring);
     }
-    if (e_sine >= 0 && (!running || std::abs(sh - shake) >= 1.0f / 256)) {
-        SDL_zero(e);
-        e.type = SDL_HAPTIC_SINE;
-        e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.periodic.length = SDL_HAPTIC_INFINITY;
-        e.periodic.period = Uint16(m.vib_hz > 0 ? std::lround(1000.0f / m.vib_hz) : 55);
-        e.periodic.magnitude = s16(sh);
-        SDL_UpdateHapticEffect(hap, e_sine, &e);
-        if (sh > 0 && (shake == 0 || !running)) SDL_RunHapticEffect(hap, e_sine, 1);
-        else if (sh == 0 && shake > 0) SDL_StopHapticEffect(hap, e_sine);
+    if (e_sine >= 0) {
+        if (!running || std::abs(sh - shake) >= 1.0f / 256) {
+            SDL_zero(e);
+            e.type = SDL_HAPTIC_SINE;
+            e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
+            e.periodic.length = kLength;
+            e.periodic.period = Uint16(m.vib_hz > 0 ? std::lround(1000.0f / m.vib_hz) : 55);
+            e.periodic.magnitude = s16(sh);
+            if (SDL_UpdateHapticEffect(hap, e_sine, &e)) shake = sh;
+        }
+        if (sh > 0 && (!running || rerun || was_shake == 0)) SDL_RunHapticEffect(hap, e_sine, 1);
+        else if (sh == 0 && was_shake > 0) SDL_StopHapticEffect(hap, e_sine);
     }
     if (!running && (features & SDL_HAPTIC_AUTOCENTER)) SDL_SetHapticAutocenter(hap, 0);   // the program's spring instead
-    if (logging() && (!running || std::abs(lv - level) >= 0.05f || sp != spring || sh != shake))
-        printf("force: level %+.2f spring %.2f shake %.2f\n", lv, sp, sh);
+    if (logging() && (!running || std::abs(level - was_level) >= 0.05f || spring != was_spring || shake != was_shake))
+        printf("force: level %+.2f spring %.2f shake %.2f\n", level, spring, shake);
     running = true;
-    level = lv; spring = sp; shake = sh;
 }
 
 // pads: the low (heavy) motor from the shaker, the high one from the jolts

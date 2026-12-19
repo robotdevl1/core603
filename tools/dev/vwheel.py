@@ -24,7 +24,11 @@ script runs; CMD's output passes through.
 autocentre; TECHNICAL 9c4) and writes what the program asks of it to FILE,
 a line each: "T upload ID constant LEVEL dir D", "... spring COEFF",
 "... sine MAG period MS", "T play ID" / "T stop ID", "T gain G",
-"T autocenter A", "T erase ID" (T seconds from CMD's launch).
+"T autocenter A", "T erase ID" (T seconds from CMD's launch); each upload
+ends "len MS" (the effect's length; 0 = what SDL sends for infinite).
+--iforce (with --ff): answer like Linux's iforce driver: an upload to an
+effect whose last one is less than 40 ms old is refused (EAGAIN, logged as
+"refused") until the wheel would have answered; TECHNICAL 9c7.
 """
 import argparse, fcntl, os, select, struct, subprocess, sys, time
 
@@ -53,6 +57,8 @@ class Wheel:
     def __init__(self, vid, pid, ff=False):
         self.fd = os.open("/dev/uinput", (os.O_RDWR if ff else os.O_WRONLY) | os.O_NONBLOCK)
         self.ff = ff
+        self.iforce = False
+        self.last_up = {}
         if ff:
             fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_FF)
             for b in (FF_CONSTANT, FF_PERIODIC, FF_SPRING, FF_SINE, FF_GAIN, FF_AUTOCENTER):
@@ -99,6 +105,13 @@ class Wheel:
                 buf = bytearray(struct.pack("Ii", val, 0) + bytes(2 * FF_EFFECT))
                 fcntl.ioctl(self.fd, UI_BEGIN_FF_UPLOAD, buf)
                 kind, eid, direction = struct.unpack_from("HhH", buf, 8)
+                length = struct.unpack_from("H", buf, 8 + 10)[0]
+                if self.iforce and t - self.last_up.get(eid, -1.0) < 0.04:
+                    out.write("%.3f refused %d\n" % (t, eid))
+                    struct.pack_into("i", buf, 4, -11)
+                    fcntl.ioctl(self.fd, UI_END_FF_UPLOAD, buf)
+                    continue
+                self.last_up[eid] = t
                 u = 8 + 16
                 if kind == FF_CONSTANT:
                     what = "constant %d dir %04x" % (struct.unpack_from("h", buf, u)[0], direction)
@@ -110,7 +123,7 @@ class Wheel:
                     what = "%s %d period %d dir %04x" % ("sine" if wave == FF_SINE else "wave%x" % wave, mag, period, direction)
                 else:
                     what = "type %x" % kind
-                out.write("%.3f upload %d %s\n" % (t, eid, what))
+                out.write("%.3f upload %d %s len %d\n" % (t, eid, what, length))
                 struct.pack_into("i", buf, 4, 0)
                 fcntl.ioctl(self.fd, UI_END_FF_UPLOAD, buf)
             elif typ == EV_UINPUT and code == UI_FF_ERASE:
@@ -168,6 +181,7 @@ def main():
     ap.add_argument("--press", default="")
     ap.add_argument("--ids", default="1209:0001", help="VID:PID in hex")
     ap.add_argument("--ff", default="", help="declare force feedback; log its requests to this file")
+    ap.add_argument("--iforce", action="store_true", help="refuse quick updates as the iforce driver does")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -176,6 +190,7 @@ def main():
     vid, pid = (int(x, 16) for x in a.ids.split(":"))
     events = parse_press(a.press)
     w = Wheel(vid, pid, bool(a.ff))
+    w.iforce = a.iforce
     ff_out = open(a.ff, "w", buffering=1) if a.ff else None
     try:
         w.set(state_at([], 0))
