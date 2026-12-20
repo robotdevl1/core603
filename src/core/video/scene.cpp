@@ -67,32 +67,9 @@ static void sun_to(const float in[3], const Mat& m, float out[3]) {
 // from display list RAM: key = the viewport's first node << 32 | node, value = frames seen
 std::unordered_map<uint64_t, uint32_t>* sections_out = nullptr;
 
-// SUPER BEGINNER's toys a picture or a few ago (TECHNICAL 15 "Toys kept"):
-// each car's world matrix when its toy was last drawn, less its place then
+// pictures built (Scene::build): the flames' flicker's clock, and a game's (SceneExtras::begin)
 namespace {
-struct ToyMemo { float m[12]; uint32_t build = 0; bool ok = false; };
-ToyMemo toy_memo[64];
-uint32_t toy_build = 0;   // pictures built (Scene::build)
-// the player's toy (SB's specials) in view space at its last picture, less
-// the camera shift (Walker::viewport): where Daytona's own camera has it
-float player_toy_at[3] = {0, 0, 0};
-uint32_t player_toy_build = ~0u;
-bool player_toy_pushed = false;   // this viewport's eye pushed out from the player's toy (the goal's orbit): it is never hidden
-// viewports (their first nodes) found holding the player's car, this picture
-// and the last: PE's fence range is not given to a pack there (the Hornet's
-// parts are loaded into it: bug 23, TECHNICAL 15 "The Hornet's body on Scud's courses")
-uint32_t car_tops[2][4] = {};
-constexpr uint32_t TOY_KEEP = 8;      // pictures a car the game left out keeps its toy
-constexpr float TOY_KEEP_NEAR = 40;   // ... within this of the eye
-constexpr float TOY_BODY_UP = 0.16f;  // Daytona's car body: this far above its place (+ a crash clip's lift)
-constexpr float TOY_BODY_ASIDE = 0.08f;   // ... within this in x, z: an AI car's (<= 0.06, in a flip; smoke at the body's height from 0.118)
-constexpr float TOY_BODY_ASIDE_0 = 0.13f; // the player's (its body shakes 0.1 aside; smoke from 0.165)
-constexpr float TOY_BODY_NEAR = 0.1f;     // ... and in height
-
-// The player's car shadow (TECHNICAL 5d): the game's own shadow node, learnt
-// from the AI cars' (a display-list node whose matrix is the car's with its
-// y row flattened), and how flat; `shadow_vrom` the memories it was seen in
-uint32_t shadow_child = 0;
+uint32_t pictures_built = 0;
 // light along the track (TECHNICAL 5d "Light along the track"): a probe's sun
 // and sky seen to the car's sun and ambient scales. Sky is measured against
 // an open road's (about half the sky: walls, banks, hills); the sun's
@@ -117,23 +94,7 @@ void scenery_scales(float sun, float sky, float& sun_k, float& amb_k) {
     amb_k = probe_floor() + (1.0f - probe_floor()) * open;
 }
 void probe_scales(float sun, float sky, float& sun_k, float& amb_k) { scenery_scales(sun, sky, sun_k, amb_k); }
-float shadow_flat = 0.1f;
-const uint32_t* shadow_vrom = nullptr;
 
-// within 0.5 (x, z) of the stretch a car went along since the last picture
-// (c: x, y, z now, then a picture ago; the display list may place it at
-// either end), from 2 below to 8 above
-bool near_stretch(const float* c, const float* t) {
-    const float* l = c + 3;
-    const float dx = c[0] - l[0], dz = c[2] - l[2], len2 = dx * dx + dz * dz;
-    float u = len2 > 1e-6f ? ((t[0] - l[0]) * dx + (t[2] - l[2]) * dz) / len2 : 1.0f;
-    u = std::clamp(u, 0.0f, 1.0f);
-    const float px = l[0] + u * dx - t[0], pz = l[2] + u * dz - t[2];
-    // up to 8 above: a flipped car's body rises ~3.6 over its place at
-    // 310 km/h (bug 15: the tank's hit lost the toy in the air)
-    const float dy = t[1] - c[1];
-    return px * px + pz * pz < 0.25f && dy > -2.0f && dy < 8.0f;
-}
 }
 
 struct Walker {
@@ -166,8 +127,8 @@ struct Walker {
     bool sub_done = false;
     SceneExtras::Substitute sub;
     int inject_depth = -1;       // the depth of a substitute's nodes: their siblings are not followed
-    // the dome pack (TECHNICAL.md 12) for SB's toys and a pack's light (to
-    // move behind the extras: core split step 3 b, c)
+    // the dome pack (TECHNICAL.md 12) for a pack's light (to move behind the
+    // extras: core split step 3c)
     const DomePack* dome = nullptr;
     SectionRecord* rec = nullptr;     // Scene::record: sections only, no polygons
     // recording: each viewport's lighting where its first section was met, and
@@ -177,15 +138,8 @@ struct Walker {
     std::vector<RecLight> rec_lights;
     bool obj_origin = false;          // recording: this node's origin goes to rec->obj_at
     void draw_substitute();
-    uint64_t toys_drawn = 0;     // SUPER BEGINNER's toys drawn this frame (by Daytona's car number)
-    int toy_car = -1;            // the car whose toy is being walked
-    int toy_car_at(const float* t) const;   // Daytona's car (s.toy_cars) at this world place, or -1
-    void draw_toy(int car);
-    bool toy_parent_ok = false;  // toy_parent: this viewport's world -> view (where its AI cars were)
-    Mat toy_parent{};
-    void draw_lost_toys();
-    void toy_drawn_at(int n, const Mat& own, const Mat& parent);
-    bool player_shadow_done = false;   // the player's car has its shadow this walk (the game's or ours)
+    uint64_t key_salt = 0;       // XORed into the models' keys (SceneDraw::draw: a game's own drawn at a node)
+    void car_node(uint32_t addr, const uint32_t* node, int off, uint32_t mat_index, SceneExtras::CarNode& cn) const;
     // light along the track (TECHNICAL 5d "Light along the track"): with a
     // Scud pack (below the HUD's viewports), Daytona's cars take the probes' light at
     // their place: the sun's light x probe_sun, the ambient x probe_amb
@@ -218,7 +172,6 @@ struct Walker {
     bool no_cull = getenv("M3_NO_CULL") != nullptr; // debug: draw back faces too
     bool full_light = getenv("M3_FULL_LIGHT") != nullptr; // debug: every polygon at full light
     const bool tint_all = scene_tint_all;   // read once a walk (scene.h)
-    const bool car_shadow = scene_car_shadow;
     const char* skip_tex = getenv("M3_SKIP_TEX");   // debug (read once a walk: getenv is slow on Windows / Wine)
 
     // node / display list memory: addresses with bit 0x800000 are in the display list RAM
@@ -250,6 +203,51 @@ struct Walker {
     void link(uint32_t link);
     void list(uint32_t addr);
     void viewport(int pri, uint32_t addr, int depth);
+};
+
+// a matrix of 12 floats (rows 0-3, columns 0-2; scene_extras.h)
+Mat rows12(const float* r) {
+    Mat m = identity();
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 3; j++) m.m[i][j] = r[i * 3 + j];
+    return m;
+}
+
+// the walk as a game's hooks see it (scene_extras.h)
+struct WalkDraw final : SceneDraw {
+    Walker& w;
+    explicit WalkDraw(Walker& walker) : w(walker) {}
+    Mat4 top() const override { return w.stack[w.sp].m; }
+    void top_view(float t[3]) const override {
+        const Mat v = mul(w.stack[w.sp], w.coord);
+        for (int j = 0; j < 3; j++) t[j] = v.m[3][j];
+    }
+    Mat4 coord() const override { return w.coord.m; }
+    Scene& scene() override { return w.s; }
+    int room() const override { return 60 - w.sp; }
+    void push(const float* rel12, const float (*base)[4]) override {
+        Mat b;
+        if (base) memcpy(b.m, base, sizeof b.m);
+        else b = w.stack[w.sp];
+        w.sp++;
+        w.stack[w.sp] = rel12 ? mul(rows12(rel12), b) : b;
+    }
+    void pop() override { w.sp--; }
+    void draw(const Real3D* mem, uint32_t node, const float* rel12, uint64_t salt, bool alone) override {
+        const Real3D* own = w.rp;
+        const int save_inject = w.inject_depth;
+        const uint64_t save_salt = w.key_salt;
+        w.rp = mem ? mem : w.own_rp;
+        if (alone) w.inject_depth = w.node_depth + 1;
+        w.key_salt = salt;
+        w.sp++;
+        w.stack[w.sp] = rel12 ? mul(rows12(rel12), w.stack[w.sp - 1]) : w.stack[w.sp - 1];
+        w.block(node);
+        w.sp--;
+        w.key_salt = save_salt;
+        w.inject_depth = save_inject;
+        w.rp = own;
+    }
 };
 
 void Walker::link(uint32_t l) {
@@ -316,14 +314,6 @@ void Walker::block(uint32_t addr) {
     }
     const bool was_static = in_static;
     if (addr == PE_MAP_NODE && live_vp && rp == own_rp) live_vp->course_map = true;   // (a mirrored race flips it about its own middle)
-    if ((addr & 0x800000) && node_depth == 2 && dome && rp == own_rp && s.player_car.size() == 6 && !(node[0] & 0x10) && (node[3 - off] & 0xfff)) {
-        Mat own;   // a display-list node at the player's car: its viewport is the cars'
-        if (load_matrix(node[3 - off] & 0xfff, own) && near_stretch(s.player_car.data(), own.m[3]))
-            for (uint32_t& t : car_tops[0]) {
-                if (t == top_node) break;
-                if (!t) { t = top_node; break; }
-            }
-    }
     if (!(addr & 0x800000) && !in_static && extras && rp == own_rp) {
         // the game's extras: this node walked, replaced by the walk's
         // substitute (the dome: PE's BEGINNER sections and then its fences,
@@ -331,10 +321,8 @@ void Walker::block(uint32_t addr) {
         // walked in its memories under PE's map matrix)
         SceneExtras::NodeAsk ask;
         ask.addr = addr;
+        ask.top = top_node;
         ask.state = &extras_state;
-        for (int f = 0; f < 2 && !ask.cars_viewport; f++)
-            for (uint32_t t : car_tops[f])
-                if (t && t == top_node) ask.cars_viewport = true;
         const SceneExtras::At at = extras->at_node(ask);
         if (at == SceneExtras::At::Swap) {
             node_depth--;
@@ -446,35 +434,6 @@ void Walker::block(uint32_t addr) {
         for (int c = 0; c < 3; c++) rec->obj_at.push_back(stack[sp].m[3][c]);
         obj_origin = false;
     }
-    // the player's car shadow (TECHNICAL 5d "The player's car shadow"): the
-    // AI cars' shadow nodes teach the game's shadow node and flatness; the
-    // player's car body (a rigid node at car 0's place) gets the same, drawn
-    // after it at its matrix with the y row flattened
-    bool player_shadow = false;
-    Mat shadow_own{};
-    static const bool print_shadow = getenv("M3_PRINT_SHADOW") != nullptr;   // debug: the shadows and rigid car bodies met
-    if (car_shadow && (addr & 0x800000) && node_depth == 2 && rp == own_rp && !rec && !(node[0] & 0x10) && mat_index) {
-        Mat own;
-        if (load_matrix(mat_index, own)) {
-            auto dot = [&](int a, int b) { return own.m[a][0] * own.m[b][0] + own.m[a][1] * own.m[b][1] + own.m[a][2] * own.m[b][2]; };
-            const float l0 = dot(0, 0), l1 = dot(1, 1), l2 = dot(2, 2);
-            const bool sides = l0 > 0.8f && l0 < 1.25f && std::fabs(l2 / l0 - 1.0f) < 0.05f && std::fabs(dot(0, 2)) / l0 < 0.05f;
-            const bool mine = s.player_car.size() == 6 && near_stretch(s.player_car.data(), own.m[3]);
-            if (sides && l1 > 0.0025f * l0 && l1 < 0.04f * l0 && child && !(child >> 24)) {   // an arcade shadow (flattened to about a tenth)
-                shadow_child = child;
-                shadow_flat = std::sqrt(l1 / l0);
-                shadow_vrom = rp->vrom;
-                if (mine) player_shadow_done = true;
-                if (print_shadow) fprintf(stderr, "shadow dl %06x mat %u child %06x flat %.3f at %.1f %.1f %.1f%s\n", addr, mat_index, child, shadow_flat, own.m[3][0], own.m[3][1], own.m[3][2], mine ? " (the player's)" : "");
-            } else if (sides && std::fabs(l1 / l0 - 1.0f) < 0.05f && print_shadow) {
-                fprintf(stderr, "body dl %06x mat %u child %06x at %.1f %.1f %.1f%s\n", addr, mat_index, child, own.m[3][0], own.m[3][1], own.m[3][2], mine ? " (the player's)" : "");
-            }
-            if (sides && mine && std::fabs(l1 / l0 - 1.0f) < 0.05f && !player_shadow_done && shadow_child && shadow_vrom == rp->vrom) {
-                player_shadow = true;
-                shadow_own = own;
-            }
-        }
-    }
     const float save_psun = probe_sun, save_pamb = probe_amb;
     if (pack_lit && rp == own_rp && !rec && (addr & 0x800000) && node_depth == 2) {
         // a car (its own matrix at its world place): the light of the probes there
@@ -499,69 +458,15 @@ void Walker::block(uint32_t addr) {
             if (bq) fprintf(stderr, "probe miss dl %06x at %.1f %.1f %.1f: nearest %.1f %.1f %.1f (%.1f away)\n", addr, own.m[3][0], own.m[3][1], own.m[3][2], bq[0], bq[1], bq[2], std::sqrt(best));
         }
     }
-    static const bool print_near_any = getenv("M3_PRINT_TOY_NEAR") != nullptr;
-    if (!s.toy_cars.empty() && dome && rp == own_rp && !rec && (addr & 0x800000) && (node_depth == 2 || print_near_any) && !dome->toy_first.empty()) {
-        // SUPER BEGINNER's toys (TECHNICAL 15): a node of one of Daytona's AI
-        // cars (its own matrix puts it at the car's place: body, shadow,
-        // wheels) is not drawn; the car's toy is drawn once at the first
-        Mat own = identity();
-        bool placed = false, moved_only = false;
-        if (node[0] & 0x10) { own.m[3][0] = f32(node[4 - off]); own.m[3][1] = f32(node[5 - off]); own.m[3][2] = f32(node[6 - off]); placed = moved_only = true; }
-        else if (mat_index) placed = load_matrix(mat_index, own);
-        const int n = placed ? toy_car_at(own.m[3]) : -1;
-        static const bool print_near = getenv("M3_PRINT_TOY_NEAR") != nullptr;   // debug: display-list nodes within 4 units of the player's car
-        if (print_near && placed && s.toy_cars.size() >= 6) {
-            const float dx = own.m[3][0] - s.toy_cars[0], dy = own.m[3][1] - s.toy_cars[1], dz = own.m[3][2] - s.toy_cars[2];
-            if (dx * dx + dy * dy + dz * dz < 16) fprintf(stderr, "near player: dl %06x depth %d at %+.2f %+.2f %+.2f car %d z %+.2f %+.2f %+.2f\n", addr, node_depth, dx, dy, dz, n, own.m[2][0], own.m[2][1], own.m[2][2]);   // z: the node's forward axis
-        }
-        if (node_depth != 2) goto not_toy;
-        // the player's wheels are nodes of their own ~1.56 from its place: left
-        // out with it when it is a toy (an AI car's nodes are at its own place)
-        bool player_wheel = false;
-        if (n < 0 && placed && s.player_toy >= 0 && s.toy_cars.size() >= 6) {
-            const float dx = own.m[3][0] - s.toy_cars[0], dy = own.m[3][1] - s.toy_cars[1], dz = own.m[3][2] - s.toy_cars[2];
-            player_wheel = dx * dx + dz * dz < 1.8f * 1.8f && std::fabs(dy) < 1.5f;
-        }
-        if (n > 0 || (n == 0 && s.player_toy >= 0) || player_wheel) {
-            // drawn at the body's matrix (rows of one length, square to each
-            // other), not the shadow's (flattened on the road)
-            auto dot = [&](int a, int b) { return own.m[a][0] * own.m[b][0] + own.m[a][1] * own.m[b][1] + own.m[a][2] * own.m[b][2]; };
-            const float l = dot(0, 0);
-            bool rigid = l > 1e-6f;
-            for (int a = 0; a < 3 && rigid; a++) {
-                rigid = std::fabs(dot(a, a) / l - 1.0f) < 0.05f;
-                for (int b = a + 1; b < 3 && rigid; b++) rigid = std::fabs(dot(a, b)) / l < 0.05f;
-            }
-            // the toy goes only on the body's own node: at the car's place (x,
-            // z) now or a picture ago, 0.16 above it plus the lift of a crash
-            // clip (bowling::car_lifts). Others there are hidden but carry no
-            // toy: smoke puffs (rigid, turned, up to ~3 above, 0.04-0.6 aside)
-            // listed before the body made it jump and turn for a picture (TECHNICAL
-            // 15 "The toys turning and jumping"); the player's 0x800dac / 0x800eba
-            // ("SB's special drawn twice"). A car with no body this picture keeps
-            // its toy from the last (draw_lost_toys).
-            if (rigid && n >= 0 && n < 64 && !(toys_drawn >> n & 1)) {
-                bool body = false;
-                for (int e = 0; e < 2 && !body; e++) {
-                    const float* p = &s.toy_cars[size_t(n) * 6 + size_t(e) * 3];
-                    const float lift = s.toy_lifts.size() > size_t(n) * 2 + 1 ? s.toy_lifts[size_t(n) * 2 + size_t(e)] : 0.0f;
-                    const float ex = own.m[3][0] - p[0], ez = own.m[3][2] - p[2], up = own.m[3][1] - p[1] - TOY_BODY_UP - lift;
-                    const float aside = n == 0 ? TOY_BODY_ASIDE_0 : TOY_BODY_ASIDE;
-                    body = ex * ex + ez * ez < aside * aside && std::fabs(up) < TOY_BODY_NEAR;
-                }
-                static const bool print_body = getenv("M3_PRINT_TOY_BODY") != nullptr;   // debug: each rigid node at a toy's car: taken as its body or not
-                if (print_body) {
-                    const float* p = &s.toy_cars[size_t(n) * 6];
-                    const float lift = s.toy_lifts.size() > size_t(n) * 2 ? s.toy_lifts[size_t(n) * 2] : 0.0f;
-                    fprintf(stderr, "toy body f%llu: car %d dl %06x %s aside %.3f up %.2f lift %.2f node %.3f %.3f now %.3f %.3f last %.3f %.3f\n", (unsigned long long)s.board_frame, n, addr, body ? "body" : "not ",
-                            std::sqrt((own.m[3][0] - p[0]) * (own.m[3][0] - p[0]) + (own.m[3][2] - p[2]) * (own.m[3][2] - p[2])), own.m[3][1] - p[1] - TOY_BODY_UP, lift, own.m[3][0], own.m[3][2], p[0], p[2], p[3], p[5]);
-                }
-                if (body && !moved_only) {
-                    toys_drawn |= 1ull << n;
-                    draw_toy(n);
-                    toy_drawn_at(n, own, stack[sp - 1]);
-                }
-            }
+    // a car's node (display list, depth 2; scene_extras.h): the game's
+    // hooks may leave it out (SB's toys in place of Daytona's cars) or draw
+    // after it (the player's car shadow)
+    SceneExtras::CarNode cn;
+    const bool car = extras && rp == own_rp && !rec && (addr & 0x800000) && node_depth == 2;
+    if (car) {
+        car_node(addr, node, off, mat_index, cn);
+        WalkDraw d{*this};
+        if (extras->at_car_node(cn, d) == SceneExtras::Car::Hide) {
             sp--;
             tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
             in_static = was_static;
@@ -572,7 +477,6 @@ void Walker::block(uint32_t addr) {
             return;
         }
     }
-not_toy:
     const uint32_t save_node = node_addr;
     node_addr = addr;
     const int models_before = s.models;
@@ -600,21 +504,11 @@ not_toy:
         fprintf(stderr, "tree vp %u depth %d node %06x models %d flags %08x child %08x next %08x pos %.1f %.1f %.1f\n",
                 uint32_t(s.viewports.size()), node_depth, addr, s.models - models_before, node[0], child, node[8 - off],
                 stack[sp].m[3][0], stack[sp].m[3][1], stack[sp].m[3][2]);
-    // a car body: hundreds of polygons (~2000 in PE's chase view); the tyre
-    // smoke's puffs are rigid nodes at the car's place too, 6 vertices each
-    // (bug 13: the shadow drawn at a puff's camera-facing matrix, a dark square)
-    if (player_shadow && s.opaque.size() + s.alpha.size() - verts_before >= 600) {
-        // the player's: as the game draws an AI car's (its node at the car's
-        // matrix, the y row a tenth long), under this node's parent
-        player_shadow_done = true;
-        for (int j = 0; j < 3; j++) shadow_own.m[1][j] *= shadow_flat;
-        stack[sp] = mul(shadow_own, stack[sp - 1]);
+    if (car) {
         tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
         in_static = was_static;
-        const uint32_t save = node_addr;
-        node_addr = addr;
-        link(shadow_child);
-        node_addr = save;
+        WalkDraw d{*this};
+        extras->after_car_node(cn, uint32_t(s.opaque.size() + s.alpha.size() - verts_before), d);
     }
     sp--;
     tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
@@ -705,7 +599,7 @@ void Walker::add_flame_lights(const Mat& wv) {
         for (size_t k = 0; k < near.size() && k < 4; k++) fprintf(stderr, " (%.1f %.1f %.1f)", near[k].p[0], near[k].p[1], near[k].p[2]);
         fprintf(stderr, "\n");
     }
-    const float t = float(toy_build);   // pictures built: the flicker's clock
+    const float t = float(pictures_built);   // pictures built: the flicker's clock
     for (const L& l : near) {
         // a flame's flicker: two slow waves and a fast one, each flame its own
         const float k = 0.82f + 0.10f * std::sin(t * 0.31f + l.i * 1.7f) + 0.05f * std::sin(t * 0.83f + l.i * 3.1f) + 0.03f * std::sin(t * 2.3f + l.i * 0.7f);
@@ -716,154 +610,19 @@ void Walker::add_flame_lights(const Mat& wv) {
     last_wv = wv; last_first = vp_light_first; last_count = vp_light_count; have_last = true;
 }
 
-int Walker::toy_car_at(const float* t) const {
-    const size_t n = s.toy_cars.size() / 6;
-    for (size_t i = 0; i < n; i++)
-        if (near_stretch(&s.toy_cars[i * 6], t)) return int(i);
-    return -1;
-}
-
-// The game leaves a car out of its picture for a frame or a few when the
-// car's middle is at the edge of the view or just behind the eye; its own
-// stock car would not be seen, but a longer toy (the bus) reaches into the
-// picture and blinked. Such a car keeps its toy, at its place now with the
-// rotation it last had (TECHNICAL 15 "Toys kept").
-void Walker::draw_lost_toys() {
-    if (!toy_parent_ok || sp + 2 >= 60) return;
-    float eye[3];
-    camera_pos(toy_parent, eye);
-    const size_t n = std::min<size_t>(64, s.toy_cars.size() / 6);
-    const int save_depth = node_depth;
-    for (size_t c = 1; c < n; c++) {
-        const ToyMemo& tm = toy_memo[c];
-        if (!tm.ok || (toys_drawn >> c & 1) || tm.build == toy_build || toy_build - tm.build > TOY_KEEP) continue;
-        const float* p = &s.toy_cars[c * 6];
-        const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2];
-        if (dx * dx + dy * dy + dz * dz > TOY_KEEP_NEAR * TOY_KEEP_NEAR) continue;
-        Mat w = identity();
-        for (int r = 0; r < 4; r++)
-            for (int k = 0; k < 3; k++) w.m[r][k] = tm.m[r * 3 + k] + (r == 3 ? p[k] : 0.0f);
-        static const bool print = getenv("M3_PRINT_TOYS") != nullptr;
-        if (print) fprintf(stderr, "toy kept: car %zu, %u pictures\n", c, toy_build - tm.build);
-        toys_drawn |= 1ull << c;
-        node_depth = 2;
-        sp++;
-        stack[sp] = mul(w, toy_parent);
-        draw_toy(int(c));
-        sp--;
-    }
-    node_depth = save_depth;
-}
-
-void Walker::toy_drawn_at(int n, const Mat& own, const Mat& parent) {
-    static const bool print = getenv("M3_PRINT_TOY_YAW") != nullptr;   // debug: each toy's yaw and place where drawn
-    if (print) fprintf(stderr, "toy yaw %u: car %d yaw %.1f at %.2f %.2f %.2f\n", toy_build, n, std::atan2(own.m[2][0], own.m[2][2]) * 57.3f, own.m[3][0], own.m[3][1], own.m[3][2]);
-    ToyMemo& tm = toy_memo[n];
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 3; c++) tm.m[r * 3 + c] = own.m[r][c] - (r == 3 ? s.toy_cars[size_t(n) * 6 + c] : 0.0f);
-    tm.build = toy_build; tm.ok = true;
-    toy_parent = parent; toy_parent_ok = true;
-}
-
-// a toy at the car's matrix (stack[sp]): the recorded car's parts (TECHNICAL 15)
-void Walker::draw_toy(int car) {
-    const DomePack& d = *dome;
-    const uint32_t* first = d.toy_first.data();
-    if (d.toy_first.size() != 257 || d.toy_kinds.empty()) return;
-    // the recorded game's car of the same number: its kind's parts; a kind
-    // never recorded: another in turn
-    size_t c = car == 0 && s.player_toy >= 0 ? size_t(s.player_toy) & 255 : d.toy_kinds[size_t(car) % d.toy_kinds.size()];
-    if (first[c] == first[c + 1]) {
-        size_t have = 0;
-        for (size_t i = 0; i < DomePack::TOY_FLAME; i++) have += first[i] != first[i + 1];   // (not the flame, the shell)
-        if (!have) return;
-        size_t want = size_t(car) % have;
-        for (c = 0; c < DomePack::TOY_FLAME; c++) if (first[c] != first[c + 1] && want-- == 0) break;
-    }
-    static const bool print = getenv("M3_PRINT_TOYS") != nullptr;   // debug: each toy drawn
-    if (print) fprintf(stderr, "toy: car %d as kind %zx (%u parts) at %.1f %.1f %.1f (view)\n", car, c, first[c + 1] - first[c],
-                       stack[sp].m[3][0], stack[sp].m[3][1], stack[sp].m[3][2]);
-    if (sp >= 60) return;
-    const Real3D* own = rp;
-    const int save_inject = inject_depth;
-    rp = &d.mem;
-    inject_depth = node_depth + 1;
-    sp++;
-    toy_car = car;
-    if (car == 0) {   // where Daytona's camera has it (the shift taken off)
-        const Mat v = mul(stack[sp - 1], coord);
-        for (int j = 0; j < 3; j++) player_toy_at[j] = v.m[3][j] - coord.m[3][j];
-        static const bool print_at = getenv("M3_PRINT_PLAYER_TOY") != nullptr;   // debug: where the player's toy is, the camera's shift
-        const float* e = dome->toy_cam.size() == 256 * 3 ? &dome->toy_cam[size_t(s.player_toy & 255) * 3] : nullptr;
-        if (print_at) fprintf(stderr, "player toy %u (frame %llu): at %.2f %.2f %.2f, shift %.2f %.2f, Scud's camera %.2f %.2f %.2f\n", toy_build, (unsigned long long)s.board_frame, player_toy_at[0], player_toy_at[1], player_toy_at[2], coord.m[3][1], coord.m[3][2],
-                              e ? e[0] : 0.f, e ? e[1] : 0.f, e ? e[2] : 0.f);
-        player_toy_build = toy_build;
-    }
-    const size_t o0 = s.opaque.size();
-    uint32_t from = first[c], to = first[c + 1];
-    if (c < d.toy_cycle.size() && d.toy_cycle[c] && to > from) {
-        // poses in turn (SB's cat special): by the player's distance travelled,
-        // as Scud's cat runs (24 poses, 2 a frame at ~260 km/h: one each 0.6 units)
-        static float travelled = 0;
-        static uint32_t counted = ~0u;
-        if (counted != toy_build && s.player_car.size() >= 6) {
-            const float* p = s.player_car.data();
-            const float dx = p[0] - p[3], dz = p[2] - p[5], step = std::sqrt(dx * dx + dz * dz);
-            if (step < 10) travelled = std::fmod(travelled + step, 1e4f);
-            counted = toy_build;
-        }
-        from += uint32_t(travelled / 0.6f) % (to - from);
-        to = from + 1;
-    }
-    // the in-car views (the car's place within 3 of the eye): the player's toy
-    // not drawn (Daytona's car is left out all the same): the eye would be inside it
-    if (car == 0) {
-        const float* q = player_toy_at;
-        if (!player_toy_pushed && q[0] * q[0] + q[1] * q[1] + q[2] * q[2] < 9.0f) from = to;
-    }
-    // the rocket boosting: one of its flame's frames, a new one each picture
-    // (Scud's: frame & 7, in node order backwards), in the rocket's axes
-    uint32_t flame = ~0u;
-    const size_t fk = DomePack::TOY_FLAME;
-    if (car == 0 && s.player_boost && c == DomePack::TOY_ROCKET && from < to && first[fk + 1] > first[fk])
-        flame = first[fk] + (first[fk + 1] - first[fk] - 1 - toy_build % (first[fk + 1] - first[fk]));
-    for (uint32_t i = from; i < to + (flame != ~0u); i++) {
-        const uint32_t k = i < to ? i : flame;
-        Mat rel = identity();
-        const float* m = &d.toy_mats[size_t(k) * 12];
-        for (int r = 0; r < 4; r++)
-            for (int j = 0; j < 3; j++) rel.m[r][j] = m[r * 3 + j];
-        stack[sp] = mul(rel, stack[sp - 1]);
-        static const bool print_words = getenv("M3_PRINT_TOY_WORDS") != nullptr;   // debug: each part's node words
-        if (print_words) {
-            const uint32_t* w = mem(d.toy_nodes[k], 10);
-            fprintf(stderr, "toy part %x:", d.toy_nodes[k]);
-            for (int i = 0; w && i < 10; i++) fprintf(stderr, " %08x", w[i]);
-            fprintf(stderr, "\n");
-        }
-        block(d.toy_nodes[k]);
-    }
-    toy_car = -1;
-    static const bool print_size = getenv("M3_PRINT_TOY_SIZE") != nullptr;   // debug: each kind's extents in the car's axes (once)
-    static uint32_t sized[8];
-    if (print_size && c < 256 && !(sized[c / 32] >> (c % 32) & 1) && s.opaque.size() > o0) {
-        sized[c / 32] |= 1u << (c % 32);
-        const Mat& m = stack[sp - 1];
-        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-        for (size_t i = o0; i < s.opaque.size(); i++) {
-            float d[3];
-            for (int j = 0; j < 3; j++) d[j] = s.opaque[i].pos[j] / (coord.m[j][j] != 0 ? coord.m[j][j] : 1.0f) - m.m[3][j];
-            for (int a = 0; a < 3; a++) {
-                const float l2 = m.m[a][0] * m.m[a][0] + m.m[a][1] * m.m[a][1] + m.m[a][2] * m.m[a][2];
-                const float v = (d[0] * m.m[a][0] + d[1] * m.m[a][1] + d[2] * m.m[a][2]) / l2;
-                lo[a] = std::min(lo[a], v); hi[a] = std::max(hi[a], v);
-            }
-        }
-        fprintf(stderr, "toy size: kind %zx x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f\n", c, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
-    }
-    sp--;
-    inject_depth = save_inject;
-    rp = own;
+// a car node's words for the game's hooks (scene_extras.h)
+void Walker::car_node(uint32_t addr, const uint32_t* node, int off, uint32_t mat_index, SceneExtras::CarNode& cn) const {
+    cn.addr = addr;
+    cn.flags = node[0];
+    cn.child = node[7 - off];
+    cn.matrix = mat_index;
+    cn.top = top_node;
+    Mat own = identity();
+    if (node[0] & 0x10) { own.m[3][0] = f32(node[4 - off]); own.m[3][1] = f32(node[5 - off]); own.m[3][2] = f32(node[6 - off]); cn.placed = cn.moved_only = true; }
+    else if (mat_index) cn.placed = load_matrix(mat_index, own);
+    memcpy(cn.own, own.m, sizeof own.m);
+    memcpy(cn.parent, stack[sp - 1].m, sizeof cn.parent);
+    cn.vrom = rp->vrom;
 }
 
 void Walker::model(uint32_t addr) {
@@ -879,7 +638,7 @@ void Walker::model(uint32_t addr) {
     uint64_t k = (uint64_t(node_addr & 0xffffff) << 32) | (addr & 0xffffffffu);
     k ^= (uint64_t(vp_addr) * 4 + vp_pri) * 0x9E3779B97F4A7C15ull;
     if (rp != own_rp) k ^= 0xD0E0000000000000ull;   // the dome's models: other memories
-    if (toy_car >= 0) k ^= uint64_t(toy_car + 1) * 0x2545F4914F6CDD1Dull;   // a toy: its car's own (smoothing matches each car to itself)
+    k ^= key_salt;   // a game's own drawn at a node (SceneDraw::draw: SB's toys, each its car's)
     in.key = k;
     static const bool print_models = getenv("M3_PRINT_MODELS") != nullptr;   // debug: with its node and place (view space)
     if (print_models) fprintf(stderr, "  drawn %07x node %06x%s vp %d rows %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f T %.1f %.1f %.1f, %u+%u vertices\n", addr, node_addr, rp != own_rp ? " pack" : "", vp_pri, mv.m[0][0], mv.m[0][1], mv.m[0][2], mv.m[1][0], mv.m[1][1], mv.m[1][2], mv.m[2][0], mv.m[2][1], mv.m[2][2],
@@ -1155,7 +914,6 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     uint32_t next = node[1];
     if (next != 0x01000000 && next != 0) viewport(pri, next, depth + 1);
     if (int((node[0] >> 3) & 3) != pri) return;
-    toys_drawn = 0;
     // (cars are walked in viewports of their own, not the course's: any below the HUD's level)
     pack_lit = baked_light && dome && dome->own_light && !dome->probes.empty() && pri < 3;
     probe_self = 1.0f;
@@ -1253,31 +1011,11 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     c.m[2][2] = -coord.m[2][0];
     c.m[3][3] = 1;
     coord = c;
-    // SB's special cars (TECHNICAL 15): in the near chase view the world's
-    // camera goes where Scud's chase camera sits for that toy (up and back
-    // for the bus, nearer for the cat), from where the toy was the picture
-    // before; the HUD's viewports (priority 3) stay
-    player_toy_pushed = false;
-    if (pri < 3 && s.player_toy >= 0 && dome && dome->toy_cam.size() == 256 * 3 && player_toy_build + 2 >= toy_build && player_toy_build != ~0u) {
-        const float* e = &dome->toy_cam[size_t(s.player_toy & 255) * 3];
-        const float* q = player_toy_at;
-        const float d = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-        if (s.player_toy_goal && q[2] < 0 && d > 0.05f && d < 12.0f && e[2] > 1.0f) {
-            // the goal's orbit (GOAL! on; Daytona's camera circles its car 1.6-5.1
-            // away): the eye pushed out along its line to the toy, the orbit as
-            // much wider as Scud's chase camera is for that toy, never nearer
-            // than 0.85 of that camera's distance nor 3 (the bus is 9.6 long,
-            // 3.4 tall, the tank 3.7 long: the eye was inside them)
-            const float scud = std::sqrt(e[1] * e[1] + e[2] * e[2]);
-            const float k = std::max(std::max(1.0f, scud / 4.25f), std::max(3.0f, 0.85f * scud) / d);
-            for (int j = 0; j < 3; j++) coord.m[3][j] = (k - 1) * q[j];
-            player_toy_pushed = true;
-        } else if (!s.player_toy_goal && q[2] < 0 && d > 3.0f && d < 12.0f && e[2] > 1.0f) {
-            // Daytona's far chase (VIEW4, ~6.6 away; the near one ~4.2) as much farther
-            const float k = std::max(1.0f, d / 4.25f);
-            coord.m[3][1] = k * e[1] - q[1];   // (y grows downward here)
-            coord.m[3][2] = -k * e[2] - q[2];
-        }
+    // the game may move the eye (SB's special cars: Scud's chase camera)
+    if (extras) {
+        float eye[3] = {coord.m[3][0], coord.m[3][1], coord.m[3][2]};
+        extras->viewport_begin(pri, eye);
+        for (int j = 0; j < 3; j++) coord.m[3][j] = eye[j];
     }
 
     v.first_opaque = uint32_t(s.opaque.size());
@@ -1291,9 +1029,14 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     list_depth = 0;
     if (const char* d = getenv("M3_DUMP_VP"))      // debug: print this viewport's polygon headers
         dump_polys = atoi(d) == vp_index ? 100000 : 0;
-    toy_parent_ok = false;
     link(node[2]);
-    draw_lost_toys();
+    if (extras) {   // (as at a car's node: SB's toys the game left out this picture)
+        const int save_depth = node_depth;
+        node_depth = 2;
+        WalkDraw d{*this};
+        extras->viewport_end(d);
+        node_depth = save_depth;
+    }
     live_vp = nullptr;
     v.opaque_count = uint32_t(s.opaque.size()) - v.first_opaque;
     v.first_light = vp_light_first; v.light_count = vp_light_count;
@@ -1364,7 +1107,6 @@ void pack_flames(const DomePack& pack, std::vector<float>& out) {
         for (size_t k = 0; k < out.size(); k += 3) fprintf(stderr, "  flame %.1f %.1f %.1f\n", out[k], out[k + 1], out[k + 2]);
     }
 }
-std::atomic<bool> scene_car_shadow{false};
 std::atomic<bool> scene_baked_light{true};
 std::atomic<bool> scene_flame_light{true};
 
@@ -1410,11 +1152,8 @@ void pack_triangles(const DomePack& pack, std::vector<float>& tri, std::vector<u
 }
 
 void Scene::build(const Real3D& r, int dump) {
-    toy_build++;
-    std::copy(std::begin(car_tops[0]), std::end(car_tops[0]), car_tops[1]);
-    std::fill(std::begin(car_tops[0]), std::end(car_tops[0]), 0u);
-    static const bool print_toys = getenv("M3_PRINT_TOYS") != nullptr;   // debug: pictures apart in the toys' printout
-    if (print_toys && !toy_cars.empty()) fprintf(stderr, "toys: picture %u\n", toy_build);
+    pictures_built++;
+    if (extras) extras->begin(pictures_built);
     opaque.clear();
     alpha.clear();
     viewports.clear();
@@ -1425,7 +1164,7 @@ void Scene::build(const Real3D& r, int dump) {
     sky_x = -1;
     Walker w{&r, *this};
     w.own_rp = &r;
-    w.extras = extras;
+    w.extras = extras.get();
     w.dome = dome;
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);

@@ -3,7 +3,6 @@
 // MAME 0.289's model3_v.cpp describes them (BSD-3-Clause, R. Belmont,
 // Ville Linde). TECHNICAL.md 8.
 #pragma once
-#include "../../games/scud/scud_bowling.h"
 #include "scene_extras.h"
 #include <atomic>
 #include <cstdint>
@@ -101,11 +100,13 @@ struct Scene {
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
     // the game's additions to the walk (scene_extras.h): nodes replaced or
-    // swapped; null: the game's scene as it is
-    const SceneExtras* extras = nullptr;
-    // the dome or a Scud pack (TECHNICAL.md 12, 15): its sections come
-    // through `extras` (the pack itself); this pointer is read for SB's toys
-    // and the pack's light (core split steps 3b, 3c); textures on sheet pages 2-3
+    // swapped, cars' nodes, the eye; its object for this picture (with the
+    // inputs it took from the board), kept with the scene and reused; null:
+    // the game's scene as it is
+    std::shared_ptr<SceneExtras> extras;
+    // the dome or a Scud pack (TECHNICAL.md 12, 15): its sections and toys
+    // come through `extras`; this pointer is read for the pack's light (core
+    // split step 3c); textures on sheet pages 2-3
     const DomePack* dome = nullptr;
     std::shared_ptr<const DomePack> dome_hold;   // keeps a pack loaded in the window alive while this scene is shown
     bool dome_drawn = false;          // set by build: this frame had the dome
@@ -123,35 +124,6 @@ struct Scene {
     // "PE's course select: nodes, timer, badges, the car select's map")
     std::vector<std::pair<uint32_t, uint32_t>> hide;
     bool car_corners_blue = false;    // PE's car select: its frame blue (START held on SB grafted: a special car; scud_graft::Hook::special_asked)
-    // objects of our own drawn with the dome's memories at world matrices (the
-    // bowling pins, scud_bowling.h); the pack's recorded objects of node
-    // `objects_hide` are then left out
-    std::vector<bowling::Object> objects;
-    uint32_t objects_hide = 0;
-    // SUPER BEGINNER's toys (TECHNICAL 15): Daytona's cars' places (3 floats
-    // each, by car number, 0 the player's); with a dome pack holding toys,
-    // the AI cars found at these places are drawn as its recorded cars
-    std::vector<float> toy_cars;   // 6 floats a car: x, y, z now, x, y, z a picture ago (bowling::car_places)
-    std::vector<float> toy_lifts;  // 2 floats a car: Daytona's crash clip's lift now, a picture ago (bowling::car_lifts)
-    // the player's car (0) drawn as this toy kind too (SB's special cars:
-    // scud_graft::Hook::special_now; the pack's kinds 0 bus .. 3 rocket); -1 Daytona's own
-    int player_toy = -1;
-    // the rocket special boosting (scud_graft::Hook::boosting): its flame
-    // drawn with it (DomePack::TOY_FLAME, a frame of it each picture)
-    // the race is over (PE's game mode 0x105005 at 0x12 on: GOAL!, the
-    // results): the goal's orbit round the player's toy pushed out (TECHNICAL 15)
-    bool player_toy_goal = false;
-    bool player_boost = false;
-    // Scud's LED lap board on a grafted course (DomePack::board_now): the
-    // player's laps done, plus one past half the lap (-1: the board as
-    // recorded; scud_graft::Hook::lap_board), and the race's laps
-    int board_done = -1, board_laps = 0;
-    uint64_t board_frame = 0;
-    // the player's car (Daytona's car 0; TECHNICAL 5d "The player's car
-    // shadow"): x, y, z now and a picture ago (bowling::car_places, 1 car);
-    // empty: not known (Scud Race itself, .pic snapshots); with
-    // scene_car_shadow its body gets the shadow the game gives the AI cars
-    std::vector<float> player_car;
     // point lights (flame light, TECHNICAL 5d): 8 floats each, view space
     // position, radius, colour (intensity in it), 0; per viewport ranges
     std::vector<float> point_lights;
@@ -165,11 +137,6 @@ struct Scene {
 // false MAME's rule (contour polygons, and others with word 3 bit 7). Set
 // once at start (cab603 / cab603_headless --mame-tint).
 extern bool scene_tint_all;
-
-// The player's car shadow (the setting "Car shadow"; TECHNICAL 5d): Daytona
-// draws its own shadow model under every AI car but none under the player's;
-// true (the default) puts the same one under the player's car too.
-extern std::atomic<bool> scene_car_shadow;   // (set by the window's thread)
 
 // Light along the track (the setting "Baked light"; TECHNICAL 5d): on a Scud
 // course, cars take the light baked in the pack where they are (dark in

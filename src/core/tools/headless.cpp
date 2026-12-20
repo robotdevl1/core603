@@ -32,6 +32,7 @@
 #include "press.h"
 #include "../../games/daytona/drive.h"
 #include "../../games/daytona/dome.h"
+#include "../../games/daytona/race_extras.h"
 #include "../../games/scud/scud_graft.h"
 #include "../board/romset_import.h"
 #include <filesystem>
@@ -259,6 +260,7 @@ static int import_roms(const std::string& root, const std::vector<std::string>& 
 }
 
 int main(int argc, char** argv) {
+    m3::RaceState race_state;   // Daytona's additions to the scene walk, kept from picture to picture (race_extras.h)
     const long long sections_from = getenv("M3_SECTIONS_FROM") ? atoll(getenv("M3_SECTIONS_FROM")) : 0;
     std::string data = "data/dayto2pe", save, out = "out/headless", press_s;
     uint64_t mem_every = 0;   // --mem-every N: a memory line every N frames (the memory-growth plan)
@@ -314,8 +316,8 @@ int main(int argc, char** argv) {
         else if (a == "--no-flame-light") m3::scene_flame_light = false;   // Scud's torches not lighting what is near (TECHNICAL 5d "Flame light")
         else if (a == "--bloom") bloom_opt = 1;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); default: RenderSettings'
         else if (a == "--no-bloom") bloom_opt = 0;
-        else if (a == "--car-shadow") m3::scene_car_shadow = true;   // the player's car gets the AI cars' shadow (off by default, as the arcade; TECHNICAL 5d)
-        else if (a == "--no-car-shadow") m3::scene_car_shadow = false;   // (the default)
+        else if (a == "--car-shadow") race_state.car_shadow = true;   // the player's car gets the AI cars' shadow (off by default, as the arcade; TECHNICAL 5d)
+        else if (a == "--no-car-shadow") race_state.car_shadow = false;   // (the default)
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
@@ -606,7 +608,6 @@ int main(int argc, char** argv) {
         if (scud) { dome.map_node = m3::scud_map_node(scenery); dome.own_light = !getenv("M3_PE_LIGHT"); }   // Scud's HUD map and lighting in place of PE's (M3_PE_LIGHT debug: PE's)
         printf("dome: %zu sections, %zu camera positions\n", dome.sections.size(), dome.samples());
         scene.dome = prev_scene.dome = dome_outdoor ? nullptr : &dome;
-        scene.extras = prev_scene.extras = scene.dome;
         gpu.graft_sheet[0] = dome.mem.texture_ram[0].data();
         gpu.graft_sheet[1] = dome.mem.texture_ram[1].data();
         gpu.graft_dirty = true;
@@ -794,8 +795,11 @@ int main(int argc, char** argv) {
         if (getenv("M3_SECTIONS")) m3::scene_sections(&sections);   // the static nodes of this frame too
         if (const char* pc = getenv("M3_PLAYER_CAR")) {   // debug: the player's car place (a .pic lacks it; M3_PRINT_SHADOW lists the bodies met)
             float x, y, z;
-            if (sscanf(pc, "%f,%f,%f", &x, &y, &z) == 3) scene.player_car = {x, y, z, x, y, z};
+            if (sscanf(pc, "%f,%f,%f", &x, &y, &z) == 3) m3::race_extras(scene).player_car = {x, y, z, x, y, z};
         }
+        m3::RaceExtras& rx = m3::race_extras(scene);   // Daytona's additions to the walk (race_extras.h)
+        rx.st = &race_state;
+        rx.pack = scene.dome;
         scene.build(board->real3d);
         if (const char* sf = getenv("M3_SECTIONS"))
             if (FILE* f = fopen(sf, "w")) {
@@ -1052,31 +1056,33 @@ int main(int argc, char** argv) {
             std::swap(prev_scene, scene);
             if (getenv("M3_SECTIONS")) m3::scene_sections((long long)board->frame >= sections_from ? &sections : nullptr);
             if (use_dome) scene.dome = (scud_course >= 0 ? scud_hook.racing() >= 0 : dome_choice.dome(!dome_outdoor)) ? &dome : nullptr;
-            scene.extras = scene.dome;   // the dome's sections in place of PE's (scene_extras.h)
+            m3::RaceExtras& rx = m3::race_extras(scene);   // Daytona's additions to the walk: the pack, toys, the car shadow (race_extras.h)
+            rx.st = &race_state;
+            rx.pack = scene.dome;
             scene.corners_blue = use_dome && dome_choice.blue;
             scene.car_corners_blue = scud_hook.special_asked(*board);
-            scene.objects.clear();
-            scene.objects_hide = 0;
-            if (bowling_on) { bowling.objects(scene.objects); scene.objects_hide = m3::bowling::PIN_NODE; }
-            if (scene.dome) scene.dome->track_at(board->frame, scene.objects);   // SB's cat and rat, on their own clock
-            scene.toy_cars.clear();
-            scene.toy_lifts.clear();
+            rx.objects.clear();
+            rx.objects_hide = 0;
+            if (bowling_on) { bowling.objects(rx.objects); rx.objects_hide = m3::bowling::PIN_NODE; }
+            if (scene.dome) scene.dome->track_at(board->frame, rx.objects);   // SB's cat and rat, on their own clock
+            rx.toy_cars.clear();
+            rx.toy_lifts.clear();
             static const bool no_toys = getenv("M3_NO_TOYS") != nullptr;   // debug: Daytona's own AI cars on SB
             static std::vector<float> toy_last, lift_last;
-            if (bowling_on && !no_toys) { m3::bowling::car_places(*board, scene.toy_cars, toy_last); m3::bowling::car_lifts(*board, scene.toy_lifts, lift_last); }
+            if (bowling_on && !no_toys) { m3::bowling::car_places(*board, rx.toy_cars, toy_last); m3::bowling::car_lifts(*board, rx.toy_lifts, lift_last); }
             else { toy_last.clear(); lift_last.clear(); }   // SB's toys in place of the AI cars
             static std::vector<float> player_last;   // the player's car's place at the last picture (its shadow)
-            if (board->cfg.step >= 0x20) m3::bowling::car_places(*board, scene.player_car, player_last, 1);
-            else { scene.player_car.clear(); player_last.clear(); }
+            if (board->cfg.step >= 0x20) m3::bowling::car_places(*board, rx.player_car, player_last, 1);
+            else { rx.player_car.clear(); player_last.clear(); }
             scene.mirror = scud_hook.mirrored(*board);
-            scene.player_toy = no_toys ? -1 : scud_hook.special_drawn(*board);
-            scene.player_toy_goal = board->ram[0x105005] >= 0x12;   // GOAL! on: the orbit round the toy pushed out
-            scud_hook.lap_board(*board, scene.board_done, scene.board_laps);   // Scud's LED lap board (bug 24)
-            scene.board_frame = board->frame;
-            scene.player_boost = scene.player_toy >= 0 && scud_hook.boosting();
-            if (scene.dome && scene.player_toy >= 0 && scud_hook.sp.shell.live) {   // the tank's shell (plan step 5c)
+            rx.player_toy = no_toys ? -1 : scud_hook.special_drawn(*board);
+            rx.player_toy_goal = board->ram[0x105005] >= 0x12;   // GOAL! on: the orbit round the toy pushed out
+            scud_hook.lap_board(*board, rx.board_done, rx.board_laps);   // Scud's LED lap board (bug 24)
+            rx.board_frame = board->frame;
+            rx.player_boost = rx.player_toy >= 0 && scud_hook.boosting();
+            if (scene.dome && rx.player_toy >= 0 && scud_hook.sp.shell.live) {   // the tank's shell (plan step 5c)
                 const auto& sh = scud_hook.sp.shell;
-                scene.dome->shells_at({sh.p[0], sh.p[1], sh.p[2], sh.v[0], sh.v[1], sh.v[2]}, scene.objects);
+                scene.dome->shells_at({sh.p[0], sh.p[1], sh.p[2], sh.v[0], sh.v[1], sh.v[2]}, rx.objects);
             }
             scene.build(board->real3d);
             board->frame_3d_ready = false;
