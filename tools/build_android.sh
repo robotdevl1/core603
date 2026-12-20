@@ -3,7 +3,9 @@
 #   tools/build_android.sh        build-android/cab603_headless for ARM64 phones
 #   tools/build_android.sh --app  the app (phase 3): build-android-app/cab603.apk, no game data
 #   tools/build_android.sh --app --release  the same, a release build signed with our key:
-#       CAB603_KEYSTORE (file), CAB603_KEYSTORE_PASS, CAB603_KEY_ALIAS (default cab603);
+#       CAB603_KEYSTORE (file; default ~/.config/cab603/cab603-release.p12), the password in
+#       CAB603_KEYSTORE_PASS or else the file beside it, cab603-release.pass (one line, chmod 600),
+#       CAB603_KEY_ALIAS (default cab603);
 #       CAB603_VERSION_NAME / CAB603_VERSION_CODE set the app's version (CI: from the tag)
 # Only the headless program (no SDL, no app yet): it is run from `adb shell`
 # in /data/local/tmp/cab603/. Needs the Android NDK (version below) under
@@ -29,8 +31,13 @@ if [ "$1" = "--app" ]; then
     KIND=debug TASK=assembleDebug
     if [ "$2" = "--release" ]; then
         KIND=release TASK=assembleRelease
-        [ -f "${CAB603_KEYSTORE:-}" ] && [ -n "${CAB603_KEYSTORE_PASS:-}" ] || {
-            echo "--release needs CAB603_KEYSTORE (a file) and CAB603_KEYSTORE_PASS (TECHNICAL 17)."; exit 1; }
+        KEYDIR=${XDG_CONFIG_HOME:-$HOME/.config}/cab603
+        CAB603_KEYSTORE=${CAB603_KEYSTORE:-$KEYDIR/cab603-release.p12}
+        if [ -n "${CAB603_KEYSTORE_PASS:-}" ]; then KSPASS=env:CAB603_KEYSTORE_PASS
+        elif [ -f "$KEYDIR/cab603-release.pass" ]; then KSPASS=file:$KEYDIR/cab603-release.pass
+        else KSPASS=; fi
+        [ -f "$CAB603_KEYSTORE" ] && [ -n "$KSPASS" ] || {
+            echo "--release needs the key ($CAB603_KEYSTORE) and its password: CAB603_KEYSTORE_PASS or $KEYDIR/cab603-release.pass (TECHNICAL 17)."; exit 1; }
     fi
     JDK=${JAVA17_HOME:-/usr/lib/jvm/java-17-openjdk}
     [ -x "$JDK/bin/java" ] || { echo "JDK 17 not found at $JDK (set JAVA17_HOME; TECHNICAL 17)."; exit 1; }
@@ -60,7 +67,7 @@ if [ "$1" = "--app" ]; then
     if [ $KIND = release ]; then
         # Gradle leaves a release build unsigned (no key in the project): aligned already, signed here
         TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-        "$TOOLS/apksigner" sign --ks "$CAB603_KEYSTORE" --ks-pass env:CAB603_KEYSTORE_PASS \
+        "$TOOLS/apksigner" sign --ks "$CAB603_KEYSTORE" --ks-pass "$KSPASS" \
             --ks-key-alias "${CAB603_KEY_ALIAS:-cab603}" \
             --out $BUILD/cab603.apk $BUILD/gradle/app/outputs/apk/release/app-release-unsigned.apk
         "$TOOLS/apksigner" verify $BUILD/cab603.apk
