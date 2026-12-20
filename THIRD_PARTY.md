@@ -15,6 +15,7 @@
 | miniz 3.0.2 (Rich Geldreich, richgel999/miniz) | fetched at build time (release zip, pinned by SHA-256), not in the repo | MIT | reads the player's zips (the import, `src/board/romset_import.cpp`) |
 | SDL3 | the system's, or fetched (`D2_FETCH_SDL`) | zlib | window, sound, controls |
 | Vulkan headers | the system's, or fetched from Khronos | Apache-2.0 / MIT | the renderer |
+| volk (Arseny Kapoulkine, github.com/zeux/volk) | fetched at build time (CMake `FetchContent`, tag `vulkan-sdk-1.3.296.0`), not in the repo | MIT | loads the Vulkan functions at run time (none linked) |
 
 Code written after MAME's behaviour (the Model 3 board, Real3D, 315-5881,
 DSB2, DSBZ80, comm board, SCSP) is our code under MIT and says so in its header,

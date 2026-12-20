@@ -35,9 +35,14 @@ const uint32_t ui_frag_spv[] = {
 
 struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; };
 struct UiPC { float screen[2]; float time; float pad; };
+PFN_vkGetInstanceProcAddr custom_gipa = nullptr;
 }
 
+void VkRenderer::use_loader(PFN_vkGetInstanceProcAddr gipa) { custom_gipa = gipa; }
+
 bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string& err) {
+    if (custom_gipa) volkInitializeCustom(custom_gipa);
+    else if (volkInitialize() != VK_SUCCESS) { err = "the Vulkan loader could not be opened"; return false; }
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Cab603";
     app.apiVersion = VK_API_VERSION_1_3;
@@ -46,6 +51,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     ici.enabledExtensionCount = uint32_t(instance_exts.size());
     ici.ppEnabledExtensionNames = instance_exts.data();
     if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) { err = "Vulkan instance could not be created"; return false; }
+    volkLoadInstanceOnly(inst);   // the device's functions: volkLoadDevice below (one device a process)
     for (const char* e : instance_exts) if (!strcmp(e, VK_KHR_SURFACE_EXTENSION_NAME)) want_swapchain = true;
     if (!create_device(err)) return false;
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa);
@@ -104,6 +110,7 @@ bool VkRenderer::create_device(std::string& err) {
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &ne, exts.data());
     for (auto& e : exts) if (want_swapchain && !strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) { dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dexts; }
     if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) { err = "Vulkan device could not be created"; return false; }
+    volkLoadDevice(dev);   // straight to the driver, no loader trampoline
     vkGetDeviceQueue(dev, qfamily, 0, &queue);
     if (!rp_path) {   // looked up, not linked: the program also starts where only 1.1 is (Android before API 33)
         pfn_begin_rendering = PFN_vkCmdBeginRendering(vkGetDeviceProcAddr(dev, "vkCmdBeginRendering"));

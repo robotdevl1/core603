@@ -3,7 +3,9 @@
 // included; reads it back (headless) or shows it on an SDL3 window's
 // swapchain. TECHNICAL.md 8.
 #pragma once
-#include <vulkan/vulkan.h>
+// every vk* call through pointers volk loads at init() (none linked: a
+// custom driver can be used, TECHNICAL 17 "Vulkan through loaded pointers")
+#include <volk.h>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -48,6 +50,9 @@ class VkRenderer {
 public:
     // instance_exts: extra instance extensions (from SDL for a window)
     bool init(const std::vector<const char*>& instance_exts, std::string& err);
+    // before init(): where Vulkan comes from (a custom driver's vkGetInstanceProcAddr);
+    // nullptr or never called: the system's loader, opened by volk
+    static void use_loader(PFN_vkGetInstanceProcAddr gipa);
     // a window: the surface is made by the caller (SDL) from the instance
     bool attach_surface(VkSurfaceKHR surface, int width, int height, std::string& err);
     // the window's surface was lost (Android destroys the app's window when it is left):
