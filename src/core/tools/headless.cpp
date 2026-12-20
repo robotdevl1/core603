@@ -606,6 +606,7 @@ int main(int argc, char** argv) {
         if (scud) { dome.map_node = m3::scud_map_node(scenery); dome.own_light = !getenv("M3_PE_LIGHT"); }   // Scud's HUD map and lighting in place of PE's (M3_PE_LIGHT debug: PE's)
         printf("dome: %zu sections, %zu camera positions\n", dome.sections.size(), dome.samples());
         scene.dome = prev_scene.dome = dome_outdoor ? nullptr : &dome;
+        scene.extras = prev_scene.extras = scene.dome;
         gpu.graft_sheet[0] = dome.mem.texture_ram[0].data();
         gpu.graft_sheet[1] = dome.mem.texture_ram[1].data();
         gpu.graft_dirty = true;
@@ -1051,6 +1052,7 @@ int main(int argc, char** argv) {
             std::swap(prev_scene, scene);
             if (getenv("M3_SECTIONS")) m3::scene_sections((long long)board->frame >= sections_from ? &sections : nullptr);
             if (use_dome) scene.dome = (scud_course >= 0 ? scud_hook.racing() >= 0 : dome_choice.dome(!dome_outdoor)) ? &dome : nullptr;
+            scene.extras = scene.dome;   // the dome's sections in place of PE's (scene_extras.h)
             scene.corners_blue = use_dome && dome_choice.blue;
             scene.car_corners_blue = scud_hook.special_asked(*board);
             scene.objects.clear();

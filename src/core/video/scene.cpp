@@ -160,11 +160,15 @@ struct Walker {
     uint32_t top_node = 0;       // the viewport's first node (stage 9 study)
     uint32_t path[64] = {};      // the nodes walked down to here, by depth (debug M3_PRINT_PATH)
     const Real3D* own_rp = nullptr;   // the frame's own memories (rp differs inside the dome)
-    // the dome (stage 9): PE's BEGINNER sections skipped, BotE's drawn once a frame in their place
+    // the game's extras (scene_extras.h): nodes replaced by its substitute, drawn once a walk
+    const SceneExtras* extras = nullptr;
+    uint32_t extras_state = 0;   // theirs (SceneExtras::NodeAsk::state)
+    bool sub_done = false;
+    SceneExtras::Substitute sub;
+    int inject_depth = -1;       // the depth of a substitute's nodes: their siblings are not followed
+    // the dome pack (TECHNICAL.md 12) for SB's toys and a pack's light (to
+    // move behind the extras: core split step 3 b, c)
     const DomePack* dome = nullptr;
-    bool dome_seen = false, dome_done = false;
-    int inject_depth = -1;       // the depth of the dome's sections: their siblings are not followed
-    std::vector<uint32_t> dome_list;
     SectionRecord* rec = nullptr;     // Scene::record: sections only, no polygons
     // recording: each viewport's lighting where its first section was met, and
     // how many sections it holds; the commonest viewport's is kept (Scud's first
@@ -172,7 +176,7 @@ struct Walker {
     struct RecLight { uint32_t vp; float light[11]; Mat coord; size_t count; };
     std::vector<RecLight> rec_lights;
     bool obj_origin = false;          // recording: this node's origin goes to rec->obj_at
-    void draw_dome();
+    void draw_substitute();
     uint64_t toys_drawn = 0;     // SUPER BEGINNER's toys drawn this frame (by Daytona's car number)
     int toy_car = -1;            // the car whose toy is being walked
     int toy_car_at(const float* t) const;   // Daytona's car (s.toy_cars) at this world place, or -1
@@ -312,20 +316,6 @@ void Walker::block(uint32_t addr) {
     }
     const bool was_static = in_static;
     if (addr == PE_MAP_NODE && live_vp && rp == own_rp) live_vp->course_map = true;   // (a mirrored race flips it about its own middle)
-    if (addr == PE_MAP_NODE && dome && dome->map_node && rp == own_rp && !in_static) {
-        // a Scud course's HUD map in place of PE's BEGINNER map: Scud's node
-        // walked in its memories under PE's map matrix (both in world
-        // coordinates; the graft fits PE's scale and centre to Scud's road)
-        node_depth--;
-        const int save_inject = inject_depth;
-        rp = &dome->mem;
-        inject_depth = node_depth + 1;
-        block(dome->map_node);
-        inject_depth = save_inject;
-        rp = own_rp;
-        if ((node[0] & 7) != 6) link(node[8 - off]);
-        return;
-    }
     if ((addr & 0x800000) && node_depth == 2 && dome && rp == own_rp && s.player_car.size() == 6 && !(node[0] & 0x10) && (node[3 - off] & 0xfff)) {
         Mat own;   // a display-list node at the player's car: its viewport is the cars'
         if (load_matrix(node[3 - off] & 0xfff, own) && near_stretch(s.player_car.data(), own.m[3]))
@@ -334,18 +324,32 @@ void Walker::block(uint32_t addr) {
                 if (!t) { t = top_node; break; }
             }
     }
-    if (!(addr & 0x800000) && !in_static && dome && rp == own_rp) {
-        // the dome: PE's BEGINNER course sections (and then its fences) give way to BotE's;
-        // not in the cars' viewports, where the Hornet's parts lie in the fence range
-        const bool course = addr >= PE_COURSE_LO && addr < PE_COURSE_HI;
-        bool fences = addr >= PE_FENCES_LO && addr < PE_FENCES_HI;
-        for (int f = 0; f < 2 && fences; f++)
+    if (!(addr & 0x800000) && !in_static && extras && rp == own_rp) {
+        // the game's extras: this node walked, replaced by the walk's
+        // substitute (the dome: PE's BEGINNER sections and then its fences,
+        // not in the cars' viewports) or swapped (a Scud course's HUD map
+        // walked in its memories under PE's map matrix)
+        SceneExtras::NodeAsk ask;
+        ask.addr = addr;
+        ask.state = &extras_state;
+        for (int f = 0; f < 2 && !ask.cars_viewport; f++)
             for (uint32_t t : car_tops[f])
-                if (t && t == top_node) fences = false;
-        if (course) dome_seen = true;
-        if (course || (fences && dome_seen)) {
+                if (t && t == top_node) ask.cars_viewport = true;
+        const SceneExtras::At at = extras->at_node(ask);
+        if (at == SceneExtras::At::Swap) {
             node_depth--;
-            if (!dome_done) draw_dome();
+            const int save_inject = inject_depth;
+            rp = ask.mem;
+            inject_depth = node_depth + 1;
+            block(ask.node);
+            inject_depth = save_inject;
+            rp = own_rp;
+            if ((node[0] & 7) != 6) link(node[8 - off]);
+            return;
+        }
+        if (at == SceneExtras::At::Replace) {
+            node_depth--;
+            if (!sub_done) draw_substitute();
             if ((node[0] & 7) != 6) link(node[8 - off]);
             return;
         }
@@ -624,29 +628,20 @@ not_toy:
     if (sibling) link(node[8 - off]);
 }
 
-// the dome's sections for this camera, walked in BotE's memories in place of
-// PE's course (once a frame; the textures of what they draw on pages 2-3)
-void Walker::draw_dome() {
-    dome_done = true;
+// the game's substitute for this camera (the dome: BotE's sections in place
+// of PE's course), walked in its memories once a walk (the textures of what
+// they draw on pages 2-3)
+void Walker::draw_substitute() {
+    sub_done = true;
     float cam[3];
     camera_pos(stack[sp], cam);
-    dome->choose(cam, dome_list);
-    dome->board_now(dome_list, s.board_done, s.board_laps, s.board_frame);
-    if (!dome->sky_art.empty() && s.sky_x < 0) {
-        // SUPER BEGINNER's sky layer (TECHNICAL 15 "SB's sky through the
-        // windows"): Scud scrolls it 1536 pixels a turn of the camera's
-        // heading (the 512-pixel strip three times round), x = -heading
-        const float yaw = std::atan2(stack[sp].m[0][2], stack[sp].m[0][0]);
-        s.sky_x = int(std::lround(-yaw * (1536.0f / 6.2831853f))) & 511;
-        static const bool print = getenv("M3_PRINT_DOME") != nullptr;
-        if (print) fprintf(stderr, "dome sky: heading %.1f, x %d\n", yaw * 57.29578f, s.sky_x);
-    }
-    if (const float* l = dome->light_here()) {
-        // the recorded game's lighting where it was here (a Scud course: its
-        // sun, ambient and fog by place) for the rest of this viewport
-        static const bool print = getenv("M3_PRINT_DOME") != nullptr;
-        if (print) fprintf(stderr, "dome light: sample %lld sun %.3f %.3f %.3f int %.3f amb %.3f fog %.3f %.3f %.3f d %.5f s %.3f a %.3f\n",
-                           (long long)dome->nearest, l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10]);
+    sub.mem = nullptr;
+    sub.items.clear();
+    sub.light = nullptr;
+    extras->substitute(s, cam, stack[sp].m, baked_light, sub);
+    if (const float* l = sub.light) {
+        // the lighting the game gives this place (a Scud course: the recorded
+        // game's sun, ambient and fog) for the rest of this viewport
         Mat cv = mul(stack[sp], coord);
         sun_to(l, cv, light);
         light_intensity = l[3]; ambient = l[4];
@@ -656,40 +651,26 @@ void Walker::draw_dome() {
             live_vp->fog_density = l[8]; live_vp->fog_start = l[9]; live_vp->fog_ambient = l[10];
         }
     }
+    if (!sub.mem) return;
     const Real3D* own = rp;
     const int save_inject = inject_depth;
-    rp = &dome->mem;
+    rp = sub.mem;
     inject_depth = node_depth + 1;
-    // debug (the hall comparison, TECHNICAL 5d): the scenery too lit by the
     const float save_ps = probe_sun, save_pa = probe_amb;
     if (pack_lit && !vp_lights_done) add_flame_lights(mul(stack[sp], coord));
     if (sp < 60) {
         sp++;
-        for (uint32_t i : dome_list) {
-            if (s.objects_hide && i >= dome->course_sections && dome->sections[i] == s.objects_hide) continue;   // ours instead (s.objects)
-            // the section where BotE drew it: its matrix relative to the camera, then the camera
+        for (const SceneExtras::Item& it : sub.items) {
+            // the node where the game puts it: its matrix relative to the camera, then the camera
             Mat rel = identity();
-            const float* m = &dome->mats[size_t(i) * 12];
             for (int r = 0; r < 4; r++)
-                for (int c = 0; c < 3; c++) rel.m[r][c] = m[r * 3 + c];
+                for (int c = 0; c < 3; c++) rel.m[r][c] = it.m[r * 3 + c];
             stack[sp] = mul(rel, stack[sp - 1]);
-            const bool vl = baked_light && dome->vlight_first.size() == dome->sections.size() + 1;
-            inst_light = vl && dome->vlight_first[i + 1] > dome->vlight_first[i] ? &dome->vlight[size_t(dome->vlight_first[i]) * 8] : nullptr;
-            inst_polys = vl ? dome->vlight_first[i + 1] - dome->vlight_first[i] : 0;
-            poly_n = 0;
-            // MEDIUM's stone head stands under the hall's roof: the bake took its light to a third,
-            // where Scud lights it fully (TECHNICAL 5d "The head left out of the baked light")
-            if (dome->sections[i] == SCUD_MEDIUM_HEAD) inst_light = nullptr;
-            block(dome->sections[i]);
+            inst_light = it.light;
+            if (it.light) { inst_polys = it.light_polys; poly_n = 0; }
+            block(it.node);
         }
         inst_light = nullptr;
-        for (const auto& o : s.objects) {   // ours (world matrices, as the pack's)
-            Mat rel = identity();
-            for (int r = 0; r < 4; r++)
-                for (int c = 0; c < 3; c++) rel.m[r][c] = o.m[r * 3 + c];
-            stack[sp] = mul(rel, stack[sp - 1]);
-            block(o.node);
-        }
         sp--;
     }
     probe_sun = save_ps; probe_amb = save_pa;
@@ -1444,6 +1425,7 @@ void Scene::build(const Real3D& r, int dump) {
     sky_x = -1;
     Walker w{&r, *this};
     w.own_rp = &r;
+    w.extras = extras;
     w.dome = dome;
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);

@@ -4,6 +4,7 @@
 // Ville Linde). TECHNICAL.md 8.
 #pragma once
 #include "../../games/scud/scud_bowling.h"
+#include "scene_extras.h"
 #include <atomic>
 #include <cstdint>
 #include <unordered_map>
@@ -99,8 +100,12 @@ struct Scene {
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
-    // the dome (TECHNICAL.md 12): when set, PE's BEGINNER scenery is drawn
-    // as BotE's (its sections from this pack, textures on sheet pages 2-3)
+    // the game's additions to the walk (scene_extras.h): nodes replaced or
+    // swapped; null: the game's scene as it is
+    const SceneExtras* extras = nullptr;
+    // the dome or a Scud pack (TECHNICAL.md 12, 15): its sections come
+    // through `extras` (the pack itself); this pointer is read for SB's toys
+    // and the pack's light (core split steps 3b, 3c); textures on sheet pages 2-3
     const DomePack* dome = nullptr;
     std::shared_ptr<const DomePack> dome_hold;   // keeps a pack loaded in the window alive while this scene is shown
     bool dome_drawn = false;          // set by build: this frame had the dome
