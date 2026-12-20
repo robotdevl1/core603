@@ -11,7 +11,7 @@
 //   --save DIR  EEPROM and backup RAM read from and written back to DIR
 //               (none: a blank cabinet, nothing written)
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
-#include "../version.h"
+#include "../../version.h"
 #include "../board/model3.h"
 #include "../platform/fs.h"
 #include "../platform/env.h"
@@ -21,17 +21,17 @@
 #include "../video/scene.h"
 #include "../video/vk_renderer.h"
 #include "../ui/logo.h"
-#include "../ui/course_pictures.h"
+#include "../../games/scud/course_pictures.h"
 #include "../ui/game_font.h"
 #include "../ui/title_picture.h"
-#include "../board/d2_eeprom.h"
-#include "../net/link.h"
+#include "../../games/daytona/d2_eeprom.h"
+#include "../../net/link.h"
 #include <unistd.h>
 #include "image.h"
 #include "press.h"
-#include "drive.h"
-#include "../video/dome.h"
-#include "../board/scud_graft.h"
+#include "../../games/daytona/drive.h"
+#include "../../games/daytona/dome.h"
+#include "../../games/scud/scud_graft.h"
 #include "../board/romset_import.h"
 #include <filesystem>
 #include <fstream>

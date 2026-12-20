@@ -2,8 +2,8 @@
 // sega/model3.cpp describes it (BSD-3-Clause, R. Belmont, Ville Linde).
 #include "model3.h"
 #include "../platform/fs.h"
-#include "d2_patches.h"
-#include "d2_eeprom.h"
+#include "../../games/daytona/d2_patches.h"
+#include "../../games/daytona/d2_eeprom.h"
 #include "../recomp/jit.h"
 #include "../platform/threads.h"
 #include <condition_variable>

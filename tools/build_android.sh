@@ -19,7 +19,7 @@ NDK_VERSION=30.0.16248370
 API=31   # Android 12; the Vulkan 1.3 calls are looked up at run time (TECHNICAL 17)
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 # the pinned NDK when installed: a runner's ANDROID_NDK_HOME may be an older one
-# (GitHub's 27.3 defines a PAGE_MASK macro that breaks src/cpu/ppc.h)
+# (GitHub's 27.3 defines a PAGE_MASK macro that breaks src/core/cpu/ppc.h)
 NDK=$SDK/ndk/$NDK_VERSION
 [ -d "$NDK" ] || NDK=${ANDROID_NDK_HOME:-$NDK}
 [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "NDK $NDK_VERSION not found at $NDK (TECHNICAL 17)."; exit 1; }

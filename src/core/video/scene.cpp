@@ -1,8 +1,8 @@
 // Real3D scene walk (see scene.h). Row-vector convention: p = v * M.
 #include <chrono>
 #include "scene.h"
-#include "dome.h"
-#include "light_bake.h"
+#include "../../games/daytona/dome.h"
+#include "../../games/daytona/light_bake.h"
 #include "../board/real3d.h"
 #include <cmath>
 #include <cstring>

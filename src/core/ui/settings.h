@@ -3,7 +3,7 @@
 // The menu (stage 7) will change them; until then, edit the file.
 #pragma once
 #include "bindings.h"
-#include "../board/d2_eeprom.h"
+#include "../../games/daytona/d2_eeprom.h"
 #include <string>
 
 namespace ui {

@@ -1,11 +1,11 @@
 #include "prepare.h"
 #include "../platform/threads.h"
-#include "course_pictures.h"
+#include "../../games/scud/course_pictures.h"
 #include "game_font.h"
 #include "title_picture.h"
 #include "../tools/image.h"
-#include "../video/dome.h"
-#include "../video/scenery_packs.h"
+#include "../../games/daytona/dome.h"
+#include "../../games/scud/scenery_packs.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

@@ -7,7 +7,7 @@
 #include "../video/tilegen.h"
 #include "../video/scene.h"
 #include "../board/model3.h"
-#include "../board/d2_eeprom.h"
+#include "../../games/daytona/d2_eeprom.h"
 #include <deque>
 #include <unordered_set>
 #include <algorithm>

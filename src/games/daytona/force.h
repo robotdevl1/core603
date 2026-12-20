@@ -9,7 +9,7 @@
 // for the shaker. Gamepads rumble: the low motor from the shaker, the high
 // one from the jolts. Our code. TECHNICAL 9c4.
 #pragma once
-#include "../board/drive_board.h"
+#include "../../core/board/drive_board.h"
 #include <SDL3/SDL.h>
 #include <vector>
 

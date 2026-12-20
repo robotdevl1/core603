@@ -1,7 +1,7 @@
 // Our Vulkan renderer (see vk_renderer.h). Vulkan 1.3, dynamic rendering;
 // on 1.1 GPUs render passes (vk_passes.cpp; TECHNICAL 17).
 #include "vk_renderer.h"
-#include "hud_spread.h"
+#include "../../games/daytona/hud_spread.h"
 #include "scene.h"
 #include "../board/real3d.h"
 #include <cstdio>

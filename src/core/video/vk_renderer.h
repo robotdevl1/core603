@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include "hud_spread.h"
+#include "../../games/daytona/hud_spread.h"
 
 namespace m3 {
 struct Scene;

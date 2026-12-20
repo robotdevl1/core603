@@ -1,6 +1,6 @@
 // The front end (see frontend.h).
 #include "frontend.h"
-#include "../version.h"
+#include "../../version.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>

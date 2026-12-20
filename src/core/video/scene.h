@@ -3,7 +3,7 @@
 // MAME 0.289's model3_v.cpp describes them (BSD-3-Clause, R. Belmont,
 // Ville Linde). TECHNICAL.md 8.
 #pragma once
-#include "../board/scud_bowling.h"
+#include "../../games/scud/scud_bowling.h"
 #include <atomic>
 #include <cstdint>
 #include <unordered_map>
