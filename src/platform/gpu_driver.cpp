@@ -7,8 +7,10 @@
 #include <fstream>
 #include <sstream>
 #include "miniz.h"
-#ifdef __ANDROID__
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
+#ifdef __ANDROID__
 #include <adrenotools/driver.h>
 #include <volk.h>
 #endif
@@ -206,16 +208,47 @@ bool remove(const std::string& root, const std::string& dir) {
     return !ec;
 }
 
+#ifndef _WIN32
+void* open_library(const std::string& path, std::string& err) {
+    void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!h) { const char* e = dlerror(); err = e ? e : "dlopen failed"; return nullptr; }
+    void* g = dlsym(h, "vk_icdGetInstanceProcAddr");
+    if (!g) g = dlsym(h, "vkGetInstanceProcAddr");
+    if (g) return g;
+    // an Android driver is a HAL module: its "HMI" symbol, device "vk0" opened, the
+    // device's GetInstanceProcAddr. The layouts are Android's hardware.h / hwvulkan.h
+    // (64-bit), written out here
+    struct Module;
+    struct Device { uint32_t tag, version; Module* module; uint64_t reserved[12]; int (*close)(Device*); };
+    struct Methods { int (*open)(const Module*, const char*, Device**); };
+    struct Module { uint32_t tag; uint16_t module_api, hal_api; const char *id, *name, *author; Methods* methods; void* dso; uint64_t reserved[25]; };
+    struct VkDev { Device common; void* enumerate_exts; void* create_instance; void* get_instance_proc_addr; };
+    static_assert(sizeof(void*) == 8, "the HAL layouts above are 64-bit");
+    auto* m = static_cast<Module*>(dlsym(h, "HMI"));
+    Device* dev = nullptr;
+    if (m && m->methods && m->methods->open && m->methods->open(m, "vk0", &dev) == 0 && dev)
+        g = reinterpret_cast<VkDev*>(dev)->get_instance_proc_addr;
+    if (!g) err = m ? "its HAL module did not open a Vulkan device" : "no vk_icdGetInstanceProcAddr, vkGetInstanceProcAddr or HAL module";
+    return g;
+}
+#endif
+
 #ifdef __ANDROID__
-void* open(const std::string& root, const Driver& d, const std::string& hook_dir, const std::string& tmp_dir, std::string& err) {
+void* open(const std::string& root, const Driver& d, bool direct, const std::string& hook_dir, const std::string& tmp_dir, std::string& err) {
     const std::string dir = root + "/" + d.dir + "/";   // libadrenotools adds the library's name to it
-    std::string hooks = hook_dir;
-    if (!hooks.empty() && hooks.back() != '/') hooks += '/';
-    void* h = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, tmp_dir.c_str(), hooks.c_str(),
-                                         dir.c_str(), d.library.c_str(), nullptr, nullptr);
-    if (!h) { err = "libadrenotools could not open it"; return nullptr; }
-    void* gipa = dlsym(h, "vkGetInstanceProcAddr");
-    if (!gipa) { err = "it has no vkGetInstanceProcAddr"; return nullptr; }
+    std::string why;
+    if (!direct) {
+        std::string hooks = hook_dir;
+        if (!hooks.empty() && hooks.back() != '/') hooks += '/';
+        void* h = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, tmp_dir.c_str(), hooks.c_str(),
+                                             dir.c_str(), d.library.c_str(), nullptr, nullptr);
+        void* gipa = h ? dlsym(h, "vkGetInstanceProcAddr") : nullptr;
+        if (gipa) return gipa;
+        why = h ? "libadrenotools: no vkGetInstanceProcAddr; " : "libadrenotools could not open it; ";
+        printf("GPU driver: %sopening it directly\n", why.c_str());
+    }
+    void* gipa = open_library(dir + d.library, err);
+    if (!gipa) err = why + "directly: " + err;
     return gipa;
 }
 

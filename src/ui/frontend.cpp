@@ -197,7 +197,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         for (const Item& i : settings_items) {
             settings_dyn.push_back(i);
             if (i.id != MENU_COLOUR) continue;   // the last of Display's rows
-            settings_dyn.push_back({"GPU driver", (news.empty() ? "Snapdragon only: a Vulkan driver of your own (Turnip, a newer Qualcomm one), used from the app's next start." : news)
+            settings_dyn.push_back({"GPU driver", (news.empty() ? "Adreno and Mali GPUs: a Vulkan driver of your own (Turnip on Adreno, PanVK on Mali), used from the app's next start." : news)
                 + " Now: " + drivers.in_use + ".", CHOICE, GPU_DRIVER});
             settings_dyn.push_back({"Install GPU driver\xe2\x80\xa6", news.empty() ? "Choose a driver's zip, the kind other emulators take (a meta.json beside the driver's .so)." : news, BUTTON, GPU_INSTALL});
             if (!settings->gpu_driver.empty())

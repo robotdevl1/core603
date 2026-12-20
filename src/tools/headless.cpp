@@ -56,6 +56,7 @@ static std::vector<uint8_t> read_file(const std::string& p) {
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <dlfcn.h>
+#include "../platform/gpu_driver.h"
 #endif
 
 namespace {
@@ -611,26 +612,11 @@ int main(int argc, char** argv) {
     if (gpu_shots) {
 #ifndef _WIN32
         // M3_VK_DRIVER=lib.so: that Vulkan driver opened directly, no loader (a test of a custom
-        // driver such as Turnip from adb's shell; the app's way is libadrenotools, TECHNICAL 17 "Custom GPU drivers")
+        // driver such as Turnip from adb's shell; plat::gpu_driver::open_library, the app's way on Mali; TECHNICAL 17 "Custom GPU drivers")
         if (const char* drv = getenv("M3_VK_DRIVER"); drv && *drv) {
-            void* h = dlopen(drv, RTLD_NOW | RTLD_LOCAL);
-            void* g = h ? dlsym(h, "vk_icdGetInstanceProcAddr") : nullptr;
-            if (h && !g) g = dlsym(h, "vkGetInstanceProcAddr");
-            if (h && !g) {
-                // an Android driver is a HAL module (Turnip's vulkan.ad07xx.so): its "HMI" symbol,
-                // device "vk0" opened, the device's GetInstanceProcAddr. The layouts are
-                // Android's hardware.h / hwvulkan.h (64-bit), written out here
-                struct Module;
-                struct Device { uint32_t tag, version; Module* module; uint64_t reserved[12]; int (*close)(Device*); };
-                struct Methods { int (*open)(const Module*, const char*, Device**); };
-                struct Module { uint32_t tag; uint16_t module_api, hal_api; const char *id, *name, *author; Methods* methods; void* dso; uint64_t reserved[25]; };
-                struct VkDev { Device common; void* enumerate_exts; void* create_instance; void* get_instance_proc_addr; };
-                auto* m = static_cast<Module*>(dlsym(h, "HMI"));
-                Device* dev = nullptr;
-                if (m && m->methods && m->methods->open && m->methods->open(m, "vk0", &dev) == 0 && dev)
-                    g = reinterpret_cast<VkDev*>(dev)->get_instance_proc_addr;
-            }
-            if (!g) { fprintf(stderr, "M3_VK_DRIVER: %s: %s\n", drv, h ? "no vk_icdGetInstanceProcAddr, no HAL module" : dlerror()); return 1; }
+            std::string e;
+            void* g = plat::gpu_driver::open_library(drv, e);
+            if (!g) { fprintf(stderr, "M3_VK_DRIVER: %s: %s\n", drv, e.c_str()); return 1; }
             gpu.use_loader(reinterpret_cast<PFN_vkGetInstanceProcAddr>(g));
             printf("Vulkan driver: %s\n", drv);
         }
