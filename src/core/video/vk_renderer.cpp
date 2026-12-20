@@ -1,7 +1,6 @@
 // Our Vulkan renderer (see vk_renderer.h). Vulkan 1.3, dynamic rendering;
 // on 1.1 GPUs render passes (vk_passes.cpp; TECHNICAL 17).
 #include "vk_renderer.h"
-#include "../../games/daytona/hud_spread.h"
 #include "scene.h"
 #include "../board/real3d.h"
 #include <cstdio>
@@ -655,21 +654,16 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     const bool game = scene_p && sheet0 && sheet1 && layer_alloc_w > 0;
     static const Scene empty_scene;
     const Scene& scene = game ? *scene_p : empty_scene;
-    // widescreen: the race HUD spread out (TECHNICAL.md 11)
-    // and Daytona 2's car / AT-MT select's turntable (select_k > 0)
-    const bool wide_ok = game && settings.widescreen && settings.hud_spread && layer_w > 496;
-    const bool race = wide_ok && hud_race(scene);
-    const float select_k = wide_ok && !race && hud_select(scene) ? select_spread_factor((layer_w - 496) * 0.5f) : 0.0f;
-    const bool spread = race || select_k > 0;
+    // widescreen: the game's own layout (wide_layout.h; Cab603's race HUD
+    // and select screens, TECHNICAL.md 11), else plain widescreen
+    const bool wide_ok = game && settings.widescreen && settings.game_layout && layout && layer_w > 496;
+    const bool spread = wide_ok && layout->frame(scene, layer_w);
     if (game && layers_dirty) {
         above_spread = spread;   // (the above layer then drawn its whole width)
-        static const bool print_spread = getenv("M3_PRINT_SPREAD") != nullptr;
-        if (print_spread) fprintf(stderr, "spread %d, select %.2f, layer_w %d, moving %zu\n", int(spread), select_k, layer_w, pending_moving.size());   // debug
-        if (select_k > 0) select_spread_layer(pending_above.data(), layer_w, scene, select_k, select_pieces);
-        else if (spread) hud_spread_layer(pending_above.data(), layer_w, pending_moving.empty() ? nullptr : pending_moving.data());
-        else if (settings.widescreen) above_spread = cover_sides(pending_above.data(), layer_w);
-        if (!pending_overlay.empty()) {   // ours: spread alone (no banner rows), then laid over
-            if (race) hud_spread_overlay(pending_overlay.data(), layer_w);
+        if (wide_ok) layout->layers(scene, pending_above.data(), pending_overlay.empty() ? nullptr : pending_overlay.data(), layer_w,
+                                    pending_moving.empty() ? nullptr : pending_moving.data());
+        if (!spread && settings.widescreen) above_spread = cover_sides(pending_above.data(), layer_w);
+        if (!pending_overlay.empty()) {   // the game's own HUD (laid out above), laid over
             for (size_t i = 0; i < pending_overlay.size(); i++)
                 if (pending_overlay[i]) pending_above[i] = pending_overlay[i];
         }
@@ -955,8 +949,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkDeviceSize zero = 0;
     if (game) vkCmdBindVertexBuffers(cmd, 0, 1, &vertices.buf, &zero);
     int last_pri = -1;
-    if (select_k > 0) select_spread(scene, select_k, select_pieces, vp_shift, nullptr);
-    else if (spread) hud_viewport_shifts(scene, (bw - area_w) * 0.5f / kx, vp_shift);
+    if (spread) layout->viewport_shifts(scene, (bw - area_w) * 0.5f / kx, vp_shift);
     else vp_shift.assign(scene.viewports.size(), 0.0f);
     // each priority: every viewport's opaque polygons, then every viewport's
     // contour translucent ones (they write depth), then the other translucent

@@ -103,7 +103,7 @@ bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
     rs.width = int(std::lround(w * TITLE_ZOOM)); rs.height = int(std::lround(h * TITLE_ZOOM));
-    rs.widescreen = true; rs.max_aspect = 0; rs.hud_spread = false; rs.zoom = 1.0f;
+    rs.widescreen = true; rs.max_aspect = 0; rs.game_layout = false; rs.zoom = 1.0f;
     if (title_plain(set)) { rs.bloom = false; rs.lighting = 0; }
     const float centre_x = title_centre_x(set);
     gpu.set_output(rs);

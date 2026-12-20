@@ -10,7 +10,8 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include "../../games/daytona/hud_spread.h"
+#include <memory>
+#include "wide_layout.h"
 
 namespace m3 {
 struct Scene;
@@ -36,7 +37,7 @@ struct RenderSettings {
     int width = 992, height = 768;   // output picture
     bool widescreen = false;          // full-screen viewports fill the output's width
     float max_aspect = 0;             // widescreen: the picture no wider than this (16/9 ...), bars beyond; 0 the window's
-    bool hud_spread = true;           // widescreen: the race HUD out to the sides (hud_spread.h)
+    bool game_layout = true;          // widescreen: the game's own layout (set_layout) used
     int lighting = 1;                 // 0 the arcade's (per vertex, as MAME), 1 enhanced (per pixel, specular)
     int texture_filter = 1;           // 0 the arcade's bilinear, 1 smooth (the pixel's footprint: less shimmer), 2 sharp (smooth, and close textures bicubic)
     int msaa = 4;                     // anti-aliasing samples: 1 (off), 2, 4, 8 (as the GPU allows)
@@ -65,6 +66,8 @@ public:
 
     void set_output(const RenderSettings& s);
     const RenderSettings& output() const { return settings; }
+    // the game's widescreen layout (wide_layout.h), used while game_layout is on; null: plain widescreen
+    void set_layout(std::unique_ptr<WideLayout> l) { layout = std::move(l); }
     // the 2D layers' width for this output (496: 4:3; wider for widescreen)
     int layer_width() const;
     // the 4:3 area the arcade picture (its 496x384 layers' middle) fills in
@@ -221,7 +224,7 @@ private:
     bool layers_dirty = false;
     bool above_spread = false;   // the above layer holds the spread HUD: drawn its whole width
     std::vector<float> vp_shift;
-    std::vector<SpreadPiece> select_pieces;   // the car select's 2D pieces (hud_spread.h), from the last layer drawn
+    std::unique_ptr<WideLayout> layout;   // the game's widescreen rules (wide_layout.h); null: plain widescreen
 
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool dpool = VK_NULL_HANDLE;

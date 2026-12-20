@@ -33,6 +33,7 @@
 #include "../../games/daytona/drive.h"
 #include "../../games/daytona/dome.h"
 #include "../../games/daytona/race_extras.h"
+#include "../../games/daytona/hud_spread.h"
 #include "../../games/scud/scud_graft.h"
 #include "../board/romset_import.h"
 #include <filesystem>
@@ -629,7 +630,8 @@ int main(int argc, char** argv) {
         m3::RenderSettings rs;
         rs.width = gpu_w; rs.height = gpu_h; rs.widescreen = wide;
         if (getenv("M3_MAX_ASPECT")) rs.max_aspect = float(atof(getenv("M3_MAX_ASPECT")));
-        if (getenv("M3_NO_SPREAD")) rs.hud_spread = false;   // debug: the HUD left where the arcade draws it
+        gpu.set_layout(std::make_unique<m3::HudSpread>());   // Cab603's widescreen layout (hud_spread.h)
+        if (getenv("M3_NO_SPREAD")) rs.game_layout = false;   // debug: the HUD left where the arcade draws it
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
         gpu.set_output(rs);
