@@ -45,6 +45,8 @@ enum class Request {
     RomsLook,         // the ROMs screen: look in roms/ (and the zips given before) again
     PrepareLeft,      // the PREPARE screen left (all made, or Continue in the background)
     ScudAccept,       // the Courses pop-up's OK: Scud Race's courses on (set), to be prepared now
+    DriverInstall,    // Settings: the program opens a file dialog for a GPU driver's zip (Android)
+    DriverRemove,     // Settings: the chosen GPU driver removed (settings->gpu_driver; back to the system's)
 };
 
 // the ROMs screen as the program fills it every frame (TECHNICAL 16)
@@ -70,6 +72,15 @@ struct PrepareView {
 };
 
 // The link's lobby as the menus show it; the program fills it every frame
+// Android with a Qualcomm GPU: Settings > Display's GPU driver rows
+// (platform/gpu_driver.h; TECHNICAL 17 "Custom GPU drivers")
+struct DriverView {
+    bool shown = false;
+    std::vector<std::pair<std::string, std::string>> drivers;   // installed: folder (settings' gpu_driver), label
+    std::string in_use;            // the GPU and driver of this run
+    std::string status;            // the last install's or removal's outcome, or why the chosen one was not used
+};
+
 struct LinkView {
     int role = 0;                  // 0 none, 1 hosting, 2 connecting, 3 joined (waiting for the host)
     int joined = 0;                // hosting: the PCs in the race, this one too
@@ -142,6 +153,7 @@ public:
     int scud_prep_minutes = 5;
     // linked play
     LinkView link;
+    DriverView drivers;
     // the games whose ROMs are there ({set, title}) and the one played: the main
     // menu's Game row (with two or more), its own Game options
     std::vector<std::pair<std::string, std::string>> games;
@@ -166,7 +178,7 @@ private:
     enum Screen { TITLE, MAIN, SETTINGS, CONTROLS, CREDITS, PAUSE, ARCADE, LINK, LOBBY, COURSES, ROMS, PREPARE };
     enum Kind { BUTTON, TOGGLE, SLIDER, CHOICE, SECTION, BIND, NOTE, EDIT, STATUS };   // NOTE: a line of text, not selectable; STATUS: label and hint (right), not selectable
     enum Id { PLAY, OPEN_LINK, LINK_HOST, LINK_FOUND, LINK_ADDRESS, LINK_JOIN, LINK_START, LINK_LEAVE, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, CAR_SHADOW, BAKED_LIGHT, FLAME_LIGHT, BLOOM, BEGINNER, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_MUSIC, MENU_COLOUR, MAX_ASPECT, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, CAR_SHADOW, BAKED_LIGHT, FLAME_LIGHT, BLOOM, BEGINNER, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_MUSIC, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME_MODE, LAPS_BEGINNER, LAPS_ADVANCED, LAPS_EXPERT, DIFFICULTY, FREE_PLAY, VOCAL, COUNTRY, ATTRACT_SOUND,
               GAME, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, SCUD_COUNTRY, SCUD_LAPS, SCUD_START, BIND_ACTION, RESET_BINDS, BACK, NONE };
     struct Item { std::string label, hint; Kind kind; Id id; int action = -1; };
@@ -229,6 +241,8 @@ private:
     mutable int main_key = -1;            // what main_dyn was made for
     mutable std::vector<Item> arcade_dyn; // Daytona's Game options (Courses with Scud's ROMs)
     mutable int arcade_key = -1;
+    mutable std::vector<Item> settings_dyn;   // Settings with the GPU driver rows (DriverView::shown)
+    mutable std::string settings_key;
     bool pad_hints = false;
     float music_fade = 0;
     float frame_dt = 0;

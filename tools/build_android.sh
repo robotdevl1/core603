@@ -44,6 +44,12 @@ if [ "$1" = "--app" ]; then
     # stripped (41 MB -> 6 MB); Gradle does not strip it without an NDK of its own
     "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
         -o $BUILD/jniLibs/arm64-v8a/libmain.so $BUILD/libmain.so
+    # libadrenotools' hooks (a custom GPU driver, TECHNICAL 17 "Custom GPU drivers"): read from the
+    # app's native library folder, so the APK keeps its libraries unpacked (useLegacyPackaging)
+    for h in hook_impl main_hook; do
+        "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
+            -o $BUILD/jniLibs/arm64-v8a/lib$h.so $(find $BUILD/_deps/adrenotools-build -name "lib$h.so" | head -1)
+    done
     rm -rf $BUILD/gradle/app/outputs/apk   # (else Gradle updates the APK in place, keeping holes)
     VERSION=()
     [ -n "${CAB603_VERSION_NAME:-}" ] && VERSION+=(-Pcab603.versionName="$CAB603_VERSION_NAME")

@@ -51,6 +51,7 @@ bool Settings::load(const std::string& path) {
         else if (!strcmp(key, "baked_light")) baked_light = v != 0;
         else if (!strcmp(key, "flame_light")) flame_light = v != 0;
         else if (!strcmp(key, "bloom")) bloom = v != 0;
+        else if (!strcmp(key, "gpu_driver")) gpu_driver = sv;
         else if (!strcmp(key, "beginner")) beginner = v ? 1 : 0;
         else if (!strcmp(key, "scud_courses")) scud_courses = v != 0;
         else if (!strcmp(key, "scud_start")) scud_rolling = v != 0;
@@ -105,6 +106,9 @@ bool Settings::save(const std::string& path) const {
     fprintf(f, "# Scud Race's courses: 1 the cars darken in tunnels and under bridges (light baked with the course), 0 the arcade's light everywhere\nbaked_light = %d\n", baked_light);
     fprintf(f, "# Scud Race's courses: 1 the torches light the cars and walls near them, 0 the arcade's light\nflame_light = %d\n", flame_light);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
+#ifdef __ANDROID__
+    fprintf(f, "# a Vulkan driver installed in the app's drivers/ folder (its folder's name; Adreno only), empty the phone's own\ngpu_driver = %s\n", gpu_driver.c_str());
+#endif
     fprintf(f, "# widescreen at most: 0 the whole screen, 1 16:9, 2 21:9 (bars beyond)\nmax_aspect = %d\n", max_aspect);
     fprintf(f, "# the menu's colour: 0 yellow, 1 blue, 2 red\nmenu_colours = %d\n", menu_colour);
     fprintf(f, "music_volume = %d\nsfx_volume = %d\n", music_volume, sfx_volume);

@@ -187,7 +187,24 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         return main_dyn;
     }
     case PAUSE: return pause_items;
-    case SETTINGS: return settings_items;
+    case SETTINGS: {
+        if (!drivers.shown) return settings_items;
+        const std::string key = drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver;
+        if (key == settings_key && !settings_dyn.empty()) return settings_dyn;
+        settings_key = key;
+        settings_dyn.clear();
+        const std::string& news = drivers.status;   // in place of the help: the hints have two lines
+        for (const Item& i : settings_items) {
+            settings_dyn.push_back(i);
+            if (i.id != MENU_COLOUR) continue;   // the last of Display's rows
+            settings_dyn.push_back({"GPU driver", (news.empty() ? "Snapdragon only: a Vulkan driver of your own (Turnip, a newer Qualcomm one), used from the app's next start." : news)
+                + " Now: " + drivers.in_use + ".", CHOICE, GPU_DRIVER});
+            settings_dyn.push_back({"Install GPU driver\xe2\x80\xa6", news.empty() ? "Choose a driver's zip, the kind other emulators take (a meta.json beside the driver's .so)." : news, BUTTON, GPU_INSTALL});
+            if (!settings->gpu_driver.empty())
+                settings_dyn.push_back({"Remove GPU driver", news.empty() ? "Remove the driver chosen above; the phone's own is used from the next start." : news, BUTTON, GPU_REMOVE});
+        }
+        return settings_dyn;
+    }
     case CONTROLS: return controls_items;
     case ARCADE: {
         if (is_scud()) return scud_arcade_items;
@@ -381,6 +398,9 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
+    case GPU_DRIVER:
+        for (auto& d : drivers.drivers) if (d.first == settings->gpu_driver) return d.second;
+        return "System";
     case MENU_COLOUR: {
         static const char* names[] = {"Yellow", "Blue", "Red"};
         return names[std::clamp(settings->menu_colour, 0, 2)];
@@ -476,6 +496,17 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case OPEN_LINK: notice.clear(); go(LINK); return Request::None;
     case OPEN_ROMS: roms_first = false; go(ROMS); return Request::None;
     case ROMS_CHOOSE: return roms.busy ? Request::None : Request::RomsChoose;
+    case GPU_INSTALL: return Request::DriverInstall;
+    case GPU_REMOVE: return settings->gpu_driver.empty() ? Request::None : Request::DriverRemove;
+    case GPU_DRIVER: {   // System, then the installed ones
+        const int n = int(drivers.drivers.size()) + 1;
+        int i = 0;
+        for (int k = 1; k < n; k++) if (drivers.drivers[size_t(k - 1)].first == settings->gpu_driver) i = k;
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        i = (i + (dir ? dir : 1) + n) % n;
+        settings->gpu_driver = i ? drivers.drivers[size_t(i - 1)].first : "";
+        return Request::SettingsChanged;
+    }
     case ROMS_LOOK: return roms.busy ? Request::None : Request::RomsLook;
     case PREPARE_CONTINUE: leave_prepare(); return Request::PrepareLeft;
     case LINK_HOST: notice.clear(); link = LinkView{}; link.role = 1; go(LOBBY); return Request::LinkHost;   // its rows from the start (Start selected)

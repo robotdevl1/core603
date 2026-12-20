@@ -98,6 +98,8 @@ public:
     // after draw(): show it on the window (letterboxed to the swapchain)
     void present();
     std::string device_name;
+    uint32_t vendor_id = 0;       // the GPU's PCI vendor (0x5143 Qualcomm: Android's custom drivers, TECHNICAL 17)
+    std::string driver_info;      // the driver's name and version as it gives them (VkPhysicalDeviceDriverProperties), or its version number
     bool vulkan11() const { return rp_path; }
     // M3_LOG_GPU_TIME: the GPU's mean time on draw()'s work since the last call (0: not measured); restarts the mean
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; return m; }

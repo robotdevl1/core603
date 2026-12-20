@@ -54,6 +54,9 @@ static std::vector<uint8_t> read_file(const std::string& p) {
 #include <string>
 #include <vector>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 namespace {
 struct TraceCtx { uint64_t from, count, n = 0; FILE* f; };
@@ -606,6 +609,18 @@ int main(int argc, char** argv) {
     }
     std::vector<uint32_t> below, above;
     if (gpu_shots) {
+#ifndef _WIN32
+        // M3_VK_DRIVER=lib.so: that Vulkan driver opened directly, no loader (a test of a custom
+        // driver such as Turnip from adb's shell; the app's way is libadrenotools, TECHNICAL 17 "Custom GPU drivers")
+        if (const char* drv = getenv("M3_VK_DRIVER"); drv && *drv) {
+            void* h = dlopen(drv, RTLD_NOW | RTLD_LOCAL);
+            void* g = h ? dlsym(h, "vk_icdGetInstanceProcAddr") : nullptr;
+            if (h && !g) g = dlsym(h, "vkGetInstanceProcAddr");
+            if (!g) { fprintf(stderr, "M3_VK_DRIVER: %s: %s\n", drv, h ? "no vk_icdGetInstanceProcAddr" : dlerror()); return 1; }
+            gpu.use_loader(reinterpret_cast<PFN_vkGetInstanceProcAddr>(g));
+            printf("Vulkan driver: %s\n", drv);
+        }
+#endif
         if (!gpu.init({}, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
         m3::RenderSettings rs;
         rs.width = gpu_w; rs.height = gpu_h; rs.widescreen = wide;
@@ -614,7 +629,7 @@ int main(int argc, char** argv) {
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
         gpu.set_output(rs);
-        printf("GPU: %s%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
+        printf("GPU: %s (%s)%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.driver_info.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
     }
     if (!arcade_dir.empty()) {
         // --arcade-pieces DIR: what the window's PREPARE makes for the menus'

@@ -46,6 +46,7 @@ struct Settings {
     int steer_speed = 3;       // keyboard steering: full lock in 1/N s (eased, 1..10)
     int link_port = 9178;      // linked play: TCP (the beacon on link_port + 1, UDP)
     std::string link_address; // the host last joined by its address
+    std::string gpu_driver;    // Android, Adreno: a driver installed in <app>/drivers/ (its folder's name), empty the phone's own (TECHNICAL 17 "Custom GPU drivers")
     Bindings bind;             // key_<action> and pad_<action> lines
     // the arcade's operator settings (its TEST menu's GAME and COIN
     // ASSIGNMENTS), written into the board's EEPROM before it powers on;

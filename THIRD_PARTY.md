@@ -16,6 +16,7 @@
 | SDL3 | the system's, or fetched (`D2_FETCH_SDL`) | zlib | window, sound, controls |
 | Vulkan headers | the system's, or fetched from Khronos | Apache-2.0 / MIT | the renderer |
 | volk (Arseny Kapoulkine, github.com/zeux/volk) | fetched at build time (CMake `FetchContent`, tag `vulkan-sdk-1.3.296.0`), not in the repo | MIT | loads the Vulkan functions at run time (none linked) |
+| libadrenotools (Billy Laws, github.com/bylaws/libadrenotools), with liblinkernsbypass (same author) | fetched at build time for the Android app only (commit `8fae8ce`), not in the repo; its hooks `libhook_impl.so`, `libmain_hook.so` ship in the APK | BSD-2-Clause | opens a player-installed Vulkan driver on Adreno phones (Settings > GPU driver) |
 
 Code written after MAME's behaviour (the Model 3 board, Real3D, 315-5881,
 DSB2, DSBZ80, comm board, SCSP) is our code under MIT and says so in its header,

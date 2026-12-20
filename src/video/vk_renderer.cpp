@@ -82,6 +82,23 @@ bool VkRenderer::create_device(std::string& err) {
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(phys, &props);
     device_name = props.deviceName;
+    vendor_id = props.vendorID;
+    {   // the driver's own words (Vulkan 1.2's driver properties; 1.1 drivers: the number alone)
+        VkPhysicalDeviceDriverProperties dp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        p2.pNext = &dp;
+        if (props.apiVersion >= VK_API_VERSION_1_2) {
+            vkGetPhysicalDeviceProperties2(phys, &p2);
+            driver_info = std::string(dp.driverName) + (dp.driverInfo[0] ? std::string(" ") + dp.driverInfo : "");
+        }
+        if (driver_info.empty()) {
+            char v[48];
+            const uint32_t d = props.driverVersion;
+            if (vendor_id == 0x5143) snprintf(v, sizeof v, "driver %u.%u.%u", d >> 22, (d >> 12) & 0x3ff, d & 0xfff);   // Qualcomm: as a Vulkan version (512.490.0)
+            else snprintf(v, sizeof v, "driver 0x%x", d);
+            driver_info = v;
+        }
+    }
     const char* vk11 = getenv("M3_VK11");   // set and not "0"
     rp_path = props.apiVersion < VK_API_VERSION_1_3 || (vk11 && *vk11 && strcmp(vk11, "0"));
     vkGetPhysicalDeviceQueueFamilyProperties(phys, &n, nullptr);

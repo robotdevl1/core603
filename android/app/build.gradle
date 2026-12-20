@@ -18,6 +18,9 @@ android {
         // our activity + SDL's Java from the same SDL source the library was built from
         java.srcDirs = ['src/main/java', rootProject.property('cab603.sdlJava')]
     }
+    // libadrenotools (a custom GPU driver) loads its hooks from the native library
+    // folder: the libraries unpacked there at install, not read from the APK
+    packagingOptions { jniLibs { useLegacyPackaging = true } }
     buildTypes {
         release { minifyEnabled false }
     }
