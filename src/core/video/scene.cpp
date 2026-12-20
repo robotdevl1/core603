@@ -1,8 +1,6 @@
 // Real3D scene walk (see scene.h). Row-vector convention: p = v * M.
 #include <chrono>
 #include "scene.h"
-#include "../../games/daytona/dome.h"
-#include "../../games/daytona/light_bake.h"
 #include "../board/real3d.h"
 #include <cmath>
 #include <cstring>
@@ -67,33 +65,10 @@ static void sun_to(const float in[3], const Mat& m, float out[3]) {
 // from display list RAM: key = the viewport's first node << 32 | node, value = frames seen
 std::unordered_map<uint64_t, uint32_t>* sections_out = nullptr;
 
-// pictures built (Scene::build): the flames' flicker's clock, and a game's (SceneExtras::begin)
+// pictures built (Scene::build): a game's count (SceneExtras::begin)
 namespace {
 uint32_t pictures_built = 0;
-// light along the track (TECHNICAL 5d "Light along the track"): a probe's sun
-// and sky seen to the car's sun and ambient scales. Sky is measured against
-// an open road's (about half the sky: walls, banks, hills); the sun's
-// blocking leaves `fill` of it (bounced light), as on the scenery's own
-// baked shadows (2b); the ambient keeps a floor (a tunnel dark, not black)
-constexpr float PROBE_FILL = 0.3f;   // a covered place keeps this much of the sun's light (bounced light)
 constexpr float AI_GLASS_TEXELS = 70.0f;   // the AI cars' glass: texels a model unit (TECHNICAL 5 "The AI cars' windows")
-float probe_floor() {
-    static const float f = getenv("M3_PROBE_FLOOR") ? float(atof(getenv("M3_PROBE_FLOOR"))) : 0.35f;   // debug: tuning
-    return f;
-}
-float probe_fill() {
-    static const float f = getenv("M3_PROBE_FILL") ? float(atof(getenv("M3_PROBE_FILL"))) : PROBE_FILL;   // debug: tuning
-    return f;
-}
-// a scenery vertex's (baked at the vertex, over its own side: an open
-// wall sees half the sky) and a car's (its probes'), alike since the
-// scenery has its own shadows (2b): a covered place keeps `fill` of the sun
-void scenery_scales(float sun, float sky, float& sun_k, float& amb_k) {
-    const float open = std::min(1.0f, sky / 0.5f);
-    sun_k = probe_fill() + (1.0f - probe_fill()) * sun;
-    amb_k = probe_floor() + (1.0f - probe_floor()) * open;
-}
-void probe_scales(float sun, float sky, float& sun_k, float& amb_k) { scenery_scales(sun, sky, sun_k, amb_k); }
 
 }
 
@@ -114,7 +89,7 @@ struct Walker {
     float light[3] = {0, 0, 0};
     float light_intensity = 0, ambient = 0;
     SceneViewport cur_vp{};      // the viewport being walked (its fog, for Scene::record)
-    SceneViewport* live_vp = nullptr;   // the same, being filled (a Scud pack's lighting put in by draw_dome)
+    SceneViewport* live_vp = nullptr;   // the same, being filled (a substitute's lighting put in by draw_substitute)
     uint32_t vp_addr = 0, vp_pri = 0, node_addr = 0;   // for the instances' keys
     int dump_polys = 0;
     bool in_static = false;      // below a node in culling RAM (stage 9)
@@ -127,9 +102,6 @@ struct Walker {
     bool sub_done = false;
     SceneExtras::Substitute sub;
     int inject_depth = -1;       // the depth of a substitute's nodes: their siblings are not followed
-    // the dome pack (TECHNICAL.md 12) for a pack's light (to move behind the
-    // extras: core split step 3c)
-    const DomePack* dome = nullptr;
     SectionRecord* rec = nullptr;     // Scene::record: sections only, no polygons
     // recording: each viewport's lighting where its first section was met, and
     // how many sections it holds; the commonest viewport's is kept (Scud's first
@@ -140,34 +112,32 @@ struct Walker {
     void draw_substitute();
     uint64_t key_salt = 0;       // XORed into the models' keys (SceneDraw::draw: a game's own drawn at a node)
     void car_node(uint32_t addr, const uint32_t* node, int off, uint32_t mat_index, SceneExtras::CarNode& cn) const;
-    // light along the track (TECHNICAL 5d "Light along the track"): with a
-    // Scud pack (below the HUD's viewports), Daytona's cars take the probes' light at
-    // their place: the sun's light x probe_sun, the ambient x probe_amb
-    bool pack_lit = false;
+    // the game's light for this viewport (SceneExtras::viewport_light; Daytona's
+    // light along the track on a Scud pack, TECHNICAL 5d): lit, its cars take
+    // the game's scales (car_light): the sun's light x probe_sun, the ambient
+    // x probe_amb; probe_self scales the frame's own self-lit see-through
+    // polygons (smoke, spray)
+    bool vp_lit = false;
     float probe_sun = 1.0f, probe_amb = 1.0f;
-    // the game's own self-lit see-through polygons (tyre smoke, spray: drawn
-    // in viewports of their own, near the camera) on a pack's course: the
-    // ambient scale of the probe under the camera, so smoke is not white in the dark
     float probe_self = 1.0f;
-    const bool baked_light = scene_baked_light;
-    const bool flame_light = scene_flame_light;
-    // flame light (proof of concept, TECHNICAL 5d "Flame light"): the pack's
-    // flames as point lights, put in view space once a viewport (by the first
-    // world -> view matrix met: the course's camera or a car's parent)
+    // a lit viewport's point lights (SceneExtras::lights; Scud's flames, TECHNICAL
+    // 5d "Flame light"), asked once a viewport at the first world -> view
+    // matrix met (the course's camera or a car's parent)
     bool vp_lights_done = false;
     // baked light on the scenery (lighting 2b, TECHNICAL 5d "Baked light on
     // the scenery"): polygons counted alike when baking and drawing, so each
     // finds its own values. bake_polys: 16 floats a polygon (4 world places,
     // the face normal, vertices); inst_light: the instance's, 4 slots of (sun,
-    // sky) bytes a polygon
+    // sky) bytes a polygon, made scales by inst_scales (Substitute::scales)
     std::vector<float>* bake_polys = nullptr;
     const uint8_t* inst_light = nullptr;
+    const float* inst_scales = nullptr;
     uint32_t inst_polys = 0, poly_n = 0;
-    uint32_t vp_light_first = 0, vp_light_count = 0;   // this viewport's lights (set by add_flame_lights)
+    uint32_t vp_light_first = 0, vp_light_count = 0;   // this viewport's lights (set by add_lights)
     Mat last_wv{};                                     // the last list's camera: viewports with the same share it
     uint32_t last_first = 0, last_count = 0;
     bool have_last = false;
-    void add_flame_lights(const Mat& world_to_view);
+    void add_lights(const Mat& world_to_view);
     int vp_index = 0;            // viewports with polygons so far (M3_ONLY_VP)
     bool no_cull = getenv("M3_NO_CULL") != nullptr; // debug: draw back faces too
     bool full_light = getenv("M3_FULL_LIGHT") != nullptr; // debug: every polygon at full light
@@ -313,7 +283,7 @@ void Walker::block(uint32_t addr) {
         fprintf(stderr, "\n");
     }
     const bool was_static = in_static;
-    if (addr == PE_MAP_NODE && live_vp && rp == own_rp) live_vp->course_map = true;   // (a mirrored race flips it about its own middle)
+    if (addr == s.map_node && addr && live_vp && rp == own_rp) live_vp->course_map = true;   // (a mirrored race flips it about its own middle)
     if (!(addr & 0x800000) && !in_static && extras && rp == own_rp) {
         // the game's extras: this node walked, replaced by the walk's
         // substitute (the dome: PE's BEGINNER sections and then its fences,
@@ -435,29 +405,6 @@ void Walker::block(uint32_t addr) {
         obj_origin = false;
     }
     const float save_psun = probe_sun, save_pamb = probe_amb;
-    if (pack_lit && rp == own_rp && !rec && (addr & 0x800000) && node_depth == 2) {
-        // a car (its own matrix at its world place): the light of the probes there
-        Mat own = identity();
-        bool placed = false;
-        if (node[0] & 0x10) { own.m[3][0] = f32(node[4 - off]); own.m[3][1] = f32(node[5 - off]); own.m[3][2] = f32(node[6 - off]); placed = true; }
-        else if (mat_index) placed = load_matrix(mat_index, own);
-        if (placed && !vp_lights_done) add_flame_lights(mul(stack[sp - 1], coord));
-        float sun, sky;
-        if (placed && dome->probe_at(own.m[3], sun, sky)) {
-            probe_scales(sun, sky, probe_sun, probe_amb);
-            static const bool print = getenv("M3_PRINT_PROBE") != nullptr;   // debug: each car's light
-            if (print) fprintf(stderr, "probe dl %06x at %.1f %.1f %.1f: sun %.2f sky %.2f -> x%.2f x%.2f\n", addr, own.m[3][0], own.m[3][1], own.m[3][2], sun, sky, probe_sun, probe_amb);
-        } else if (placed && getenv("M3_PRINT_PROBE")) {
-            float best = 1e30f; const float* bq = nullptr;
-            for (size_t k = 0; k * DomePack::PROBE < dome->probes.size(); k++) {
-                const float* q = &dome->probes[k * DomePack::PROBE];
-                if (q[4] < 0) continue;
-                const float d = (q[0] - own.m[3][0]) * (q[0] - own.m[3][0]) + (q[1] - own.m[3][1]) * (q[1] - own.m[3][1]) + (q[2] - own.m[3][2]) * (q[2] - own.m[3][2]);
-                if (d < best) { best = d; bq = q; }
-            }
-            if (bq) fprintf(stderr, "probe miss dl %06x at %.1f %.1f %.1f: nearest %.1f %.1f %.1f (%.1f away)\n", addr, own.m[3][0], own.m[3][1], own.m[3][2], bq[0], bq[1], bq[2], std::sqrt(best));
-        }
-    }
     // a car's node (display list, depth 2; scene_extras.h): the game's
     // hooks may leave it out (SB's toys in place of Daytona's cars) or draw
     // after it (the player's car shadow)
@@ -465,6 +412,12 @@ void Walker::block(uint32_t addr) {
     const bool car = extras && rp == own_rp && !rec && (addr & 0x800000) && node_depth == 2;
     if (car) {
         car_node(addr, node, off, mat_index, cn);
+        if (vp_lit && cn.placed) {
+            // a car at its world place: the game's light there (its point lights first)
+            if (!vp_lights_done) add_lights(mul(stack[sp - 1], coord));
+            float sun, amb;
+            if (extras->car_light(cn, sun, amb)) { probe_sun = sun; probe_amb = amb; }
+        }
         WalkDraw d{*this};
         if (extras->at_car_node(cn, d) == SceneExtras::Car::Hide) {
             sp--;
@@ -532,7 +485,8 @@ void Walker::draw_substitute() {
     sub.mem = nullptr;
     sub.items.clear();
     sub.light = nullptr;
-    extras->substitute(s, cam, stack[sp].m, baked_light, sub);
+    sub.scales = nullptr;
+    extras->substitute(s, cam, stack[sp].m, sub);
     if (const float* l = sub.light) {
         // the lighting the game gives this place (a Scud course: the recorded
         // game's sun, ambient and fog) for the rest of this viewport
@@ -551,7 +505,7 @@ void Walker::draw_substitute() {
     rp = sub.mem;
     inject_depth = node_depth + 1;
     const float save_ps = probe_sun, save_pa = probe_amb;
-    if (pack_lit && !vp_lights_done) add_flame_lights(mul(stack[sp], coord));
+    if (vp_lit && !vp_lights_done) add_lights(mul(stack[sp], coord));
     if (sp < 60) {
         sp++;
         for (const SceneExtras::Item& it : sub.items) {
@@ -560,8 +514,9 @@ void Walker::draw_substitute() {
             for (int r = 0; r < 4; r++)
                 for (int c = 0; c < 3; c++) rel.m[r][c] = it.m[r * 3 + c];
             stack[sp] = mul(rel, stack[sp - 1]);
-            inst_light = it.light;
-            if (it.light) { inst_polys = it.light_polys; poly_n = 0; }
+            inst_light = it.light && sub.scales ? it.light : nullptr;
+            inst_scales = sub.scales;
+            if (inst_light) { inst_polys = it.light_polys; poly_n = 0; }
             block(it.node);
         }
         inst_light = nullptr;
@@ -570,42 +525,14 @@ void Walker::draw_substitute() {
     probe_sun = save_ps; probe_amb = save_pa;
     inject_depth = save_inject;
     rp = own;
-    s.dome_drawn = true;
 }
 
-void Walker::add_flame_lights(const Mat& wv) {
+void Walker::add_lights(const Mat& wv) {
     vp_lights_done = true;
-    if (!flame_light || !dome || dome->flames.empty()) return;
     if (have_last && !memcmp(&last_wv, &wv, sizeof wv)) { vp_light_first = last_first; vp_light_count = last_count; return; }
     vp_light_first = uint32_t(s.point_lights.size() / 8);
-    static const float radius = getenv("M3_FLAME_R") ? float(atof(getenv("M3_FLAME_R"))) : 40.0f;
-    static const float power = getenv("M3_FLAME_I") ? float(atof(getenv("M3_FLAME_I"))) : 2.5f;
-    // the nearest to the eye first, at most 32 (the shader's list), within 150
-    struct L { float d, p[3]; uint32_t i; };
-    std::vector<L> near;
-    for (size_t i = 0; i * 3 < dome->flames.size(); i++) {
-        const float* f = &dome->flames[i * 3];
-        L l{};
-        for (int j = 0; j < 3; j++) l.p[j] = f[0] * wv.m[0][j] + f[1] * wv.m[1][j] + f[2] * wv.m[2][j] + wv.m[3][j];
-        l.d = l.p[0] * l.p[0] + l.p[1] * l.p[1] + l.p[2] * l.p[2];
-        l.i = uint32_t(i);
-        if (l.d < 150.0f * 150.0f) near.push_back(l);
-    }
-    std::sort(near.begin(), near.end(), [](const L& a, const L& b) { return a.d < b.d; });
-    static const size_t most = getenv("M3_FLAME_MAX") ? size_t(atoi(getenv("M3_FLAME_MAX"))) : 8;   // cost: each pixel looks at every light (HD 620: ~1 ms a light at 1080p)
-    if (near.size() > most) near.resize(most);
-    if (getenv("M3_PRINT_FLAMES")) {   // debug: the lights put in this viewport
-        fprintf(stderr, "flame lights vp %06x pri %u: %zu", vp_addr, vp_pri, near.size());
-        for (size_t k = 0; k < near.size() && k < 4; k++) fprintf(stderr, " (%.1f %.1f %.1f)", near[k].p[0], near[k].p[1], near[k].p[2]);
-        fprintf(stderr, "\n");
-    }
-    const float t = float(pictures_built);   // pictures built: the flicker's clock
-    for (const L& l : near) {
-        // a flame's flicker: two slow waves and a fast one, each flame its own
-        const float k = 0.82f + 0.10f * std::sin(t * 0.31f + l.i * 1.7f) + 0.05f * std::sin(t * 0.83f + l.i * 3.1f) + 0.03f * std::sin(t * 2.3f + l.i * 0.7f);
-        const float c[3] = {1.0f * power * k, 0.55f * power * k, 0.22f * power * k};
-        s.point_lights.insert(s.point_lights.end(), {l.p[0], l.p[1], l.p[2], radius, c[0], c[1], c[2], 0.0f});
-    }
+    extras->lights(wv.m, int(vp_pri), s.point_lights);
+    s.point_lights.resize(s.point_lights.size() / 8 * 8);
     vp_light_count = uint32_t(s.point_lights.size() / 8) - vp_light_first;
     last_wv = wv; last_first = vp_light_first; last_count = vp_light_count; have_last = true;
 }
@@ -717,8 +644,8 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             uint32_t ci = (h[4] >> 8) & 0x7ff;
             color = rp->polygon_ram[0x400 + ci] & 0xffffff;
         }
-        if (s.corners_blue && addr == PE_SELECT_CORNERS && rp == own_rp) color = 0x0000ff;
-        if (s.car_corners_blue && addr == PE_CAR_CORNERS && rp == own_rp) color = 0x0000ff;
+        for (const auto& [model, c] : s.recolour)
+            if (addr == model && rp == own_rp) color = c;
         static const uint32_t blue_model = getenv("M3_BLUE_MODEL") ? uint32_t(strtoul(getenv("M3_BLUE_MODEL"), nullptr, 16)) : 0;   // debug: that VROM model drawn blue (untextured parts)
         if (blue_model && addr == blue_model) color = 0x0000ff;
         // colour words are RGB with R in bits 16-23; the vertex wants R in the low byte
@@ -838,7 +765,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         if (uncapped) flags |= 1u << 27;
         if (smooth) flags |= 1u << 25;
         if (!(h[6] & 0x10000) && !full_light) flags |= 1u << 28;
-        // the viewport's flame lights within reach of this polygon (its
+        // the viewport's point lights within reach of this polygon (its
         // bounding sphere): the shader looks at those only
         uint32_t lmask = 0;
         if (vp_light_count && (flags & (1u << 28))) {
@@ -867,7 +794,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             float vs = probe_sun, va = probe_amb;   // this vertex's sun and ambient scales
             if (inst_light && pidx < inst_polys) {
                 const uint8_t* q = inst_light + (size_t(pidx) * 4 + v) * 2;
-                scenery_scales(q[0] / 255.0f, q[1] / 255.0f, vs, va);
+                vs = inst_scales[q[0]]; va = inst_scales[256 + q[1]];
             }
             float intensity = 1.0f;
             if (!(h[6] & 0x10000) && !full_light) {
@@ -915,13 +842,10 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     if (next != 0x01000000 && next != 0) viewport(pri, next, depth + 1);
     if (int((node[0] >> 3) & 3) != pri) return;
     // (cars are walked in viewports of their own, not the course's: any below the HUD's level)
-    pack_lit = baked_light && dome && dome->own_light && !dome->probes.empty() && pri < 3;
-    probe_self = 1.0f;
-    if (pack_lit && dome->nearest >= 0 && size_t(dome->nearest) < dome->samples()) {
-        const float* q = &dome->probes[(size_t(dome->nearest) * DomePack::LANES + DomePack::LANES / 2) * DomePack::PROBE];
-        float ks;
-        if (q[4] >= 0) scenery_scales(q[3], q[4], ks, probe_self);
-    }
+    SceneExtras::ViewportLight vl;
+    if (extras) extras->viewport_light(pri, vl);
+    vp_lit = vl.lit;
+    probe_self = vl.self;
 
     SceneViewport v{};
     v.priority = pri;
@@ -1050,105 +974,23 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
 }
 
 bool scene_tint_all = true;
-void pack_polys(const DomePack& pack, size_t i, std::vector<float>& polys) {
-    polys.clear();
-    Scene s;
-    Walker w{&pack.mem, s};
-    w.own_rp = nullptr;
-    w.no_cull = true;
+void walk_node(const Real3D& mem, uint32_t node, const float* m12, Scene& s, std::vector<float>* bake) {
+    s.opaque.clear(); s.alpha.clear(); s.instances.clear(); s.nodes = 0;
+    Walker w{&mem, s};
+    w.own_rp = nullptr;          // all of it the node's memories'
+    w.no_cull = true;            // both sides of every polygon
+    w.full_light = false;
     w.coord = identity();
-    w.bake_polys = &polys;
+    w.bake_polys = bake;
     w.sp = 1;
     w.stack[0] = identity();
     Mat rel = identity();
-    const float* m = &pack.mats[i * 12];
     for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 3; c++) rel.m[r][c] = m[r * 3 + c];
+        for (int c = 0; c < 3; c++) rel.m[r][c] = m12[r * 3 + c];
     w.stack[1] = rel;
     w.node_depth = 0;
     w.inject_depth = 1;
-    w.block(pack.sections[i]);
-}
-
-void pack_flames(const DomePack& pack, std::vector<float>& out) {
-    out.clear();
-    auto flame = [](uint32_t n) { return (n >= 0x34C3E && n < 0x34D75) || (n >= 0x35008 && n < 0x3512B); };
-    Scene s;
-    Walker w{&pack.mem, s};
-    w.own_rp = nullptr;
-    w.no_cull = true;
-    w.coord = identity();
-    for (size_t i = 0; i < pack.sections.size(); i++) {
-        if (!flame(pack.sections[i])) continue;
-        s.opaque.clear(); s.alpha.clear(); s.instances.clear(); s.nodes = 0;
-        w.sp = 1;
-        w.stack[0] = identity();
-        Mat rel = identity();
-        const float* m = &pack.mats[i * 12];
-        for (int r = 0; r < 4; r++)
-            for (int c = 0; c < 3; c++) rel.m[r][c] = m[r * 3 + c];
-        w.stack[1] = rel;
-        w.node_depth = 0;
-        w.inject_depth = 1;
-        w.block(pack.sections[i]);
-        float c[3] = {0, 0, 0};
-        size_t n = 0;
-        for (const auto* v : {&s.opaque, &s.alpha})
-            for (const SceneVertex& x : *v) { for (int j = 0; j < 3; j++) c[j] += x.pos[j]; n++; }
-        if (!n) continue;
-        for (float& x : c) x /= float(n);
-        bool seen = false;   // one light a place (a flame steps through its nodes where it stands)
-        for (size_t k = 0; k < out.size() && !seen; k += 3)
-            seen = (out[k] - c[0]) * (out[k] - c[0]) + (out[k + 1] - c[1]) * (out[k + 1] - c[1]) + (out[k + 2] - c[2]) * (out[k + 2] - c[2]) < 4.0f;
-        if (!seen) out.insert(out.end(), c, c + 3);
-    }
-    if (getenv("M3_PRINT_FLAMES")) {   // debug: the flames found
-        fprintf(stderr, "flames: %zu places\n", out.size() / 3);
-        for (size_t k = 0; k < out.size(); k += 3) fprintf(stderr, "  flame %.1f %.1f %.1f\n", out[k], out[k + 1], out[k + 2]);
-    }
-}
-std::atomic<bool> scene_baked_light{true};
-std::atomic<bool> scene_flame_light{true};
-
-// the pack's still scenery as world triangles for the light bake (light_bake.h)
-void pack_triangles(const DomePack& pack, std::vector<float>& tri, std::vector<uint8_t>& self_lit) {
-    tri.clear(); self_lit.clear();
-    Scene s;
-    Walker w{&pack.mem, s};
-    w.own_rp = nullptr;          // all of it the pack's
-    w.no_cull = true;            // both sides of every polygon block light
-    w.full_light = false;
-    w.coord = identity();
-    size_t moving = 0, far = 0, opaque = 0, alpha = 0;
-    for (size_t i = 0; i < pack.sections.size(); i++) {
-        const uint32_t node = pack.sections[i];
-        if (i < pack.moving.size() && pack.moving[i]) { moving++; continue; }
-        if ((node >= SCUD_BACKDROP_LO && node < SCUD_BACKDROP_HI) || (node >= SCUD_SEA_LO && node < SCUD_SEA_HI)) { far++; continue; }   // the far backdrop (the sky round the course), the sea
-        s.opaque.clear(); s.alpha.clear(); s.instances.clear(); s.nodes = 0;
-        w.sp = 1;
-        w.stack[0] = identity();
-        Mat rel = identity();
-        const float* m = &pack.mats[i * 12];
-        for (int r = 0; r < 4; r++)
-            for (int c = 0; c < 3; c++) rel.m[r][c] = m[r * 3 + c];
-        w.stack[1] = rel;
-        w.node_depth = 0;
-        w.inject_depth = 1;
-        w.block(node);
-        auto take = [&](const std::vector<SceneVertex>& v, bool cutouts_only) {
-            for (size_t k = 0; k + 2 < v.size(); k += 3) {
-                if (cutouts_only && !(v[k].flags & 8)) continue;   // see-through: only cut-out (contour) polygons block
-                for (int j = 0; j < 3; j++) tri.insert(tri.end(), v[k + j].pos, v[k + j].pos + 3);
-                self_lit.push_back((v[k].flags & (1u << 28)) ? 0 : 1);
-            }
-        };
-        take(s.opaque, false);
-        take(s.alpha, true);
-        opaque += s.opaque.size() / 3; alpha += s.alpha.size() / 3;
-    }
-    if (getenv("M3_PRINT_BAKE"))   // debug: what the bake sees
-        fprintf(stderr, "bake: %zu instances (%zu moving, %zu backdrop / sea left out), %zu opaque + %zu see-through triangles walked, %zu kept\n",
-                pack.sections.size(), moving, far, opaque, alpha, self_lit.size());
+    w.block(node);
 }
 
 void Scene::build(const Real3D& r, int dump) {
@@ -1160,12 +1002,9 @@ void Scene::build(const Real3D& r, int dump) {
     instances.clear();
     point_lights.clear();
     models = polygons = nodes = 0;
-    dome_drawn = false;
-    sky_x = -1;
     Walker w{&r, *this};
     w.own_rp = &r;
     w.extras = extras.get();
-    w.dome = dome;
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
 }
@@ -1522,7 +1361,6 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.alpha = cur.alpha;
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
-    out.sky_x = cur.sky_x;
     out.mirror = cur.mirror;
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {

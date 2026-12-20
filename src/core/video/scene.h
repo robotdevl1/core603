@@ -58,7 +58,6 @@ struct SceneInstance {
     uint32_t first_opaque, opaque_count, first_alpha, alpha_count;   // vertices
 };
 
-struct DomePack;
 
 // One frame's course sections (stage 9): the static nodes in the ranges
 // [lo, hi) the tree reaches from display list RAM, and the camera's world position
@@ -104,27 +103,21 @@ struct Scene {
     // inputs it took from the board), kept with the scene and reused; null:
     // the game's scene as it is
     std::shared_ptr<SceneExtras> extras;
-    // the dome or a Scud pack (TECHNICAL.md 12, 15): its sections and toys
-    // come through `extras`; this pointer is read for the pack's light (core
-    // split step 3c); textures on sheet pages 2-3
-    const DomePack* dome = nullptr;
-    std::shared_ptr<const DomePack> dome_hold;   // keeps a pack loaded in the window alive while this scene is shown
-    bool dome_drawn = false;          // set by build: this frame had the dome
-    // set by build when the pack has a sky layer (DomePack::sky_art): the
-    // layer's x scroll for this camera, as the recorded game sets it
-    // (0-511); -1 none
-    int sky_x = -1;
     // a mirrored race (Scud's "reverse", TECHNICAL 15): the world's
     // viewports drawn flipped left to right, the HUD's (priority 3) not,
-    // but for the course map, flipped about its own middle
+    // but for the course map, flipped about its own middle: the viewport
+    // holding culling node map_node (0 none; Daytona's PE_MAP_NODE)
     bool mirror = false;
-    bool corners_blue = false;        // PE's course select: the corners around BEGINNER blue (DomeChoice)
+    uint32_t map_node = 0;
+    // VROM models drawn in another colour (model, 0xRRGGBB as the polygon's
+    // colour word): Daytona's select corners blue (PE_SELECT_CORNERS,
+    // PE_CAR_CORNERS; DomeChoice, scud_graft::Hook::special_asked)
+    std::vector<std::pair<uint32_t, uint32_t>> recolour;
     // culling-RAM ranges [lo, hi) not drawn this frame (our course select over
     // Daytona's: its checker, turning car and red bracket; TECHNICAL 15
     // "PE's course select: nodes, timer, badges, the car select's map")
     std::vector<std::pair<uint32_t, uint32_t>> hide;
-    bool car_corners_blue = false;    // PE's car select: its frame blue (START held on SB grafted: a special car; scud_graft::Hook::special_asked)
-    // point lights (flame light, TECHNICAL 5d): 8 floats each, view space
+    // point lights (SceneExtras::lights; Scud's flames, TECHNICAL 5d): 8 floats each, view space
     // position, radius, colour (intensity in it), 0; per viewport ranges
     std::vector<float> point_lights;
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
@@ -138,13 +131,12 @@ struct Scene {
 // once at start (cab603 / cab603_headless --mame-tint).
 extern bool scene_tint_all;
 
-// Light along the track (the setting "Baked light"; TECHNICAL 5d): on a Scud
-// course, cars take the light baked in the pack where they are (dark in
-// tunnels, half lit under bridges); false: Step 1's light alone.
-extern std::atomic<bool> scene_baked_light;   // (set by the window's thread)
-// true: on a Scud pack's course the flames are point lights for the cars and
-// scenery near them (TECHNICAL 5d "Flame light")
-extern std::atomic<bool> scene_flame_light;   // (set by the window's thread)
+// a node of `mem` walked alone at m12 (12 floats: rows 0-2 linear, 3 the
+// translation; world space), both sides of every polygon: its vertices
+// into s.opaque / s.alpha (cleared first); bake: 16
+// floats a polygon appended (4 places, the face normal, vertices; a game's
+// light bake counts polygons alike when drawing, Substitute::Item::light)
+void walk_node(const Real3D& mem, uint32_t node, const float* m12, Scene& s, std::vector<float>* bake = nullptr);
 
 // debug (stage 9 study): count the static nodes reached from display list RAM (viewport's first node << 32 | node -> frames)
 void scene_sections(std::unordered_map<uint64_t, uint32_t>* out);

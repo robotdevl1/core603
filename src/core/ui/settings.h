@@ -22,10 +22,10 @@ struct Settings {
     int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
     int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (0: the window's own; 540, 720, 1080)
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
-    bool baked_light = true;   // light along the track on Scud's courses (m3::scene_baked_light)
+    bool baked_light = true;   // light along the track on Scud's courses (RaceState::baked_light)
     bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
-    bool flame_light = true;   // Scud's torches light what is near them (m3::scene_flame_light)
-    bool car_shadow = false;    // the player's car gets the shadow the game gives the AI cars (m3::scene_car_shadow)
+    bool flame_light = true;   // Scud's torches light what is near them (RaceState::flame_light)
+    bool car_shadow = false;    // the player's car gets the shadow the game gives the AI cars (RaceState::car_shadow)
     int beginner = 0;          // BEGINNER's scenery: 0 outdoor (PE's), 1 the dome (Battle on the Edge's; needs daytona2.zip)
     bool scud_courses = false; // the course select: Daytona 2's own, or Scud Race's (ours, grafted in BEGINNER's slot; needs scudplus)
     bool scud_rolling = false; // Scud's courses: false each its own start (MEDIUM, EXPERT standing, as in Scud), true all rolling

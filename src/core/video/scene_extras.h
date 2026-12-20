@@ -4,7 +4,8 @@
 // Scene::extras, may replace a culling node of the frame's own memories by
 // models of its own (walked in other memories, at matrices relative to the
 // camera), swap a node for another one, leave out or add to a car's nodes
-// (display-list nodes at depth 2) and move a viewport's eye. Every call is
+// (display-list nodes at depth 2), move a viewport's eye and light a
+// viewport (its cars' light, its point lights; step 3c). Every call is
 // per node, per viewport or once a walk: never per polygon. A hook is added
 // here when something calls it.
 #pragma once
@@ -78,13 +79,31 @@ struct SceneExtras {
         const Real3D* mem = nullptr;
         std::vector<Item> items;
         const float* light = nullptr;
+        // the items' baked bytes to scales: [b] the sun's, [256 + b] the
+        // ambient's (needed when an item has `light`)
+        const float* scales = nullptr;
     };
     // once a walk: the camera's world position and its world -> view matrix
-    // (row vectors, rows 0-2 linear, 3 the translation); baked_light: the
-    // setting "Baked light"
-    virtual void substitute(Scene&, const float cam[3], const float view[4][4], bool baked_light, Substitute& out) const {
-        (void)cam; (void)view; (void)baked_light; (void)out;
+    // (row vectors, rows 0-2 linear, 3 the translation)
+    virtual void substitute(Scene&, const float cam[3], const float view[4][4], Substitute& out) const {
+        (void)cam; (void)view; (void)out;
     }
+
+    // a viewport's light, before its nodes (pri its priority): lit, the
+    // game lights its cars (car_light) and gives it point lights (lights);
+    // self scales the shade of the frame's own self-lit see-through
+    // polygons (smoke, spray)
+    struct ViewportLight {
+        bool lit = false;
+        float self = 1.0f;
+    };
+    virtual void viewport_light(int pri, ViewportLight&) const { (void)pri; }
+    // a lit viewport's point lights, once, at the first world -> view matrix
+    // met (a car's parent or the substitute's camera; the coordinate system
+    // in it): 8 floats each appended (view-space place, radius, colour with
+    // its intensity, 0); the core gives each polygon those within reach
+    // (at most 32)
+    virtual void lights(const float wv[4][4], int pri, std::vector<float>& out) const { (void)wv; (void)pri; (void)out; }
 
     // a viewport, before its nodes are walked (its coordinate system made):
     // pri its priority (3 the HUD's); eye: the coordinate system's row 3,
@@ -109,6 +128,9 @@ struct SceneExtras {
         float parent[4][4] = {};      // the stack below it (the viewport's world -> view, before the coordinate system)
         const uint32_t* vrom = nullptr;   // the frame's memories' VROM (which game's)
     };
+    // a lit viewport's placed car node, before at_car_node: the scales of
+    // the sun's and the ambient light on it and below it (false: 1, 1)
+    virtual bool car_light(const CarNode&, float& sun, float& amb) const { (void)sun; (void)amb; return false; }
     enum class Car : uint8_t { Walk, Hide };
     virtual Car at_car_node(const CarNode&, SceneDraw&) const { return Car::Walk; }
     // after a walked car node: `vertices` made below it; the top is its matrix again
