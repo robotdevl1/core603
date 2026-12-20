@@ -616,7 +616,21 @@ int main(int argc, char** argv) {
             void* h = dlopen(drv, RTLD_NOW | RTLD_LOCAL);
             void* g = h ? dlsym(h, "vk_icdGetInstanceProcAddr") : nullptr;
             if (h && !g) g = dlsym(h, "vkGetInstanceProcAddr");
-            if (!g) { fprintf(stderr, "M3_VK_DRIVER: %s: %s\n", drv, h ? "no vk_icdGetInstanceProcAddr" : dlerror()); return 1; }
+            if (h && !g) {
+                // an Android driver is a HAL module (Turnip's vulkan.ad07xx.so): its "HMI" symbol,
+                // device "vk0" opened, the device's GetInstanceProcAddr. The layouts are
+                // Android's hardware.h / hwvulkan.h (64-bit), written out here
+                struct Module;
+                struct Device { uint32_t tag, version; Module* module; uint64_t reserved[12]; int (*close)(Device*); };
+                struct Methods { int (*open)(const Module*, const char*, Device**); };
+                struct Module { uint32_t tag; uint16_t module_api, hal_api; const char *id, *name, *author; Methods* methods; void* dso; uint64_t reserved[25]; };
+                struct VkDev { Device common; void* enumerate_exts; void* create_instance; void* get_instance_proc_addr; };
+                auto* m = static_cast<Module*>(dlsym(h, "HMI"));
+                Device* dev = nullptr;
+                if (m && m->methods && m->methods->open && m->methods->open(m, "vk0", &dev) == 0 && dev)
+                    g = reinterpret_cast<VkDev*>(dev)->get_instance_proc_addr;
+            }
+            if (!g) { fprintf(stderr, "M3_VK_DRIVER: %s: %s\n", drv, h ? "no vk_icdGetInstanceProcAddr, no HAL module" : dlerror()); return 1; }
             gpu.use_loader(reinterpret_cast<PFN_vkGetInstanceProcAddr>(g));
             printf("Vulkan driver: %s\n", drv);
         }
