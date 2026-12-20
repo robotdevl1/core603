@@ -16,6 +16,7 @@
 #include "../sound/dsb2.h"
 #include "../sound/dsbz80.h"
 #include "drive_board.h"
+#include "board_hooks.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -91,9 +92,9 @@ public:
     std::vector<uint32_t>* pc_samples = nullptr;   // debug: the PC after each run slice (cab603_headless --pc-hist)
     bool pc_samples_cycles = false;                // debug: and the cycle count (low 32 bits) after each
     // the state dump (F10 in the window): with profile set, run_frame adds its
-    // seconds by part (the main CPU; Daytona's sound board; the music boards;
-    // SB's special sound board)
-    struct Profile { double cpu = 0, sound = 0, music = 0, special = 0; uint64_t frames = 0; };
+    // seconds by part (the main CPU; the sound board; the music boards, the
+    // game's music included; the game's own effects, BoardHooks::add_effects)
+    struct Profile { double cpu = 0, sound = 0, music = 0, extra = 0; uint64_t frames = 0; };
     bool profile = false;
     Profile prof;
     int line = 0;
@@ -131,23 +132,8 @@ public:
     DsbZ80 dsbz;                     // or the Z80 one (Scud Race: "dsbz80")
     DriveBoard drive;                // the force feedback board (drive_prog.bin; TECHNICAL 9c)
     bool drive_reply = false;        // M3_DRIVE_REPLY: its answers reach the game (port D); off until checked
-    // a Scud course in Daytona 2 (TECHNICAL 15): Scud's own music board,
-    // loaded by the caller from Scud's ROMs; while race_tune is set (the
-    // graft on), the DSB2 stream dsb.swap_start plays as Scud's tune race_tune here
-    DsbZ80 race_music;
-    int race_tune = 0, race_tune_on = 0;
-    // SB's special cars (plan step 5d; TECHNICAL 15 "Scud's sound board
-    // alone"): Scud's own sound board, run alone beside ours for the horn,
-    // meow, shell and boost. special_sounds(), each frame after the graft's
-    // hook: on = an SB race with a special; dir = Scud's data (loaded once);
-    // cmds = the hook's commands (0xA0XXXX), taken. Mixed as effects; not run
-    // after SPECIAL_QUIET samples without a command
-    std::unique_ptr<SoundBoard> special_sound;
-    bool special_sound_failed = false;
-    uint64_t special_quiet = 0;
-    float special_volume = 1.0f;     // against Daytona's effects (a default; by ear)
-    std::vector<int16_t> special_mix;
-    void special_sounds(const std::string& dir, bool on, std::vector<uint32_t>& cmds);
+    // what the game adds (board_hooks.h): set before load(); none = the board alone
+    std::shared_ptr<BoardHooks> hooks;
     bool sound_enabled = true;
     std::vector<int16_t> audio;      // stereo 44.1 kHz, filled by run_frame, drained by the app
     double sample_acc = 0;
@@ -184,14 +170,8 @@ public:
     // (0 = never; frame + 1)
     std::vector<uint32_t> crom_touch;
 
-    // the announcer's course call at Daytona's select (TECHNICAL 15 "The
-    // announcer calls the Scud course"): PE sends A0 14 3B for BEGINNER (3C
-    // MEDIUM, 3D EXPERT) when its select decides; while not 0 (set by the
-    // Scud graft's hook, which passes the select on BEGINNER) a 3B after
-    // A0 14 goes to the sound boards as this byte
-    uint8_t course_call = 0;
 private:
-    uint8_t uart_last[2] = {};   // the two bytes sent before (for course_call)
+    uint8_t uart_last[2] = {};   // the two bytes sent before (for BoardHooks::sound_byte)
     // the sound thread's state (model3.cpp)
     struct SoundWorker;
     std::unique_ptr<SoundWorker> snd_worker;

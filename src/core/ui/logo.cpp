@@ -1,6 +1,7 @@
 // The game's logo (see logo.h). Our code; PNGs are read with stb_image
 // (public domain / MIT, Sean Barrett).
 #include "logo.h"
+#include "../../games/daytona/d2_board.h"
 #include "game_font.h"
 #include "title_picture.h"
 #include "../video/vk_renderer.h"
@@ -242,6 +243,7 @@ bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, i
 bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces,
                  const std::function<void(uint64_t f, uint64_t at)>& frame) {
     auto board = std::make_unique<m3::Model3>();
+    m3::d2_attach(*board);   // Cab603's hooks (d2_board.h)
     if (!board->load(data, err)) return false;
     const uint64_t at = logo_frame(board->cfg.set);
     if (!at) { err = board->cfg.set + ": no title frame known"; return false; }

@@ -11,6 +11,7 @@
 //   --save DIR  EEPROM and backup RAM read from and written back to DIR
 //               (none: a blank cabinet, nothing written)
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
+#include "../../games/daytona/d2_board.h"
 #include "../../version.h"
 #include "../board/model3.h"
 #include "../platform/fs.h"
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
     auto board = std::make_unique<m3::Model3>();
+    m3::d2_attach(*board);   // Cab603's hooks (d2_board.h; the game's until the shell is split, phase 1 step 6)
     g_board = board.get();
     std::string err;
     if (!board->load(data, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
@@ -1005,12 +1007,12 @@ int main(int argc, char** argv) {
             if (scud_off >= 0 && long(board->frame) >= scud_off) scud_hook.ask = false;
             scud_hook.frame(*board, [&](int n, m3::scud_graft::Graft& g) {
                 std::string e;
-                if (!board->race_music.present() && board->race_music.load("data/scudplus")) board->race_music.reset();   // its race tunes
+                if (auto& d2 = m3::d2_board(*board); !d2.race_music.present() && d2.race_music.load("data/scudplus")) d2.race_music.reset();   // its race tunes
                 if (m3::scud_graft::make(board->crom, scud_rom, n, g, e)) return true;
                 fprintf(stderr, "%s\n", e.c_str());
                 return false;
             });
-            board->special_sounds("data/scudplus", scud_hook.special_now(*board) >= 0, scud_hook.sounds);   // SB's special: Scud's sound board
+            m3::d2_board(*board).special_sounds(*board, "data/scudplus", scud_hook.special_now(*board) >= 0, scud_hook.sounds);   // SB's special: Scud's sound board
             if (scud_hook.asking) {
                 printf("frame %llu: Daytona's course select: Scud course %d chosen\n", (unsigned long long)board->frame, scud_course);
                 scud_hook.choose(scud_course, scud_mirror);

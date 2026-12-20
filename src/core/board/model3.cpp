@@ -2,8 +2,6 @@
 // sega/model3.cpp describes it (BSD-3-Clause, R. Belmont, Ville Linde).
 #include "model3.h"
 #include "../platform/fs.h"
-#include "../../games/daytona/d2_patches.h"
-#include "../../games/daytona/d2_eeprom.h"
 #include "../recomp/jit.h"
 #include "../platform/threads.h"
 #include <condition_variable>
@@ -79,7 +77,7 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (!read_file(dir + "/crom.bin", crom, 0x800000)) { err = dir + "/crom.bin missing or the wrong size (run tools/romtool.py)"; return false; }
     if (!crom_bank.open(dir + "/crom_bank.bin", 0x8000000)) { err = dir + "/crom_bank.bin missing or the wrong size (run tools/romtool.py)"; return false; }
     if (!vrom.open(dir + "/vrom.bin", 0x4000000)) { err = dir + "/vrom.bin missing or the wrong size (run tools/romtool.py)"; return false; }
-    if (!getenv("M3_NO_PATCH")) d2_patch_vocal_any_country(cfg.set, crom);   // VOCAL in every country (d2_patches.h)
+    if (hooks && !getenv("M3_NO_PATCH")) hooks->patch_program(cfg, crom);   // the game's patches (Daytona's: VOCAL in every country)
     if (!sound.load(dir, err)) return false;
     // the music board of this set only (the board can be loaded again with another set)
     if (cfg.music != "dsb2") dsb.unload();
@@ -164,14 +162,14 @@ void Model3::power_on() {
 }
 
 bool Model3::single_if_new(std::string& err) {
-    if (d2ee::valid(eeprom)) return true;
+    if (!hooks || hooks->settings_written(eeprom)) return true;
     const bool snd = sound_enabled;
     sound_enabled = false;
     power_on();
     for (int i = 0; i < 400; i++) run_frame();
     sound_enabled = snd;
-    if (!d2ee::valid(eeprom)) { err = cfg.set + ": the game wrote no settings"; return false; }
-    d2ee::set_link_id(eeprom, 0);
+    if (!hooks->settings_written(eeprom)) { err = cfg.set + ": the game wrote no settings"; return false; }
+    hooks->make_single(eeprom);
     power_on();
     frame = 0;
     return true;
@@ -332,31 +330,6 @@ void Model3::update_irq() {
     if (cpu.irq_line) scsi_irq = false;
 }
 
-namespace { constexpr uint64_t SPECIAL_QUIET = SoundBoard::SAMPLE_RATE * 4; }   // the longest sound ~1.5 s
-
-void Model3::special_sounds(const std::string& dir, bool on, std::vector<uint32_t>& cmds) {
-    if (!on || !sound_enabled) {
-        if (special_sound) special_sound->stop_alone();   // not run (started again at the next such race)
-        cmds.clear();
-        return;
-    }
-    if (!special_sound && !special_sound_failed) {
-        special_sound = std::make_unique<SoundBoard>();
-        std::string err;
-        if (!special_sound->load(dir, err)) { fprintf(stderr, "Scud's sound board: %s\n", err.c_str()); special_sound.reset(); special_sound_failed = true; }
-    }
-    if (!special_sound) { cmds.clear(); return; }
-    if (!special_sound->alone()) { special_sound->start_alone({0xa0, 0x00, 0x02}); special_quiet = 0; }   // Scud's own set-up (its main board's)
-    for (uint32_t c : cmds) {
-        for (int i = 2; i >= 0; i--) {
-            const uint8_t byte = uint8_t(c >> (8 * i));
-            special_sound->send(byte);   // (after its set-up)
-        }
-        special_quiet = 0;
-    }
-    cmds.clear();
-}
-
 namespace {
 double prof_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
@@ -399,22 +372,10 @@ void Model3::sound_line(int l, std::vector<int16_t>& out) {
     lap(prof.sound);
     dsb.run(n, out, first);   // the music board adds its stream on top
     dsbz.run(n, out, first);
-    if (race_music.present()) {
-        const int want = race_tune && dsb.race_swapped() ? race_tune : 0;
-        if (want != race_tune_on) { race_music.next_track(want); race_tune_on = want; printf("music: Scud race tune %d (frame %llu, line %d)\n", want, (unsigned long long)frame, l); }
-        race_music.volume = dsb.volume * dsb.swap_level() * 2.0f;   // Scud's tunes ~half Daytona's level (1260-1790 rms against 2970)
-        race_music.run(n, out, first);
-    }
+    if (hooks) hooks->add_music(*this, l, n, out, first);   // the game's own music (Daytona's: Scud's race tunes)
     lap(prof.music);
-    if (special_sound && special_sound->alone() && (!special_sound->ready() || special_quiet < SPECIAL_QUIET)) {
-        special_mix.clear();
-        special_sound->run(n, special_mix);
-        special_quiet += uint64_t(n);
-        const float k = sfx_volume * special_volume;
-        for (size_t i = 0; i < special_mix.size() && first * 2 + i < out.size(); i++)
-            out[first * 2 + i] = int16_t(std::clamp(int(out[first * 2 + i]) + int(float(special_mix[i]) * k), -32768, 32767));
-    }
-    lap(prof.special);
+    if (hooks) hooks->add_effects(*this, n, out, first);    // and effects (Daytona's: SB's special cars)
+    lap(prof.extra);
 }
 
 uint8_t Model3::uart_reply() {
@@ -785,9 +746,10 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
                 if (log_uart) fprintf(stderr, "uart w +%u = %02x frame %llu pc %08x\n", off, v, (unsigned long long)frame, cpu.s.pc);
                 if (off == 0) {
                     set_irq(0x40, false);
-                    if (course_call && v == 0x3B && uart_last[0] == 0xA0 && uart_last[1] == 0x14) {
-                        v = course_call;   // the announcer calls the grafted Scud course
-                        if (log_uart) fprintf(stderr, "uart: the course call sent as %02x (frame %llu)\n", v, (unsigned long long)frame);
+                    if (hooks) {
+                        const uint8_t was = v;
+                        v = hooks->sound_byte(*this, v, uart_last);   // the game's (Daytona's: the announcer calls the grafted Scud course)
+                        if (log_uart && v != was) fprintf(stderr, "uart: %02x sent as %02x (frame %llu)\n", was, v, (unsigned long long)frame);
                     }
                     uart_last[0] = uart_last[1]; uart_last[1] = v;
                     if (snd_async) snd_writes.push_back({line, v});   // to the sound thread with the next frame
