@@ -1,14 +1,12 @@
 // The game's logo (see logo.h). Our code; PNGs are read with stb_image
 // (public domain / MIT, Sean Barrett).
 #include "logo.h"
-#include "../../games/daytona/d2_board.h"
 #include "game_font.h"
 #include "title_picture.h"
 #include "../video/vk_renderer.h"
 #include "../video/tilegen.h"
 #include "../video/scene.h"
 #include "../board/model3.h"
-#include "../../games/daytona/d2_eeprom.h"
 #include <deque>
 #include <unordered_set>
 #include <algorithm>
@@ -240,10 +238,10 @@ bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, i
     return make_logo(on_black, on_white, w, h, rgba, lw, lh);
 }
 
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces,
+bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces,
                  const std::function<void(uint64_t f, uint64_t at)>& frame) {
     auto board = std::make_unique<m3::Model3>();
-    m3::d2_attach(*board);   // Cab603's hooks (d2_board.h)
+    if (lb.attach) lb.attach(*board);   // the game's hooks
     if (!board->load(data, err)) return false;
     const uint64_t at = logo_frame(board->cfg.set);
     if (!at) { err = board->cfg.set + ": no title frame known"; return false; }
@@ -251,14 +249,15 @@ bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, con
     // the clock fixed (as cab603_headless: 2000-01-01), so the attract runs the
     // same on every machine: the title picture's frame and the font depend on it
     board->rtc.fixed = 946684800;
-    // a new EEPROM: the game writes its settings (LINK ID MASTER, which
-    // waits for the link), then LINK ID SINGLE and power on again (as the course pictures)
+    // a new EEPROM: the game writes its settings on a first boot, which the
+    // game's first_boot sets up for a lone run (Cab603's: LINK ID SINGLE), then power on again
     board->power_on();
     board->enable_recompiler();
-    for (int i = 0; i < 400; i++) board->run_frame();
-    if (!m3::d2ee::valid(board->eeprom)) { err = data + ": its settings were not written"; return false; }
-    m3::d2ee::set_link_id(board->eeprom, 0);
-    board->power_on();
+    if (lb.first_boot) {
+        for (int i = 0; i < 400; i++) board->run_frame();
+        if (!lb.first_boot(*board, err)) { err = data + ": " + err; return false; }
+        board->power_on();
+    }
     const bool is3d = logo_is_3d(board->cfg.set);
     auto scene = std::make_shared<m3::Scene>();
     uint64_t title_at = title_frame(board->cfg.set);

@@ -12,6 +12,7 @@
 //               (none: a blank cabinet, nothing written)
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
 #include "../../games/daytona/d2_board.h"
+#include "../../games/cab_prepare.h"
 #include "../../version.h"
 #include "../board/model3.h"
 #include "../platform/fs.h"
@@ -643,7 +644,7 @@ int main(int argc, char** argv) {
         // title.scene), then title.png drawn from the file at --gpu's size
         auto t = std::chrono::steady_clock::now();
         ui::LogoSource src;
-        if (!ui::run_to_logo(data, src, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
+        if (!ui::run_to_logo(cab::logo_board(), data, src, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
         const double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
         plat::make_dir(arcade_dir);
         if (!src.font.empty() && write_png((arcade_dir + "/font.png").c_str(), src.font.data(), ui::GAME_FONT_W, ui::GAME_FONT_H, true))

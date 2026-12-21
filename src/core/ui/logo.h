@@ -76,7 +76,15 @@ struct LogoSource {
 // picture's frame are both taken (~frame 2000), long before the logo (4400):
 // the first start's menus need them, not the logo
 // frame: called each frame of the run (f of `at`, logo_frame), for a progress bar
-bool run_to_logo(const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces = {},
+// the game's part of that run's board (Cab603's: cab::logo_board, cab_prepare.h)
+struct LogoBoard {
+    std::function<void(m3::Model3&)> attach;   // before the load: the game's hooks on the board
+    // a new EEPROM's first boot over (400 frames): set it up for a lone run
+    // (false with err: its settings were not written), then powered on again;
+    // empty: no first boot, the run goes on from the first power on
+    std::function<bool(m3::Model3&, std::string& err)> first_boot;
+};
+bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces = {},
                  const std::function<void(uint64_t f, uint64_t at)>& frame = {});
 // a PNG to RGBA (0xAABBGGRR)
 bool load_png(const std::string& path, std::vector<uint32_t>& rgba, int& w, int& h);

@@ -1,9 +1,10 @@
 // Everything the window makes from the player's ROMs after the import, in one
-// go (TECHNICAL 16, "One preparing step"): each game's logo, Battle on the
-// Edge's dome, and (once the player accepts them) Scud Race's course pictures
-// and five scenery packs. Jobs run side by side on threads of their own
-// (the packs on SceneryPacks' makers); the PREPARE screen shows them, and
-// the player may go on while they finish in the background.
+// go (TECHNICAL 16, "One preparing step"): each game's logo (with the arcade
+// look's font and title picture: the core's own job), and what the game
+// registers (PrepareJob, PrepareGroup: Cab603's are the dome, Scud Race's
+// course pictures and its five scenery packs, src/games/cab_prepare.*).
+// Jobs run side by side on threads of their own; the PREPARE screen shows
+// them, and the player may go on while they finish in the background.
 #pragma once
 #include "logo.h"
 #include <atomic>
@@ -13,9 +14,29 @@
 #include <string>
 #include <vector>
 
-namespace m3 { class SceneryPacks; }
-
 namespace ui {
+
+// a job the game registers: made on a thread of its own (after the first
+// game's font and title picture), once a run, when add() is given `when`
+struct PrepareJob {
+    std::string key;     // once a run by this
+    std::string name;    // its row on the PREPARE screen
+    std::string when;    // a set (its ROMs there) or a tag the window passes to add()
+    std::string thread;  // the thread's name
+    std::function<bool()> needed;   // not made yet (cheap: files looked at)
+    // makes it: false with err (printed by the job itself) when it failed
+    std::function<bool(std::string& err, const std::function<void(float)>& progress)> run;
+};
+// rows made elsewhere (Scud's packs on their own makers): shown and counted
+struct PrepareGroup {
+    std::string when;
+    std::function<bool()> missing;   // something to make that has not failed (missing())
+    std::function<bool()> show;      // at add(): rows shown (something is made now)
+    std::function<void()> start;     // at add(): set them going
+    std::function<int()> count;
+    // row i: its name, state (Preparer::State) and progress 0..1
+    std::function<void(int i, std::string& name, int& state, float& progress)> row;
+};
 
 class Preparer {
 public:
@@ -23,16 +44,24 @@ public:
     // a row of the PREPARE screen
     struct Row { std::string name, state; bool done = false; };
 
-    // data_root: data/ (data/<set>/ each game's ROMs); packs: Scud's (made
-    // there, the Preparer only shows them)
-    Preparer(std::string data_root, m3::SceneryPacks& packs) : root_(std::move(data_root)), packs_(packs) {}
+    // data_root: data/ (data/<set>/ each game's ROMs)
+    explicit Preparer(std::string data_root) : root_(std::move(data_root)) {}
 
-    // what is not made yet for these games (cheap: files looked at)
+    // the game's: its jobs and groups (before the first add), the logo run's
+    // board (run_to_logo), the games' names for the rows, and the sets that are
+    // only a source for other jobs (no logo of their own: Battle on the Edge)
+    void register_job(PrepareJob j) { kinds_.push_back(std::move(j)); }
+    void register_group(PrepareGroup g) { groups_.push_back({std::move(g), false}); }
+    LogoBoard logo_board;
+    std::function<std::string(const std::string& set)> title = [](const std::string& s) { return s; };
+    std::vector<std::string> source_sets;
+
+    // what is not made yet (cheap: files looked at): a game's logo; a tag's jobs and groups
     bool logo_missing(const std::string& set) const;
-    bool scud_missing() const;
-    // a job for each missing thing of these games (once each per run);
-    // scud: Scud Race's courses too (the Courses option accepted)
-    void add(const std::vector<std::string>& sets, bool scud);
+    bool missing(const std::string& when) const;
+    // a job for each missing thing of these games (once each per run), then
+    // for these tags (Cab603's "scud courses": the Courses option accepted)
+    void add(const std::vector<std::string>& sets, const std::vector<std::string>& tags = {});
     // the game about to start: its logo run goes first, the other jobs wait
     // until its font and title picture are written (the loading screen ends sooner)
     std::string first;
@@ -60,14 +89,6 @@ public:
     std::shared_ptr<Logo> take_logo();
     void logo_written(const std::string& set, bool ok);
 
-    // set by the dome's job: the pack loaded (dome_load) or failed
-    std::function<bool(std::string& err)> dome_load;   // the pack loaded from cache/ (false: not made)
-    std::function<void()> dome_ready;                  // loaded: the renderer may use it
-    std::string dome_set = "daytona2";
-
-    // Scud's course pictures written (the main thread loads them)
-    std::atomic<bool> pictures_new{false};
-
 private:
     struct Job {
         std::string name, key;
@@ -78,14 +99,15 @@ private:
     };
     Job* job(const std::string& key, const std::string& name);   // with m_ held: null when there already
     void run_logo(Job* j, std::string set);
-    void run_dome(Job* j);
+    void add_when(const std::string& when);   // with m_ held: the registered jobs and groups for it
     void wait_first();   // (on a job's thread) until the first game's pieces are out, or its run ended
 
+    struct Group { PrepareGroup g; bool shown; };
     std::string root_;
-    m3::SceneryPacks& packs_;
+    std::vector<PrepareJob> kinds_;
+    std::vector<Group> groups_;
     std::mutex m_;
     std::vector<std::unique_ptr<Job>> jobs_;
-    bool scud_ = false;            // the packs' rows shown
     std::vector<std::shared_ptr<Logo>> logos_;   // run, for the main thread
     std::vector<std::string> pieces_;            // games whose font and title picture are written (take_pieces)
 };
