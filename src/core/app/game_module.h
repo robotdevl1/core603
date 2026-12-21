@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace m3 { class Model3; struct Scene; struct TileMem; struct WideLayout; }
-namespace ui { class FrontEnd; class Canvas; class Preparer; class GameRows; class GameScreen; struct Settings; struct GameLines; struct Input; }
+namespace ui { class FrontEnd; class Canvas; class Preparer; class GameRows; class GameScreen; struct Settings; struct GameLines; struct Input; struct ProgramText; }
 
 namespace app {
 
@@ -80,6 +80,7 @@ public:
     // ---- identity
     virtual std::string name() const = 0;                  // the program ("Cab603")
     virtual std::string version() const = 0;
+    virtual ui::ProgramText program_text() const = 0;      // the menus' name, title lines and credits (frontend.h)
     virtual std::vector<GameSet> sets() const = 0;         // the menu's games, in order (made or not)
     virtual std::vector<std::string> prepare_sets() const = 0;   // every set PREPARE looks at, in order
     virtual std::string romsets() const = 0;               // its table of sets (romsets.json's text: roms::use_table)

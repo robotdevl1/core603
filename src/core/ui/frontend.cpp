@@ -1,6 +1,5 @@
 // The front end (see frontend.h).
 #include "frontend.h"
-#include "../../version.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1060,25 +1059,28 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
 
 namespace {
 struct CreditLine { Style st; const char* text; bool accent; };
+// the core's thanks, after the game's credits (ProgramText::credits)
 const CreditLine CREDIT_LINES[] = {
-    {CAPTION, "THE GAME", true},
-    {BODY, "Daytona USA 2: Power Edition  © SEGA 1994, 1998.  Scud Race Plus  © SEGA 1996, 1997", false},
-    {SMALL, "The program, the music and the logo you see come from your own ROMs, translated on your machine.", false},
-    {CAPTION, "THIS PORT", true},
-    {BODY, "Cab603: our own PowerPC interpreter and recompiler, Model 3 board, Real3D,", false},
-    {BODY, "SCSP and DSB2 sound and front end, drawn with Vulkan, with SDL3 for the window, sound and controls.", false},
     {CAPTION, "WITH THANKS", true},
     {SMALL, "MAME (BSD-3-Clause): the hardware reference. R. Belmont, Ville Linde, ElSemi, MetalliC and the MAME team.", false},
     {SMALL, "MIR by Vladimir Makarov (MIT): the compiler the recompiler uses  ·  Musashi 68000 core by Karl Stenerud (MIT).", false},
     {SMALL, "stb_truetype and stb_image by Sean Barrett  ·  Outfit typeface (SIL Open Font License 1.1).", false},
     {SMALL, "SDL3 (zlib licence)  ·  Vulkan headers by Khronos.", false},
 };
+// the game's credits (their texts held by `p`), then the core's thanks
+std::vector<CreditLine> credit_lines(const ProgramText& p) {
+    std::vector<CreditLine> out;
+    for (const ProgramText::Credit& l : p.credits) out.push_back({l.heading ? CAPTION : l.st, l.text.c_str(), l.heading});
+    for (const CreditLine& l : CREDIT_LINES) out.push_back(l);
+    return out;
+}
 }
 
 void FrontEnd::draw_credits(Canvas& c, float x, float y, float w, float alpha) {
     float s = c.s();
     float total = 40 * s;
-    for (const CreditLine& l : CREDIT_LINES) total += l.st == CAPTION ? 52 * s : c.line_h(l.st) + 8 * s;
+    const std::vector<CreditLine> lines = credit_lines(program);
+    for (const CreditLine& l : lines) total += l.st == CAPTION ? 52 * s : c.line_h(l.st) + 8 * s;
     total += 24 * s;
     c.shadow(x, y + 14 * s, w, total, 26 * s, 46 * s, Color(0, 0, 0, 0.45f * alpha));
     c.rect(x, y, w, total, PANEL.alpha(alpha), 26 * s);
@@ -1173,7 +1175,7 @@ void FrontEnd::draw_hints(Canvas& c, float alpha) {
         x -= 30 * s;
     }
     c.text(CAPTION, content_x(c) - 10 * s, y + (34 * s - c.line_h(CAPTION)) * 0.5f,
-           "Cab603  ·  Daytona USA 2: Power Edition (Model 3, 1998)", INK.alpha(0.45f * alpha));
+           program.name + (program.caption.empty() ? "" : "  ·  " + program.caption), INK.alpha(0.45f * alpha));
 }
 
 // ---- the arcade look (local/plans/INGAME_MENU_PLAN.md): the game's 8x16
@@ -1264,7 +1266,7 @@ void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, 
     const int room = int((w - 6 * cw) / cw);
     float yy = y + std::round(16 * s);
     const float end = y + h - std::round(8 * s);   // whole lines inside the panel only
-    for (const CreditLine& l : CREDIT_LINES) {
+    for (const CreditLine& l : credit_lines(program)) {
         if (l.st == CAPTION) {
             yy += std::round(lh * 0.5f);
             if (yy + lh > end) return;
@@ -1717,7 +1719,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const bool on = std::fmod(time, 1.0f) < 0.6f;
         if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
         c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
-                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA " + (rows ? rows->names(game).years : std::string()), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
+                    upper(program.name) + " " + program.version + (program.arcade_tag.empty() ? "" : "  " + program.arcade_tag + " ") + (rows ? rows->names(game).years : std::string()), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
         if (arcade) {
             draw_arcade_menu(c, ease_out((title_out - 0.35f) / 0.55f), false);
         } else if (screen == MAIN) {
@@ -1739,7 +1741,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         float pulse = 0.55f + 0.45f * std::sin(time * 2.4f);
         float ta = (1 - p) * std::min(1.0f, t_screen / 1.2f);
         c.text(SMALL, c.W() * 0.5f, ty + tw * ratio + 70 * s, "PRESS ANY BUTTON", INK.alpha(pulse * ta), CENTER, 6);
-        c.text(CAPTION, c.W() * 0.5f, c.H() - 64 * s, "Cab603 " + std::string(cab603_version()) + "  ·  a native port of the 1998 arcade game", INK.alpha(0.4f * ta), CENTER);
+        c.text(CAPTION, c.W() * 0.5f, c.H() - 64 * s, program.name + " " + program.version + (program.tagline.empty() ? "" : "  ·  " + program.tagline), INK.alpha(0.4f * ta), CENTER);
         if (screen == MAIN) {
             float a = ease_out((title_out - 0.35f) / 0.55f);
             draw_list(c, x0, MENU_LIST_Y * s, a);

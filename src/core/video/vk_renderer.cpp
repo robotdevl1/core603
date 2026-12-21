@@ -3,6 +3,7 @@
 #include "vk_renderer.h"
 #include "scene.h"
 #include "../board/real3d.h"
+#include "../platform/app_name.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -43,7 +44,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     if (custom_gipa) volkInitializeCustom(custom_gipa);
     else if (volkInitialize() != VK_SUCCESS) { err = "the Vulkan loader could not be opened"; return false; }
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "Cab603";
+    app.pApplicationName = plat::app_name().c_str();
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;

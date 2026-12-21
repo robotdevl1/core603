@@ -28,6 +28,7 @@
 #include "core/platform/console.h"
 #include "core/platform/threads.h"
 #include "core/platform/gpu_driver.h"
+#include "core/platform/app_name.h"
 #include "core/ui/state_dump.h"
 #include "core/app/roms_screen.h"
 #include "core/app/scene_worker.h"
@@ -85,6 +86,7 @@ namespace app {
 
 int run(GameModule& module, int argc, char** argv) {
     plat::attach_parent_console();   // Windows: print into the command prompt it was started from
+    plat::app_name() = module.name();   // the Vulkan app's name, settings.ini's first line
     m3::roms::use_table(module.romsets());   // the game's sets (the import, the boards' romset.json)
     module.register_looks();         // the sets' logo, font and title picture frames (arcade_look.h)
 #ifdef __ANDROID__
@@ -274,7 +276,7 @@ int run(GameModule& module, int argc, char** argv) {
     };
     layout();
     ui::FrontEnd fe;
-    fe.init(&settings, module.rows());   // the game's rows in the menus
+    fe.init(&settings, module.rows(), module.program_text());   // the game's rows in the menus
 #ifdef __ANDROID__
     // Settings > Display's GPU driver rows: Adreno and Mali (both through libadrenotools)
     std::mutex driver_mu;

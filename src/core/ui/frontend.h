@@ -89,6 +89,18 @@ struct AskText {
     std::vector<std::string> lines;   // Outfit's lines; the arcade look joins them with spaces and wraps
 };
 
+// the program as the menus name it (the game's: GameModule::program_text;
+// the core names none): the title screens' lines, the bar's caption, the
+// credits' lines before the core's thanks (TECHNICAL 18 "phase 1's finish")
+struct ProgramText {
+    struct Credit { Style st; std::string text; bool heading; };   // heading: CAPTION in the accent
+    std::string name = "core603", version;
+    std::string tagline;      // the title: name version  ·  tagline
+    std::string arcade_tag;   // the arcade look's title: NAME version  arcade_tag years
+    std::string caption;      // the menus' bar: name  ·  caption
+    std::vector<Credit> credits;
+};
+
 // a game's name where no logo is made yet, and its copyright years (the title)
 struct GameNames { std::string name, sub, years; };
 
@@ -169,7 +181,7 @@ struct DriverView {
 
 class FrontEnd {
 public:
-    void init(Settings* s, GameRows* r) { settings = s; rows = r; }
+    void init(Settings* s, GameRows* r, ProgramText p = {}) { settings = s; rows = r; program = std::move(p); }
     void show_title();
     void show_main();
     void show_pause();
@@ -269,6 +281,7 @@ private:
     void draw_tabs(Canvas& c, float x, float y, float alpha);
 
     Settings* settings = nullptr;
+    ProgramText program;           // the program's name and lines (the game's)
     GameRows* rows = nullptr;      // the game's rows (its options: Settings, Game options, the main menu's Game)
     Screen screen = TITLE;
     std::vector<Screen> stack;

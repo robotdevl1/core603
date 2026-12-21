@@ -1,5 +1,6 @@
 // Custom Vulkan drivers on Android (gpu_driver.h; TECHNICAL 17 "Custom GPU drivers").
 #include "gpu_driver.h"
+#include "app_name.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -257,7 +258,7 @@ bool probe(void* gipa_v, std::string& gpu_name, std::string& err) {
     auto create = reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance"));
     if (!create) { err = "no vkCreateInstance"; return false; }
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "Cab603";
+    app.pApplicationName = plat::app_name().c_str();
     app.apiVersion = VK_API_VERSION_1_1;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;

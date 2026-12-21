@@ -31,7 +31,7 @@ extern "C" {
 
 namespace {
 // fctiw with FPSCR's rounding mode, as the interpreter does it
-extern "C" uint32_t d2_fctiw(double b, uint32_t rn) {
+extern "C" uint32_t m3_fctiw(double b, uint32_t rn) {
     int64_t v;
     if (std::isnan(b)) v = INT32_MIN;
     else {
@@ -48,7 +48,7 @@ extern "C" uint32_t d2_fctiw(double b, uint32_t rn) {
     }
     return uint32_t(int32_t(v));
 }
-double d2_sqrt(double d) { return std::sqrt(d); }
+double m3_sqrt(double d) { return std::sqrt(d); }
 
 // Each batch is compiled in a MIR context of its own, finished (all its
 // compiler data freed) once the batch's code is made: a context kept for the
@@ -108,8 +108,8 @@ void keep_data(MIR_item_t it) {
     if (it->addr) kept_data.insert(it->addr);   // a section's start (the others lie inside it)
 }
 void* import_resolver(const char* name) {
-    if (!strcmp(name, "sqrt")) return reinterpret_cast<void*>(d2_sqrt);
-    if (!strcmp(name, "d2_fctiw")) return reinterpret_cast<void*>(d2_fctiw);
+    if (!strcmp(name, "sqrt")) return reinterpret_cast<void*>(m3_sqrt);
+    if (!strcmp(name, "d2_fctiw")) return reinterpret_cast<void*>(m3_fctiw);   // the import's old name kept: kept code made before names it
     fprintf(stderr, "recompiler: unknown import %s\n", name);
     return nullptr;
 }
@@ -238,8 +238,8 @@ Jit::Jit(ppc::Cpu& c, uint8_t* r, uint32_t rs, const std::string& cache)
     if (const char* h = getenv("M3_JIT_HOT")) cpu.native_hot = uint32_t(atoi(h));
     cpu.native_checking = getenv("M3_JIT_CHECK") != nullptr;
     cpu.nctx.cpu = &cpu;
-    cpu.nctx.sqrt_fn = d2_sqrt;
-    cpu.nctx.fctiw_fn = d2_fctiw;
+    cpu.nctx.sqrt_fn = m3_sqrt;
+    cpu.nctx.fctiw_fn = m3_fctiw;
     cpu.nctx.nan_fn = ppc::ppc_nan;
     // the check runs each block twice: devices only through the interpreter then
     if (!cpu.native_checking && !getenv("M3_JIT_NO_IO")) { cpu.nctx.rd = io_read; cpu.nctx.wr = io_write; }
@@ -690,8 +690,8 @@ void Jit::work() {
         c2mir_init(ctx);
         MIR_gen_init(ctx);
         MIR_gen_set_optimize_level(ctx, opt);
-        MIR_load_external(ctx, "sqrt", reinterpret_cast<void*>(d2_sqrt));
-        MIR_load_external(ctx, "d2_fctiw", reinterpret_cast<void*>(d2_fctiw));
+        MIR_load_external(ctx, "sqrt", reinterpret_cast<void*>(m3_sqrt));
+        MIR_load_external(ctx, "d2_fctiw", reinterpret_cast<void*>(m3_fctiw));
         bool ok = c2mir_compile(ctx, &opts, src_getc, &in, "blocks", nullptr) != 0;
         auto t1 = std::chrono::steady_clock::now();
         // each function: its machine code (not the thunk before it), and

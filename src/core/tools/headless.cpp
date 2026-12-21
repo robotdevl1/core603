@@ -14,6 +14,7 @@
 #include "../app/game_module.h"
 #include "../app/headless.h"
 #include "../board/model3.h"
+#include "../platform/app_name.h"
 #include "../platform/fs.h"
 #include "../platform/env.h"
 #include "../recomp/jit.h"
@@ -172,6 +173,7 @@ static int import_roms(const std::string& root, const std::vector<std::string>& 
 
 int app::headless(GameModule& game, int argc, char** argv) {
     m3::roms::use_table(game.romsets());   // the game's sets (the import, the boards' romset.json)
+    plat::app_name() = game.name();   // the Vulkan app's name
     game.register_looks();   // the sets' logo, font and title picture frames (arcade_look.h)
     struct NoGame : HeadlessGame { ui::LogoBoard logo_board() override { return {}; } };
     static NoGame no_game;
