@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cab603 on Android (docs/ANDROID.md phase 3). No game data inside: the player's zips go in
-     the app's files folder (Android/data/org.cab603.app/files/roms). -->
+<!-- A core603 game on Android (TECHNICAL 17 "Phase 3"): the template a game fills
+     (android/app/build.gradle reads the game's game.properties: app id, activity; its res/:
+     app_name, the icon). No game data inside: the player's zips go in the app's files
+     folder (Android/data/<app id>/files/roms). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -8,7 +10,7 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- linked play over the LAN (src/net/): TCP between the cabinets, the host's UDP beacon -->
+    <!-- a game's linked play over the LAN (Cab603: src/net/): TCP between the cabinets, the host's UDP beacon -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -21,7 +23,7 @@
         android:hardwareAccelerated="true"
         android:appCategory="game"
         android:isGame="true">
-        <activity android:name=".Cab603Activity"
+        <activity android:name="${gameActivity}"
             android:label="@string/app_name"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"

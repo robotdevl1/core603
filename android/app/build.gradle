@@ -1,22 +1,31 @@
 plugins { id 'com.android.application' }
 
+// The game that fills this template: -Pgame.dir = its folder (Cab603: src/games/android/),
+// with game.properties (appId, activity), res/ (app_name, the icon) and java/ (its activity,
+// extending org.core603.GameActivity). Passed by tools/build_android.sh --app.
+def gameDir = file(rootProject.property('game.dir'))
+def game = new Properties()
+file("${gameDir}/game.properties").withInputStream { game.load(it) }
+
 android {
-    namespace = 'org.cab603.app'
+    namespace = 'org.core603'
     compileSdk 33
     defaultConfig {
-        applicationId 'org.cab603.app'
+        applicationId game.getProperty('appId')
         minSdk 31          // Android 12; Vulkan 1.1 is enough (TECHNICAL 17)
         targetSdk 33
         // from the release tag in CI (tools/build_android.sh: CAB603_VERSION_CODE / _NAME)
-        versionCode((rootProject.findProperty('cab603.versionCode') ?: '1') as int)
-        versionName(rootProject.findProperty('cab603.versionName') ?: '0.1')
+        versionCode((rootProject.findProperty('core603.versionCode') ?: '1') as int)
+        versionName(rootProject.findProperty('core603.versionName') ?: '0.1')
         ndk { abiFilters 'arm64-v8a' }
+        manifestPlaceholders = [gameActivity: game.getProperty('activity')]
     }
     sourceSets.main {
         // libmain.so made by our CMake (Gradle runs no native build)
-        jniLibs.srcDirs = [rootProject.property('cab603.jniLibs')]
-        // our activity + SDL's Java from the same SDL source the library was built from
-        java.srcDirs = ['src/main/java', rootProject.property('cab603.sdlJava')]
+        jniLibs.srcDirs = [rootProject.property('core603.jniLibs')]
+        // the core's activity, the game's, and SDL's Java from the same SDL source the library was built from
+        java.srcDirs = ['src/main/java', "${gameDir}/java", rootProject.property('core603.sdlJava')]
+        res.srcDirs = ['src/main/res', "${gameDir}/res"]
     }
     // libadrenotools (a custom GPU driver) loads its hooks from the native library
     // folder: the libraries unpacked there at install, not read from the APK

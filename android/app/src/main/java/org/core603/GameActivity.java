@@ -1,19 +1,21 @@
-// Cab603 on Android: SDL's activity, with SDL built into our libmain.so.
-package org.cab603.app;
+// A core603 game on Android: SDL's activity, with SDL built into the game's libmain.so.
+// The game's own activity extends this one (its name stays the app's component:
+// src/games/android/ for Cab603); nothing here names a game.
+package org.core603;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
 
 import org.libsdl.app.SDLActivity;
 
-public class Cab603Activity extends SDLActivity {
+public class GameActivity extends SDLActivity {
     @Override
     protected String[] getLibraries() {
         return new String[] { "main" };
     }
 
     // tests: the program's options from the launch, as on the PC
-    // (adb shell am start -n org.cab603.app/.Cab603Activity --es args "--frames 3600 ...")
+    // (adb shell am start -n <app id>/<the game's activity> --es args "--frames 3600 ...")
     @Override
     protected String[] getArguments() {
         String a = getIntent() != null ? getIntent().getStringExtra("args") : null;
@@ -31,13 +33,13 @@ public class Cab603Activity extends SDLActivity {
             if (multicastLock == null) {
                 WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                 if (wifi != null) {
-                    multicastLock = wifi.createMulticastLock("cab603-link");
+                    multicastLock = wifi.createMulticastLock("core603-link");
                     multicastLock.setReferenceCounted(false);
                 }
             }
             if (multicastLock != null) multicastLock.acquire();
         } catch (RuntimeException e) {
-            android.util.Log.w("Cab603", "no multicast lock: " + e);
+            android.util.Log.w("core603", "no multicast lock: " + e);
         }
     }
 

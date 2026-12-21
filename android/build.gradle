@@ -5,7 +5,7 @@ buildscript {
 allprojects {
     repositories { google(); mavenCentral() }
     // build output outside the source tree (tools/build_android.sh: build-android-app/gradle/)
-    if (rootProject.hasProperty('cab603.buildDir')) {
-        layout.buildDirectory = file("${rootProject.property('cab603.buildDir')}/${project.name}")
+    if (rootProject.hasProperty('core603.buildDir')) {
+        layout.buildDirectory = file("${rootProject.property('core603.buildDir')}/${project.name}")
     }
 }

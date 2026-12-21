@@ -1,4 +1,5 @@
-// The Android app (docs/ANDROID.md phase 3; TECHNICAL 17). Built by tools/build_android.sh --app,
-// which passes the native library's folder and SDL's Java folder (from the fetched SDL source).
-rootProject.name = 'cab603'
+// The core's Android app template (TECHNICAL 17 "Phase 3"). Built by tools/build_android.sh --app,
+// which passes the native library's folder, SDL's Java folder (from the fetched SDL source)
+// and the game's folder (-Pgame.dir: app id, activity, name, icon).
+rootProject.name = 'core603-app'
 include ':app'

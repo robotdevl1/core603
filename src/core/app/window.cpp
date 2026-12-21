@@ -156,7 +156,7 @@ VkSurfaceKHR Window::make_surface() {
         JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
         jobject act = static_cast<jobject>(SDL_GetAndroidActivity());
         if (!env || !act) return VK_NULL_HANDLE;
-        jclass cls = env->GetObjectClass(act);   // Cab603Activity: SDLActivity's static getNativeSurface
+        jclass cls = env->GetObjectClass(act);   // the game's activity (org.core603.GameActivity): SDLActivity's static getNativeSurface
         jmethodID m = env->GetStaticMethodID(cls, "getNativeSurface", "()Landroid/view/Surface;");
         jobject js = m ? env->CallStaticObjectMethod(cls, m) : nullptr;
         if (env->ExceptionCheck()) { env->ExceptionClear(); js = nullptr; }
