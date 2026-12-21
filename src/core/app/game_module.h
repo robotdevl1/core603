@@ -17,6 +17,8 @@ namespace ui { class FrontEnd; class Canvas; class Preparer; class GameRows; cla
 
 namespace app {
 
+class HeadlessGame;   // headless.h
+
 // MENU: the front end over its own background, the board running unseen
 // (its sound dropped); GAME: the board shown; PAUSED: the board stopped under
 // the pause menu; SCREEN: a game's own screen (ui::GameScreen) over its
@@ -86,6 +88,8 @@ public:
     virtual std::string usage() const = 0;                 // the game's options, for --help
     // a game's option on the command line (next(): its value): false, not the game's
     virtual bool arg(const std::string&, const std::function<std::string()>&) { return false; }
+    // its part of cab603_headless (app::headless, headless.h), or null: the board alone
+    virtual HeadlessGame* headless() { return nullptr; }
 
     // ---- set-up (main thread, once, in this order)
     virtual void register_looks() = 0;                     // first: the sets' arcade looks
