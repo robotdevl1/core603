@@ -2,23 +2,30 @@
 """One PowerPC routine of a game's program, and who calls it, in a few
 hundred lines at most (developer tool; nothing it prints is committed).
 
-    tools/dev/fn.py ADDR [--set dayto2pe|daytona2|scudplus] [--frame N] [--len BYTES]
-                         [--press SCRIPT] [--no-callers]
+    core/tools/dev/fn.py ADDR [--set SET] [--frame N] [--len BYTES]
+                              [--press SCRIPT] [--no-callers]
 
+Run from a game's folder: its core603.conf names the sets (the first is the
+default), the headless program, the EEPROM each run starts from and the
+inputs to a race (RACE, gas from RACE_GAS on; RACE_FRAME).
 The program runs from RAM (copied there at boot), so the game is run on our
-board to FRAME (default 3070: a BEGINNER race loading, with the usual
-inputs) and its RAM dumped once to out/ram/<set>-<frame>.ram (kept for the
-next call). ADDR is disassembled with MAME's unidasm, from ADDR (or the
+board to FRAME (default RACE_FRAME: a race loading, with the usual inputs)
+and its RAM dumped once to out/ram/<set>-<frame>.ram (kept for the next
+call). ADDR is disassembled with MAME's unidasm, from ADDR (or the
 routine's start: the last `blr` before it, with --whole) for LEN bytes
 (default 0x100, at most 0x400). Callers: every `bl` / `b` in RAM whose
-target is ADDR. Write what you learn into tools/dev/program_map.csv.
+target is ADDR. Write what you learn into the game's map of the program
+(Cab603: tools/dev/program_map.csv).
 """
 import argparse, os, struct, subprocess, sys, tempfile
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-RACE = "1300:coin,1400:start,1500-1560:start,2200-2260:start,2900-99999:gas"
-EEPROMS = {"dayto2pe": "ref/mame-nv-single/dayto2pe/eeprom", "daytona2": "ref/nv-ours/daytona2-single.bin",
-           "scudplus": "ref/nv-ours/scudplus-single.bin"}
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import game_conf
+
+CONF = game_conf.load()
+ROOT = CONF["ROOT"]
+RACE = CONF.get("RACE", "") + (f",{CONF['RACE_GAS']}-99999:gas" if CONF.get("RACE_GAS") else "")
+RACE = RACE.strip(",")
 
 
 def ram_dump(game, frame, press):
@@ -27,10 +34,10 @@ def ram_dump(game, frame, press):
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     save = tempfile.mkdtemp(prefix="fn-", dir=os.path.join(ROOT, "out"))
-    ee = os.path.join(ROOT, EEPROMS[game])
-    if os.path.exists(ee):
+    ee = game_conf.eeprom(CONF, game)
+    if ee and os.path.exists(ee):
         subprocess.run(["cp", ee, os.path.join(save, "eeprom.bin")], check=True)
-    cmd = [os.path.join(ROOT, "build", "cab603_headless"), "--data", f"data/{game}", "--frames", str(frame),
+    cmd = [os.path.join(ROOT, "build", CONF.get("HEADLESS", "core603_headless")), "--data", f"data/{game}", "--frames", str(frame),
            "--out", save, "--save", save, "--no-sound", "--dump-ram", path, "--press", press]
     r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["rm", "-rf", save])
@@ -56,8 +63,11 @@ def callers(ram, target):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("addr", type=lambda s: int(s, 16))
-    ap.add_argument("--set", default="dayto2pe", choices=sorted(EEPROMS))
-    ap.add_argument("--frame", type=int, default=3070)
+    sets = game_conf.sets(CONF)
+    if not sets:
+        sys.exit("fn.py: core603.conf names no SETS")
+    ap.add_argument("--set", default=sets[0], choices=sets)
+    ap.add_argument("--frame", type=int, default=int(CONF.get("RACE_FRAME", 3070)))
     ap.add_argument("--len", type=lambda s: int(s, 16), default=0x100)
     ap.add_argument("--press", default=RACE)
     ap.add_argument("--whole", action="store_true", help="start at the routine's start (after the last blr before ADDR)")

@@ -54,6 +54,36 @@ Helpers: `tools/embed.cmake` (a file as a C array), `tools/version.cmake`
 (a version from git), `${CORE603_WIN_RC}` (the Windows manifest). `android/`
 is an app template a game fills (`-Pgame.dir`).
 
+## The tools
+
+`tools/` holds the build scripts (`build_windows.sh`, MinGW-w64;
+`build_android.sh`, the headless program or the APK), the import
+(`romtool.py`) and the hardware tools (`tools/dev/`: `fn.py` one routine of
+a game's program and its callers, `jit_exact.sh` the recompiler against the
+interpreter, `win_check.sh` Windows under Wine against Linux,
+`mem_matrix.sh`, `check_sharing.py`, ...; `tools/mame/` MAME scripts). They
+are run from a game's folder and read what they need of it from its
+`core603.conf`: shell lines `KEY=value` (`tools/game_conf.py` reads them for
+Python, `tools/game_conf.sh` for bash). For example, a game with one set:
+
+```
+NAME=MyGame              # the packages: dist/MyGame-win64/MyGame.exe
+PROGRAM=mygame           # the window program's CMake target
+HEADLESS=mygame_headless # the headless program's
+ENV_PREFIX=MYGAME        # MYGAME_VERSION, MYGAME_KEYSTORE, ...
+KEY_NAME=mygame          # the release key: ~/.config/mygame/mygame-release.p12
+SETS="setname"           # the first is the tools' default
+EEPROM_setname=ref/setname-eeprom.bin
+ROMSETS=tools/romsets.json
+RACE="1300:coin,1400:start"   # inputs to a race; RACE_GAS: gas from that frame on
+ANDROID_DIR=src/android  # the app's part: game.properties, res/, java/
+WIN_PLAY=PLAY.txt        # the Windows package's notes
+```
+
+(Comments go on their own lines in the real file.) Cab603's is the full
+example, with the keys `jit_exact.sh` (`JIT_RACE`), `fn.py` (`RACE_FRAME`) and
+`mem_matrix.sh` (`MEM_KINDS`, `RACE_LOOP`) read.
+
 ## How it was made
 
 Clean room: our own code, written from how the hardware behaves (MAME, which

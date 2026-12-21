@@ -2,8 +2,8 @@
 """ROM zips -> data/<set>/, the memories as the Model 3 board sees them.
 
 Chips are found by CRC-32 in any of the zips given (any file or zip name;
-split or merged sets), checked against tools/romsets.json (MAME 0.289's
-tables), loaded the way MAME loads them, and written as (TECHNICAL.md 1b):
+split or merged sets), checked against the game's romsets.json (MAME
+0.289's tables: --table, else core603.conf's ROMSETS), loaded the way MAME loads them, and written as (TECHNICAL.md 1b):
 
   crom.bin        8 MB   user1 0-8 MB: CPU 0xFF800000-0xFFFFFFFF, big-endian
   crom_bank.bin 128 MB   user1 from 8 MB: the banked windows, bank n at n*8 MB
@@ -17,14 +17,15 @@ tables), loaded the way MAME loads them, and written as (TECHNICAL.md 1b):
   drive_prog.bin         drive board (force feedback) Z80 program
   romset.json            the set, its board, and the CRC-32 of each file
 
-Usage:
-  romtool.py [--list] [-o DATA] [--set NAME ...] ZIP...
+Usage (from a game's folder):
+  core/tools/romtool.py [--list] [-o DATA] [--table JSON] [--set NAME ...] ZIP...
       With no --set, every set complete in the zips is written.
 """
 import argparse, json, os, sys, zipfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TABLE = os.path.join(HERE, "romsets.json")
+sys.path.insert(0, HERE)
+import game_conf
 
 # MAME region -> our file
 FILES = {"audiocpu": "snd_prog.bin", "samples": "snd_samples.bin",
@@ -33,8 +34,13 @@ FILES = {"audiocpu": "snd_prog.bin", "samples": "snd_samples.bin",
 VROM_BYTES = 0x4000000
 
 
-def load_table():
-    return json.load(open(TABLE))["sets"]
+def load_table(path):
+    if not path:
+        conf = game_conf.load(required=False)
+        if not conf.get("ROMSETS"):
+            sys.exit("romtool.py: no --table, and no core603.conf with ROMSETS here or above")
+        path = os.path.join(conf["ROOT"], conf["ROMSETS"])
+    return json.load(open(path))["sets"]
 
 
 def scan(zips, wanted):
@@ -132,10 +138,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("zips", nargs="+")
     ap.add_argument("-o", "--out", default="data")
+    ap.add_argument("--table", help="the sets' table (default: core603.conf's ROMSETS)")
     ap.add_argument("--set", action="append", dest="sets")
     ap.add_argument("--list", action="store_true", help="say what the zips hold; write nothing")
     a = ap.parse_args()
-    table = load_table()
+    table = load_table(a.table)
     names = a.sets or list(table)
     for n in names:
         if n not in table:

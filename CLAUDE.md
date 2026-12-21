@@ -41,7 +41,11 @@ finding about the core is written there.
 
 ## Known, to do
 
-- `tools/build_android.sh`, `build_windows.sh`, `romtool.py`, `dev/win_check.sh`,
-  `dev/fn.py`, `jit_exact.sh`, `mem_matrix.sh`, `crom_touch.py` still assume
-  Cab603's folders and set names: to become parameters.
+- The tools run from a game's folder and take its names from its
+  `core603.conf` (README "The tools"; `tools/game_conf.py` / `.sh`): no set
+  or program name of a game in them. Done for the build scripts, `romtool.py`,
+  `fn.py`, `jit_exact.sh`, `mem_matrix.sh`, `win_check.sh`, `crom_touch.py`,
+  `check_sharing.py`, `version.cmake` (2026-12-21); the rest of `tools/dev/`
+  and `tools/mame/` still name Cab603's sets in places (and Cab603 still
+  keeps its own copies of those).
 - CI builds Linux only; Windows and Android builds of a small test app later.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Developer check (stage 12, docs/SHARING.md): no game bytes in what is shared.
+"""Developer check (Cab603's stage 12, docs/SHARING.md): no game bytes in what is shared.
 
 1. Pieces of every made game file (data/<set>/*.bin: 32 bytes at every 4 KB,
    only pieces with more than 8 distinct byte values, not counting runs) looked for at every
-   offset of each git-tracked file and of the built programs (build/cab603,
-   build/cab603_headless, build-win/*.exe when built, or those given). Any copy of 4 KB or more is found.
-   Android packages (build-android-app/cab603.apk, dist/*.apk) are opened and every file
+   offset of each git-tracked file and of the built programs (build/<PROGRAM>,
+   build/<HEADLESS>, build-win/*.exe when built, or those given; the names from the
+   game's core603.conf). Any copy of 4 KB or more is found.
+   Android packages (build-android-app/<PROGRAM>.apk, dist/*.apk) are opened and every file
    inside looked through the same way; a file in one named like game data (.bin, .zip,
    data/, roms/, cache/) is reported too.
 2. Long runs of hex digits in tracked text files (32 or more, i.e. 16 bytes
@@ -14,10 +15,16 @@
    not reported.
 
 Prints a few lines; exit status 1 when anything is found.
-Usage: tools/dev/check_sharing.py [PROGRAM|FOLDER ...]   (from the project folder;
+Usage: core/tools/dev/check_sharing.py [PROGRAM|FOLDER ...]   (from the game's folder;
 a folder, e.g. the guide's built site build/guide-site, is looked through file by file)
 """
 import glob, os, re, subprocess, sys, zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import game_conf
+
+CONF = game_conf.load(required=False)
+PROGRAMS = [n for n in (CONF.get("PROGRAM"), CONF.get("HEADLESS")) if n]
 
 STEP, PIECE = 0x1000, 32
 
@@ -56,7 +63,7 @@ def scan(path, data, ps):
 
 def main():
     if not glob.glob("data/*/*.bin"):
-        print("no data/<set>/*.bin: make the sets first (tools/romtool.py)")
+        print("no data/<set>/*.bin: make the sets first (core/tools/romtool.py)")
         return 2
     ps = pieces()
     games = {f: open(f, "rb").read() for f in sorted(glob.glob("data/*/*.bin"))}
@@ -64,14 +71,14 @@ def main():
     tracked = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.decode().split("\0")
     tracked = [t for t in tracked if t and os.path.isfile(t)]
     progs = [os.path.join(t, n) for a in sys.argv[1:] for t, _, ns in (os.walk(a) if os.path.isdir(a) else [("", None, [a])]) for n in ns]
-    progs = progs or [p for p in ("build/cab603", "build/cab603_headless", "build-win/cab603.exe", "build-win/cab603_headless.exe") if os.path.isfile(p)]
+    progs = progs or [p for n in PROGRAMS for p in (f"build/{n}", f"build-win/{n}.exe") if os.path.isfile(p)]
     bad = 0
     for path in tracked + progs:
         data = open(path, "rb").read()
         for o, (f, ro) in scan(path, data, ps):
             print(f"FOUND {path} +{o:#x}: {f} +{ro:#x}")
             bad += 1
-    apks = [p for p in ["build-android-app/cab603.apk"] + sorted(glob.glob("dist/*.apk")) if os.path.isfile(p) and not sys.argv[1:]]
+    apks = [p for p in [f"build-android-app/{n}.apk" for n in PROGRAMS[:1]] + sorted(glob.glob("dist/*.apk")) if os.path.isfile(p) and not sys.argv[1:]]
     for apk in apks:
         with zipfile.ZipFile(apk) as z:
             for name in z.namelist():

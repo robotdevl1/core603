@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Summary of OUT/crom_touch.bin (cab603_headless with M3_CROM_LOG=1): the banked
+"""Summary of OUT/crom_touch.bin (a game's headless program with M3_CROM_LOG=1): the banked
 ROM read for the first time in each frame range, as runs of 4 KB pages.
 
-    tools/dev/crom_touch.py OUT/crom_touch.bin [FROM-UNTIL ...] [--min KB]
+    core/tools/dev/crom_touch.py OUT/crom_touch.bin [FROM-UNTIL ...] [--min KB]
 """
 import array, sys
 
