@@ -225,6 +225,15 @@ Checked: core603_tests; Cab603 built against this checkout: its tests,
 `M3_LOG_PAD=1` and keys: the steering eased out and back, gas, gears 1-2-3-2,
 brake).
 
+### 2h. A game's own tile logo (2026-12-21; core split phase 3 item 3d; `ui/arcade_look.h`, `ui/logo.*`)
+
+A logo made from tile layers was always Scud Race's way (`make_tile_logo`:
+the letters out of layer 2, "plus" from layer 1). Get Bass's title is
+another shape (layer 1 the logo, layer 2 a white border behind it), so
+`ui::ArcadeLook` has `tile_logo`, a game's own maker; `ui::tile_logo`
+calls it when set, else `make_tile_logo`. Used by `run_to_logo` (the
+window's PREPARE) and the headless `--logo`. Cab603 sets none: unchanged.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
@@ -1061,6 +1070,20 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   the sound thread lines up with `M3_SOUND_INLINE=1`'s 767 samples later
   (one frame, 17.4 ms; the samples are not equal one for one); 16.0-17.6 s
   against 20.3-20.6 s inline.
+
+### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
+
+Each board swaps its Musashi context in for its run, but nothing stopped
+two threads using the one core at once. `Model3::power_on` resets the
+sound board (`m68k_init`, `m68k_pulse_reset`) on whatever thread powers
+the board on: the menus' logo run does so twice on the PREPARE thread,
+while the game thread may run a menu-music board (Cab603's DSB2s,
+Reel603's second sound board) and the board's sound thread its own. Seen
+once in Reel603's window: a first start's menu music silent for its whole
+run (not repeated in three runs after). Now `m68k_lock()` (a recursive
+mutex) is held by `SoundBoard::reset` / `run` and `Dsb2::reset` / `run`:
+the boards take turns; the outside of a run is unchanged (the live core
+always holds the saved context of `g_m68k_bus`).
 
 ### The sound on its own thread (2026-12-11; `Model3::SoundWorker`, `model3.cpp`)
 

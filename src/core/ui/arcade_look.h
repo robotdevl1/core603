@@ -5,7 +5,11 @@
 // Our code (MIT).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
+
+namespace m3 { class Model3; }
 
 namespace ui {
 
@@ -17,6 +21,10 @@ struct ArcadeLook {
     uint64_t title_frame = 0;     // the attract's frame for the title picture (title_picture.h); 0: none
     float title_centre_x = 0.5f;  // the title picture's crop: centred across at this fraction of its width
     bool title_plain = false;     // the title picture drawn without bloom, in the arcade's lighting
+    // a tile-layer logo made the game's own way from the board at logo_frame
+    // (rgba 0xAABBGGRR, w x h; false: not on the screen); empty: the
+    // core's make_tile_logo (logo.h)
+    std::function<bool(const m3::Model3&, std::vector<uint32_t>& rgba, int& w, int& h)> tile_logo;
 };
 
 // at start-up, before any thread reads them (written once, read-only after)

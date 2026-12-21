@@ -11,6 +11,7 @@ extern "C" {
 namespace m3 {
 
 M68kBus* g_m68k_bus = nullptr;
+std::recursive_mutex& m68k_lock() { static std::recursive_mutex mu; return mu; }
 
 namespace {
 SoundBoard* g_board = nullptr; // the sound board (for the SCSP's interrupt line)
@@ -49,6 +50,7 @@ void SoundBoard::set_ctrl(uint16_t v) {
 }
 
 void SoundBoard::reset() {
+    std::lock_guard<std::recursive_mutex> l(m68k_lock());
     g_board = this;
     bank4 = 0x200000; bank5 = 0x600000;
     std::fill(ram1.begin(), ram1.end(), 0);
@@ -77,6 +79,7 @@ void SoundBoard::reset() {
 }
 
 void SoundBoard::run(int n, std::vector<int16_t>& out) {
+    std::lock_guard<std::recursive_mutex> l(m68k_lock());
     // our 68000 on the shared core
     if (g_m68k_bus != this) { g_m68k_bus = this; m68k_set_context(cpu_context.data()); }
     g_board = this;

@@ -49,6 +49,8 @@ bool capture_logo(m3::VkRenderer& gpu, const std::function<void(m3::VkRenderer&)
 // orange band behind them) and "plus" from layer 1, scaled up, outlined;
 // false when the layers do not look like that title
 bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, int& lh);
+// a tile-layer logo: the set's own maker (ArcadeLook::tile_logo), else make_tile_logo
+bool tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, int& lh);
 // the title frame from a board of its own (a background thread; the window
 // makes a missing logo so, whether or not the player waits at the menu):
 // the set run from power on (a new EEPROM made SINGLE) to logo_frame. Scud:

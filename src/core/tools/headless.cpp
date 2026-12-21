@@ -726,7 +726,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             int lw = 0, lh = 0;
             auto t = std::chrono::steady_clock::now();
             if ((ui::logo_is_3d(board->cfg.set) ? ui::capture_logo(gpu, [&](m3::VkRenderer& g) { g.draw(&scene, &board->real3d, nullptr); }, px, lw, lh)
-                                                 : ui::make_tile_logo(*board, px, lw, lh))
+                                                 : ui::tile_logo(*board, px, lw, lh))
                 && write_png(logo_path.c_str(), px.data(), lw, lh, true))
                 printf("logo: %s (%dx%d, %.2f s)\n", logo_path.c_str(), lw, lh, std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count());
             else fprintf(stderr, "logo: not on the screen at frame %llu\n", (unsigned long long)fr);

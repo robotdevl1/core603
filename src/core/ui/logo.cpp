@@ -238,6 +238,11 @@ bool make_tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, i
     return make_logo(on_black, on_white, w, h, rgba, lw, lh);
 }
 
+bool tile_logo(const m3::Model3& b, std::vector<uint32_t>& rgba, int& lw, int& lh) {
+    const auto& own = arcade_look(b.cfg.set).tile_logo;
+    return own ? own(b, rgba, lw, lh) : make_tile_logo(b, rgba, lw, lh);
+}
+
 bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, std::string& err, const std::function<void(LogoSource&)>& pieces,
                  const std::function<void(uint64_t f, uint64_t at)>& frame) {
     auto board = std::make_unique<m3::Model3>();
@@ -285,7 +290,7 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
     if (pieces && !pieces_sent) pieces(out);   // (a title frame not drawn: what there is)
     if (has_game_font(board->cfg.set) && out.font.empty()) fprintf(stderr, "font: %s: not seen in the tile RAM\n", board->cfg.set.c_str());
     if (!is3d) {
-        if (make_tile_logo(*board, out.rgba, out.w, out.h)) return true;
+        if (tile_logo(*board, out.rgba, out.w, out.h)) return true;
         err = "the title screen was not seen";
         return false;
     }

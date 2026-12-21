@@ -3,6 +3,7 @@
 // itself the current bus while it runs. Our code (MIT).
 #pragma once
 #include <cstdint>
+#include <mutex>
 
 namespace m3 {
 
@@ -19,5 +20,10 @@ struct M68kBus {
 
 // the board whose 68000 is running now (set before m68k_execute)
 extern M68kBus* g_m68k_bus;
+// held by every use of the shared core (a board's reset, its run): boards
+// of different threads take turns (a board powered on on another thread,
+// as the menus' logo run, beside the game's sound; docs/TECHNICAL 6 "One
+// 68000 core, several threads")
+std::recursive_mutex& m68k_lock();
 
 } // namespace m3

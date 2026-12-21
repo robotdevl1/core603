@@ -36,6 +36,7 @@ bool Dsb2::load(const std::string& dir) {
 
 void Dsb2::reset() {
     if (!present()) return;
+    std::lock_guard<std::recursive_mutex> l(m68k_lock());
     std::fill(ram.begin(), ram.end(), 0);
     serial.clear();
     timed.clear();
@@ -115,6 +116,7 @@ bool Dsb2::next_sample(int16_t s[2]) {
 void Dsb2::run(int n, std::vector<int16_t>& out, size_t first) {
     if (!present()) return;
     // the shared 68000 core: swap our context in for the run
+    std::lock_guard<std::recursive_mutex> l(m68k_lock());
     M68kBus* was = g_m68k_bus;
     std::vector<uint8_t> other;
     if (was != this) {
