@@ -97,6 +97,7 @@ ROMSETS=tools/romsets.json
 RACE="1300:coin,1400:start"   # inputs to a race; RACE_GAS: gas from that frame on
 ANDROID_DIR=src/android  # the app's part: game.properties, res/, java/
 WIN_PLAY=PLAY.txt        # the Windows package's notes
+LINUX_BUILD=build        # the Linux build folder win_check.sh compares with (default build)
 ```
 
 (Comments go on their own lines in the real file.) Cab603's is the full
