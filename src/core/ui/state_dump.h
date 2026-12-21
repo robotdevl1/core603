@@ -4,7 +4,7 @@
 // <save>/dumps/<date-time>/ of what was going on, for the developer:
 // the last ten minutes second by second (history.csv), each thread's CPU
 // over the next seconds and the machine's clocks and temperatures
-// (threads.txt), the picture, the settings and the slow-play log (main.cpp),
+// (threads.txt), the picture, the settings and the slow-play log (app::run),
 // and the game thread's part (game.txt: where its time goes over 5 s, the
 // main CPU's busiest places, the recompiler's counts; ram.bin).
 #include <cstdint>
