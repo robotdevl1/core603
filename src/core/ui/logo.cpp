@@ -270,16 +270,30 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
     bool pieces_sent = false;
     // run to the logo's frame, or on to a later title frame (Get Bass's comes
     // after its logo): a tile logo is taken at its own frame on the way
-    const uint64_t end = std::max(at, title_at);
+    // a game's own font (ArcadeLook font_step / font_cut): made over the
+    // frames it needs, the run going on to its last if that is later
+    const ArcadeLook& look = arcade_look(board->cfg.set);
+    const bool own_font = bool(look.font_cut);
+    bool font_done = !has_game_font(board->cfg.set);
+    if (own_font) out.font = game_font_form(board->cfg.set);
+    const uint64_t font_at = own_font ? look.font_last : has_game_font(board->cfg.set) ? GAME_FONT_FRAME : 0;
+    const uint64_t end = std::max({at, title_at, font_at});
     bool tile_ok = false;
     for (uint64_t f = 1; f <= end; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
+        if (own_font && !font_done && look.font_step) look.font_step(*board, f);
         board->run_frame();
         if (frame) frame(f, end);
         if (f == at && !is3d) tile_ok = tile_logo(*board, out.rgba, out.w, out.h);
         if (f == at && is3d) { out.sheet0 = board->real3d.texture_ram[0]; out.sheet1 = board->real3d.texture_ram[1]; }
         // the game's font: in the tile RAM through the attract's race, gone by the title (4400)
-        if (f == GAME_FONT_FRAME && has_game_font(board->cfg.set) && !make_game_font(*board, out.font)) out.font.clear();
+        if (own_font && !font_done) {
+            font_done = look.font_cut(*board, f, out.font);
+            if (!font_done && f >= font_at) { out.font.rgba.clear(); font_done = true; }   // not all seen by its last frame
+        } else if (!own_font && f == GAME_FONT_FRAME && has_game_font(board->cfg.set)) {
+            if (!make_game_font(*board, out.font.rgba)) out.font.rgba.clear();
+            font_done = true;
+        }
         if (board->frame_3d_ready) {   // (Scud's logo is tile layers: its 3D only for the title picture)
             if (is3d && f + 8 >= at && f <= at) scene->build(board->real3d);   // only the last few: the title's
             if (title_at && f >= title_at && !out.title) {    // the title picture's frame (the first drawn from it on)
@@ -291,7 +305,7 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
             }
             board->frame_3d_ready = false;
         }
-        if (pieces && !pieces_sent && f >= GAME_FONT_FRAME && (!title_at || out.title)) { pieces_sent = true; pieces(out); }
+        if (pieces && !pieces_sent && f >= GAME_FONT_FRAME && font_done && (!title_at || out.title)) { pieces_sent = true; pieces(out); }
     }
     if (pieces && !pieces_sent) pieces(out);   // (a title frame not drawn: what there is)
     if (has_game_font(board->cfg.set) && out.font.empty()) fprintf(stderr, "font: %s: not seen in the tile RAM\n", board->cfg.set.c_str());

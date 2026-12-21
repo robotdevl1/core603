@@ -394,7 +394,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (!ui::run_to_logo(hg->logo_board(), data, src, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
         const double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
         plat::make_dir(arcade_dir);
-        if (!src.font.empty() && write_png((arcade_dir + "/font.png").c_str(), src.font.data(), ui::GAME_FONT_W, ui::GAME_FONT_H, true))
+        if (!src.font.empty() && ui::save_game_font(arcade_dir, src.font))
             printf("font: %s/font.png\n", arcade_dir.c_str());
         else fprintf(stderr, "font: not made\n");
         const std::string ts = ui::title_scene_path(arcade_dir);

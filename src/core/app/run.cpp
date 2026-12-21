@@ -273,10 +273,8 @@ int run(GameModule& module, int argc, char** argv) {
         else canvas.set_logo({}, 0, 0);   // the name in type
         // the menus' arcade look: the game's font and the title picture (made
         // with the logo, ui::Preparer; drawn at the window's size by title_refresh)
-        std::vector<uint32_t> font;
-        int fw = 0, fh = 0;
-        if (ui::load_png(ui::game_font_path(data_root + "/" + set), font, fw, fh) && fw == ui::GAME_FONT_W && fh == ui::GAME_FONT_H)
-            canvas.set_game_font(std::move(font));
+        ui::GameFont font;
+        if (ui::load_game_font(data_root + "/" + set, set, font)) canvas.set_game_font(std::move(font));
         else canvas.set_game_font({});
         // the title picture: kept when it is this game's already (a logo
         // finished later must not drop it: drawing it again takes ~0.8 s on a phone)

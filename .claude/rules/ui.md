@@ -49,6 +49,9 @@ main menus and their pages are drawn in that look (`draw_arcade_menu`, `draw_gam
 start's ROMs (`alone_page`) always, Outfit standing in until the font is made; `draw_ask` as
 `draw_game_ask`; lay it out in the font's cells (`game_k`), not `s()`: the font's sizes are whole
 multiples. Glyphs the font lacks: our own row in `game_font.cpp` (`OWN`, codes 0x80 on).
+A game's own font (`ArcadeLook::font_step` / `font_cut`, its cell, colours and advances;
+docs/TECHNICAL 2j): lay out with `game_cw` / `game_line_h` / `game_rule` and `fit_g` / `wrap_g` /
+`width_g`, never `8 * k` or a character count (an 8x16 font gives the same numbers: Cab603 byte-equal).
 The pause greys the race (`UiFrame::game_desat`, read by layer.frag / model.frag `opt.x`); a list
 cut to its panel: `Canvas::clip_y` ... `clip_off()` (CPU-side, any quad). Panels: `game_panel`,
 black 0.88 over a race (`panel_black`), 0.72 else.

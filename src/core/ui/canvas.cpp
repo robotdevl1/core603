@@ -138,8 +138,15 @@ void Canvas::set_title(std::vector<uint32_t> rgba, int w, int h) {
     atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
-void Canvas::set_game_font(std::vector<uint32_t> sheet) {
-    game_src = game_sheet_with_own(sheet);   // empty when not the 128x96 sheet
+void Canvas::set_game_font(GameFont f) {
+    if (f.classic()) {
+        f.rgba = game_sheet_with_own(f.rgba);   // empty when not the 128x96 sheet
+        f.rows = GAME_SHEET_ROWS;
+    } else if (f.rgba.size() != size_t(f.sheet_w()) * size_t(f.sheet_h())) {
+        f.rgba.clear();
+    }
+    if (!f.adv.empty() && f.adv.size() != size_t(GAME_FONT_COLS) * size_t(f.rows)) f.adv.clear();
+    game_src = std::move(f);
     atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
@@ -153,9 +160,38 @@ int game_slot(int mult) {
 }
 }
 
+int Canvas::game_slot_of(int mult) const { return game_slot(mult); }
+
 int Canvas::game_k(int mult) const {
     const int i = game_slot(mult);
     return GAME_MULTS[i] == mult ? game_ks[i] : std::max(1, int(std::lround(mult * scale)));
+}
+
+float Canvas::game_line_h(int mult) const {
+    if (game_src.classic() || game_src.empty()) return float(16 * game_k(mult));
+    const int i = game_slot(mult);
+    return GAME_MULTS[i] == mult && game_cells[i].cph ? float(game_cells[i].cph) : std::max(1.0f, std::round(16.0f * float(mult) * scale * game_src.line));
+}
+
+float Canvas::game_cw(int mult) const {
+    if (game_src.classic() || game_src.empty()) return float(GAME_GLYPH_W * game_k(mult));
+    const float f = game_line_h(mult) / float(game_src.ch);
+    if (game_src.adv.empty()) return std::round(float(game_src.cw) * f);
+    float sum = 0;
+    for (int c = 'A'; c <= 'Z'; c++) sum += float(game_src.adv[size_t(c - 0x20)]);
+    return std::round(sum / 26.0f * f);
+}
+
+float Canvas::game_rule(int mult) const {
+    if (game_src.classic() || game_src.empty()) return float(game_k(mult));
+    return std::max(1.0f, std::round(game_line_h(mult) / 16.0f));
+}
+
+float Canvas::game_adv(int slot, uint8_t code) const {
+    const GameCells& g = game_cells[slot];
+    const size_t i = size_t(code) - 0x20;
+    if (game_src.adv.empty() || i >= game_src.adv.size()) return float(g.cpw);
+    return std::round(float(game_src.adv[i]) * g.f);
 }
 
 // Outfit in the game font's place: its own arrows for the font's triangles (it has none)
@@ -171,13 +207,58 @@ static std::string outfit_plain(const std::string& s) {
 
 float Canvas::game_measure(int mult, const std::string& s0) const {
     const std::string s = game_font_ok() ? game_plain(s0) : outfit_plain(s0);
-    size_t n = 0;
-    for (size_t i = 0; i < s.size();) { next_cp(s, i); n++; }
     if (!game_font_ok()) {
         const Style st = mult <= GAME_HINT ? SMALL : mult <= GAME_ROW ? ITEM : TITLE;
         return measure(st, s);
     }
-    return float(n * GAME_GLYPH_W * size_t(game_k(mult)));
+    if (game_src.classic()) {
+        size_t n = 0;
+        for (size_t i = 0; i < s.size();) { next_cp(s, i); n++; }
+        return float(n * GAME_GLYPH_W * size_t(game_k(mult)));
+    }
+    const int slot = game_slot(mult);
+    float w = 0;
+    for (size_t i = 0; i < s.size();) w += game_adv(slot, game_code(next_cp(s, i)));
+    return w;
+}
+
+std::string Canvas::game_fit(int mult, const std::string& s, float width) const {
+    // whole characters of the text as given (its own UTF-8), measured one by one
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t j = i;
+        next_cp(s, j);
+        if (game_measure(mult, s.substr(0, j)) > width) break;
+        i = j;
+    }
+    return s.substr(0, i);
+}
+
+std::vector<std::string> Canvas::game_wrap(int mult, const std::string& s, float width) const {
+    std::vector<std::string> out;
+    std::string line;
+    size_t i = 0;
+    while (i < s.size()) {
+        while (i < s.size() && s[i] == ' ') i++;
+        size_t j = i;
+        while (j < s.size() && s[j] != ' ') j++;
+        if (j == i) break;
+        std::string word = s.substr(i, j - i);
+        i = j;
+        const std::string tried = line.empty() ? word : line + " " + word;
+        if (game_measure(mult, tried) <= width) { line = tried; continue; }
+        if (!line.empty()) out.push_back(line);
+        // a word longer than the line: cut
+        while (game_measure(mult, word) > width) {
+            std::string part = game_fit(mult, word, width);
+            if (part.empty()) part = word.substr(0, 1);
+            out.push_back(part);
+            word = word.substr(part.size());
+        }
+        line = word;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
 }
 
 float Canvas::game_text(int mult, float x, float y, const std::string& s0, Color c, Align al) {
@@ -191,18 +272,40 @@ float Canvas::game_text(int mult, float x, float y, const std::string& s0, Color
     const float w = game_measure(mult, s0);
     if (al == CENTER) x -= w * 0.5f;
     else if (al == RIGHT) x -= w;
-    // whole pixels: each texel of the sheet (packed at this size) one block of k x k
     float pen = std::round(x);
-    const float top = std::round(y), gw = float(GAME_GLYPH_W * k), gh = float(GAME_GLYPH_H * k);
-    const float du = (im.u1 - im.u0) / GAME_FONT_COLS, dv = (im.v1 - im.v0) / GAME_SHEET_ROWS;
-    for (size_t i = 0; i < s.size();) {
-        const uint8_t code = game_font_code(next_cp(s, i));
-        if (code != ' ') {
-            const int col = (code - 0x20) % GAME_FONT_COLS, row = (code - 0x20) / GAME_FONT_COLS;
-            const float u0 = im.u0 + du * float(col), v0 = im.v0 + dv * float(row);
-            quad(pen, top, pen + gw, top + gh, u0, v0, u0 + du, v0 + dv, c, 0);
+    const float top = std::round(y);
+    if (game_src.classic()) {
+        // whole pixels: each texel of the sheet (packed at this size) one block of k x k
+        const float gw = float(GAME_GLYPH_W * k), gh = float(GAME_GLYPH_H * k);
+        const float du = (im.u1 - im.u0) / GAME_FONT_COLS, dv = (im.v1 - im.v0) / GAME_SHEET_ROWS;
+        for (size_t i = 0; i < s.size();) {
+            const uint8_t code = game_font_code(next_cp(s, i));
+            if (code != ' ') {
+                const int col = (code - 0x20) % GAME_FONT_COLS, row = (code - 0x20) / GAME_FONT_COLS;
+                const float u0 = im.u0 + du * float(col), v0 = im.v0 + dv * float(row);
+                quad(pen, top, pen + gw, top + gh, u0, v0, u0 + du, v0 + dv, c, 0);
+            }
+            pen += gw;
         }
-        pen += gw;
+        return w;
+    }
+    // a game's own font: its cells as packed for this size (a gap round each);
+    // in its own colours, made only darker (the tint's brightest channel) or fainter
+    const GameCells& g = game_cells[slot];
+    const float m = std::max({c.r, c.g, c.b});
+    const Color tint = game_src.full_colour ? Color(m, m, m, c.a) : c;
+    const float px0 = im.u0 * float(AW), py0 = im.v0 * float(ATLAS_H);
+    const int n = GAME_FONT_COLS * game_src.rows;
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t code = game_code(next_cp(s, i));
+        const int gi = int(code) - 0x20;
+        if (code != ' ' && gi >= 0 && gi < n) {
+            const int col = gi % g.cols, row = gi / g.cols;
+            const float ax = px0 + float(col * (g.cpw + 2 * g.gap) + g.gap), ay = py0 + float(row * (g.cph + 2 * g.gap) + g.gap);
+            quad(pen, top, pen + float(g.cpw), top + float(g.cph), ax / float(AW), ay / float(ATLAS_H), (ax + float(g.cpw)) / float(AW),
+                 (ay + float(g.cph)) / float(ATLAS_H), tint, 0);
+        }
+        pen += game_adv(slot, code);
     }
     return w;
 }
@@ -297,8 +400,10 @@ bool Canvas::layout(int w, int h) {
     // the font's cells at this scale, with or without the font (Outfit stands
     // in until it is made: laid out in the same cells, not 16 pixels high)
     for (int i = 0; i < GAME_SIZES; i++) game_ks[i] = std::max(1, int(std::lround(GAME_MULTS[i] * scale)));
-    if (!game_src.empty()) {
+    for (auto& g : game_cells) g = GameCells{};
+    if (!game_src.empty() && game_src.classic()) {
         int x = 0, shelf = used, shelf_h = 0;
+        const std::vector<uint32_t>& src = game_src.rgba;
         for (int i = 0; i < GAME_SIZES; i++) {
             const int k = std::max(1, int(std::lround(GAME_MULTS[i] * scale)));
             game_ks[i] = k;
@@ -307,12 +412,61 @@ bool Canvas::layout(int w, int h) {
             if (pw > AW || shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
             for (int y = 0; y < ph; y++)
                 for (int xx = 0; xx < pw; xx++)
-                    atlas_px[size_t(shelf + y) * AW + size_t(x + xx)] = game_src[size_t(y / k) * GAME_FONT_W + size_t(xx / k)];
+                    atlas_px[size_t(shelf + y) * AW + size_t(x + xx)] = src[size_t(y / k) * GAME_FONT_W + size_t(xx / k)];
             game_sheet[i] = Image{float(x) / AW, float(shelf) / ATLAS_H, float(x + pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
+            game_cells[i] = GameCells{GAME_FONT_COLS, GAME_SHEET_ROWS, GAME_GLYPH_W * k, GAME_GLYPH_H * k, 0, float(k)};
             x += pw + 1;
             shelf_h = std::max(shelf_h, ph);
         }
         if (shelf_h) used = shelf + shelf_h + 1;
+    } else if (!game_src.empty()) {
+        // a game's own font: each size its line high (font_line), each cell
+        // resampled by area (smooth, down or up), a clear gap round it so the
+        // smooth sampling does not take its neighbours' pixels; one size a block
+        const GameFont& f = game_src;
+        const int n = GAME_FONT_COLS * f.rows;
+        int shelf = used;
+        for (int i = 0; i < GAME_SIZES; i++) {
+            const int cph = std::max(1, int(std::lround(16.0f * float(GAME_MULTS[i]) * scale * f.line)));
+            const float fk = float(cph) / float(f.ch);
+            const int cpw = std::max(1, int(std::lround(float(f.cw) * fk))), gap = 1;
+            const int cols = std::max(1, std::min(GAME_FONT_COLS, AW / (cpw + 2 * gap))), rows = (n + cols - 1) / cols;
+            const int pw = cols * (cpw + 2 * gap), ph = rows * (cph + 2 * gap);
+            if (shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
+            const float sx = float(f.cw) / float(cpw), sy = float(f.ch) / float(cph);   // source pixels per atlas pixel
+            for (int gi = 0; gi < n; gi++) {
+                const int gx = (gi % GAME_FONT_COLS) * f.cw, gy = (gi / GAME_FONT_COLS) * f.ch;
+                const int ax = (gi % cols) * (cpw + 2 * gap) + gap, ay = shelf + (gi / cols) * (cph + 2 * gap) + gap;
+                for (int y = 0; y < cph; y++)
+                    for (int x = 0; x < cpw; x++) {
+                        // the source area this pixel covers, weighted (alpha premultiplied)
+                        const float x0 = float(x) * sx, x1 = x0 + sx, y0 = float(y) * sy, y1 = y0 + sy;
+                        float r = 0, g = 0, b = 0, a = 0, wsum = 0;
+                        for (int v = int(y0); v < int(std::ceil(y1)) && v < f.ch; v++) {
+                            const float wy = std::min(y1, float(v + 1)) - std::max(y0, float(v));
+                            for (int u = int(x0); u < int(std::ceil(x1)) && u < f.cw; u++) {
+                                const float wgt = wy * (std::min(x1, float(u + 1)) - std::max(x0, float(u)));
+                                if (wgt <= 0) continue;
+                                const uint32_t p = f.rgba[size_t(gy + v) * size_t(f.sheet_w()) + size_t(gx + u)];
+                                const float pa = float(p >> 24) / 255.0f;
+                                r += wgt * pa * float(p & 255); g += wgt * pa * float((p >> 8) & 255); b += wgt * pa * float((p >> 16) & 255);
+                                a += wgt * pa; wsum += wgt;
+                            }
+                        }
+                        uint32_t px = 0x00ffffffu;
+                        if (a > 0 && wsum > 0) {
+                            const auto ch8 = [](float v) { return uint32_t(std::clamp(int(std::lround(v)), 0, 255)); };
+                            px = ch8(r / a) | ch8(g / a) << 8 | ch8(b / a) << 16 | ch8(a / wsum * 255.0f) << 24;
+                        }
+                        atlas_px[size_t(ay + y) * AW + size_t(ax + x)] = px;
+                    }
+            }
+            game_sheet[i] = Image{0.0f, float(shelf) / ATLAS_H, float(pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
+            game_cells[i] = GameCells{cols, rows, cpw, cph, gap, fk};
+            game_ks[i] = std::max(1, int(std::lround(fk)));
+            shelf += ph + 1;
+        }
+        used = shelf;
     }
     // the title picture: made for this window's size; scaled down when wider than the atlas or than the rows left
     title = Image{};
@@ -469,24 +623,39 @@ void Canvas::game_image_part(const Image& im, float gx, float gy, float gw, floa
 
 float Canvas::game_text_at(float x, float y, float k, const std::string& s0, Color c, Align al) {
     const std::string s = game_plain(s0);
+    const bool classic = game_src.classic() || game_src.empty();
+    // a glyph's advance in font pixels (its cell's width, or its own)
+    auto adv = [&](uint8_t code) {
+        const size_t gi = size_t(code) - 0x20;
+        return classic || game_src.adv.empty() || gi >= game_src.adv.size() ? float(classic ? GAME_GLYPH_W : game_src.cw) : float(game_src.adv[gi]);
+    };
     float w = 0;
-    for (size_t i = 0; i < s.size();) { next_cp(s, i); w += float(GAME_GLYPH_W) * k; }
+    for (size_t i = 0; i < s.size();) w += adv(game_code(next_cp(s, i))) * k;
     if (al == CENTER) x -= w * 0.5f;
     else if (al == RIGHT) x -= w;
     if (!game_font_ok()) return text(SMALL, x, y, outfit_plain(s0), c);   // Outfit until the font is made
     const Image& im = game_sheet[0];   // any size's sheet: nearest texels, each a block
+    const GameCells& g = game_cells[0];
     const float du = (im.u1 - im.u0) / GAME_FONT_COLS, dv = (im.v1 - im.v0) / GAME_SHEET_ROWS;
-    const float top = std::round(y), bottom = std::round(y + float(GAME_GLYPH_H) * k);
+    const float gw = float(classic ? GAME_GLYPH_W : game_src.cw), gh = float(classic ? GAME_GLYPH_H : game_src.ch);
+    const float top = std::round(y), bottom = std::round(y + gh * k);
     float pen = x;
     for (size_t i = 0; i < s.size();) {
-        const uint8_t code = game_font_code(next_cp(s, i));
-        const float x0 = std::round(pen), x1 = std::round(pen + float(GAME_GLYPH_W) * k);
-        if (code != ' ') {
-            const int col = (code - 0x20) % GAME_FONT_COLS, row = (code - 0x20) / GAME_FONT_COLS;
+        const uint8_t code = game_code(next_cp(s, i));
+        const float x0 = std::round(pen), x1 = std::round(pen + gw * k);
+        const int gi = int(code) - 0x20;
+        if (code != ' ' && classic) {
+            const int col = gi % GAME_FONT_COLS, row = gi / GAME_FONT_COLS;
             const float u0 = im.u0 + du * float(col), v0 = im.v0 + dv * float(row);
             quad(x0, top, x1, bottom, u0, v0, u0 + du, v0 + dv, c, 3);
+        } else if (code != ' ' && gi >= 0 && gi < GAME_FONT_COLS * game_src.rows) {
+            const float ax = im.u0 * float(AW) + float((gi % g.cols) * (g.cpw + 2 * g.gap) + g.gap);
+            const float ay = im.v0 * float(ATLAS_H) + float((gi / g.cols) * (g.cph + 2 * g.gap) + g.gap);
+            const float m = std::max({c.r, c.g, c.b});
+            quad(x0, top, x1, bottom, ax / float(AW), ay / float(ATLAS_H), (ax + float(g.cpw)) / float(AW), (ay + float(g.cph)) / float(ATLAS_H),
+                 game_src.full_colour ? Color(m, m, m, c.a) : c, 3);
         }
-        pen += float(GAME_GLYPH_W) * k;
+        pen += adv(code) * k;
     }
     return w;
 }

@@ -249,6 +249,49 @@ backdrop). Checked: core603_tests; Cab603 built against this core, its
 byte-equal with its build before; Get Bass's logo made by the window's
 PREPARE byte-equal with the one before.
 
+### 2j. A game's own font: made on the logo's run, its own cell, colours and widths (2026-12-21; `ui/arcade_look.h`, `ui/game_font.*`, `ui/logo.cpp`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+Get Bass has no letter font in its tile RAM; its menu font is the BIG
+BASS RANKING's big letters, drawn only while the ranking scrolls, 32x32
+in full colour, of their own widths (Reel603's TECHNICAL 13). The core
+now takes a font made by the game's own code:
+- **The run.** `ArcadeLook::font_step(Model3&, f)` is called before each
+  frame of `run_to_logo` (to make the attract draw it: Get Bass writes the
+  ranking's initials into backup SRAM), `font_cut(const Model3&, f,
+  GameFont&)` after each frame until it returns true; by `font_last` it
+  must be done, else no font (`font.failed`, as before). The run goes on
+  to the latest of the logo's, the title's and `font_last`; the pieces go
+  to the window once the font is done and the title taken.
+- **The form** (`GameFont`, `game_font.h`): cells of `font_cell_w` x
+  `font_cell_h`, 16 a row, `font_rows` rows from code 0x20; `font_ascii`
+  (codes as ASCII: no glyph kept at another code as Daytona's are; ◀ ▶ at
+  0x8E 0x8F, ↑ ↓ · at 0x81-0x83, else `GAME_MISSING`);
+  `font_full_colour` (drawn in its own colours, the text's colour only
+  making it darker, by its brightest channel, or fainter); advances, a
+  byte a glyph in `font.adv` beside `font.png` (empty: a fixed cell).
+  `save_game_font` / `load_game_font` write and read both.
+- **Drawn** (`Canvas`): an 8x16 two-colour font (`GameFont::classic`) as
+  before, whole multiples, nearest; any other: each size's line
+  `16 x mult x font_line` pixels at 1080 lines, each cell resampled by
+  area into the atlas (alpha premultiplied, a clear pixel round each cell
+  for the smooth sampling), its advances scaled and made whole.
+  `game_line_h`, `game_cw` (the capitals' mean advance), `game_rule` (a
+  rule's thickness), `game_proportional`, `game_fit`, `game_wrap`.
+- **Laid out** (`frontend.cpp`): the arcade pages take their cells from
+  `game_cw` / `game_line_h` / `game_rule` (for an 8x16 font exactly the
+  `8 x k`, `16 x k`, `k` they used); `fit_g`, `wrap_g`, `width_g` measure
+  by width only for a proportional font, else count characters as before.
+Checked: core603_tests; Cab603 built against this core (against a copy
+of the core before): `--arcade-pieces` font.png, title.png, title.scene
+for dayto2pe and scudplus byte-equal; its main menu and a page in the
+window the same (only the attract behind them differs, by the window's
+timing); its tests; its `tools/dev/regress.sh`. Get Bass's font made by
+`--arcade-pieces` and by the window's PREPARE the same, the window
+taking it when made; its menus at 16:9 and 4:3, pause.
+Left to the game: glyphs a font lacks (Get Bass's `[ = ] - : /` and the
+arrows), and a BIND row's label may run into its key name (the label's
+room ends a character past the key column, as before).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

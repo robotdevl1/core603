@@ -1,7 +1,10 @@
 // The game's 8x16 font cut from the tile RAM (see game_font.h). Our code.
 #include "game_font.h"
+#include "logo.h"
 #include "../board/model3.h"
+#include "../tools/image.h"
 #include <algorithm>
+#include <cstdio>
 
 namespace ui {
 
@@ -40,6 +43,55 @@ bool make_game_font(const m3::Model3& b, std::vector<uint32_t>& rgba) {
     }
     // an A has a body, a space none, and only indices 0-2 are used
     return body_A >= 12 && space == 0 && other < 16;
+}
+
+GameFont game_font_form(const std::string& set) {
+    const ArcadeLook& l = arcade_look(set);
+    GameFont f;
+    if (l.font_cut) {
+        f.cw = l.font_cell_w; f.ch = l.font_cell_h; f.rows = l.font_rows;
+        f.full_colour = l.font_full_colour; f.ascii = l.font_ascii; f.line = l.font_line;
+    }
+    return f;
+}
+
+bool save_game_font(const std::string& d, const GameFont& f) {
+    if (f.rgba.size() != size_t(f.sheet_w()) * size_t(f.sheet_h())) return false;
+    if (!write_png(game_font_path(d).c_str(), f.rgba.data(), f.sheet_w(), f.sheet_h(), true)) return false;
+    const std::string ap = d + "/font.adv";
+    if (f.adv.empty()) { std::remove(ap.c_str()); return true; }
+    FILE* o = std::fopen(ap.c_str(), "wb");
+    if (!o) return false;
+    const bool ok = std::fwrite(f.adv.data(), 1, f.adv.size(), o) == f.adv.size();
+    return std::fclose(o) == 0 && ok;
+}
+
+bool load_game_font(const std::string& d, const std::string& set, GameFont& f) {
+    f = game_font_form(set);
+    int w = 0, h = 0;
+    if (!load_png(game_font_path(d), f.rgba, w, h) || w != f.sheet_w() || h != f.sheet_h()) { f.rgba.clear(); return false; }
+    if (arcade_look(set).font_cut) {   // a game's own font: its advances, when it has them
+        if (FILE* i = std::fopen((d + "/font.adv").c_str(), "rb")) {
+            f.adv.assign(size_t(GAME_FONT_COLS) * size_t(f.rows), 0);
+            if (std::fread(f.adv.data(), 1, f.adv.size(), i) != f.adv.size()) f.adv.clear();
+            std::fclose(i);
+        }
+    }
+    return true;
+}
+
+uint8_t game_font_code(uint32_t cp, bool ascii) {
+    if (!ascii) return game_font_code(cp);
+    switch (cp) {
+    case 0x25C0: case 0x25C4: case 0x2039: case 0x2190: return GAME_LEFT;
+    case 0x25B6: case 0x25BA: case 0x203A: case 0x2192: return GAME_RIGHT;
+    case 0x2191: case 0x25B2: return 0x81;
+    case 0x2193: case 0x25BC: return 0x82;
+    case 0xB7: case 0x2022: return 0x83;
+    case 0xD7: return '*';
+    case 0xA0: return ' ';
+    }
+    return cp >= 0x20 && cp < 0x7f ? uint8_t(cp) : GAME_MISSING;
 }
 
 uint8_t game_font_code(uint32_t cp) {

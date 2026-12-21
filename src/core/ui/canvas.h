@@ -4,6 +4,7 @@
 // Builds a UiFrame of triangles for VkRenderer. Our code.
 #pragma once
 #include "../video/vk_renderer.h"
+#include "game_font.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -48,16 +49,29 @@ public:
     int title_w() const { return title_sw; }
     int title_h() const { return title_sh; }
 
-    // the game's 8x16 font (game_font.h: the 128x96 sheet; empty: none, the
-    // text then drawn in Outfit). Sizes are multiples of its pixels at 1080
-    // lines (GAME_HINT 2, GAME_ROW 3, GAME_BIG 5), made whole for the window
-    // (3 at 1080: 2 at 720, 6 at 2160) and drawn without smoothing. Lay out after.
-    void set_game_font(std::vector<uint32_t> sheet);
+    // the game's font (game_font.h; empty: none, the text then drawn in
+    // Outfit). Sizes are multiples of the 8x16 font's pixels at 1080 lines
+    // (GAME_HINT 2, GAME_ROW 3, GAME_BIG 5). An 8x16 font: made whole for the
+    // window (3 at 1080: 2 at 720, 6 at 2160) and drawn without smoothing; a
+    // game's own font (its cell, colours, advances): its line that high times
+    // its font_line, scaled smoothly. Lay out after.
+    void set_game_font(GameFont f);
     bool game_font_ok() const { return game_sheet[0].ok; }
-    int game_k(int mult) const;   // the window pixels a font pixel is at that size
+    int game_k(int mult) const;   // the window pixels a font pixel is at that size (an 8x16 font's)
     float game_text(int mult, float x, float y, const std::string& utf8, Color c, Align al = LEFT);
     float game_measure(int mult, const std::string& utf8) const;
-    float game_line_h(int mult) const { return float(16 * game_k(mult)); }
+    float game_line_h(int mult) const;
+    // a character's width for laying out (an 8x16 font's cell: 8 x game_k; a
+    // font with advances: its capitals' mean)
+    float game_cw(int mult) const;
+    // a thin rule's thickness that goes with the text (an 8x16 font's pixel)
+    float game_rule(int mult) const;
+    // the font's letters of their own widths (text measured, not counted)
+    bool game_proportional() const { return game_font_ok() && !game_src.adv.empty(); }
+    // the longest start of the text that fits in that width
+    std::string game_fit(int mult, const std::string& utf8, float width) const;
+    // words wrapped to lines no wider than that
+    std::vector<std::string> game_wrap(int mult, const std::string& utf8, float width) const;
     // the window size: re-packs the atlas when the scale changes; true when
     // the atlas must be sent to the renderer again
     bool layout(int width, int height);
@@ -132,10 +146,17 @@ private:
     std::vector<Picture> picture_src;
     std::vector<uint32_t> title_src;
     int title_sw = 0, title_sh = 0;
-    std::vector<uint32_t> game_src;
+    GameFont game_src;   // an 8x16 font with our row added (game_sheet_with_own)
     static constexpr int GAME_SIZES = 3;
     Image game_sheet[GAME_SIZES];
     int game_ks[GAME_SIZES] = {1, 1, 1};
+    // each size in the atlas: the sheet's columns and rows there, a cell's
+    // pixels (cpw x cph, a gap of `gap` round each), font pixels to window pixels
+    struct GameCells { int cols = GAME_FONT_COLS, rows = 0, cpw = 0, cph = 0, gap = 0; float f = 1; };
+    GameCells game_cells[GAME_SIZES];
+    int game_slot_of(int mult) const;
+    float game_adv(int slot, uint8_t code) const;   // a glyph's advance at that size, whole pixels
+    uint8_t game_code(uint32_t cp) const { return game_font_code(cp, game_src.ascii); }
     m3::UiFrame out;
     float time = 0;
     bool clip_on = false;

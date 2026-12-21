@@ -1252,6 +1252,19 @@ std::vector<std::string> wrap(const std::string& s, int n) {
     if (!line.empty()) out.push_back(line);
     return out;
 }
+
+// the game font's text cut, wrapped and measured: by its characters (8x16
+// fonts, as before) or, a font with letters of their own widths, by width (n
+// characters of the font's mean width)
+std::string fit_g(const Canvas& c, int mult, const std::string& s, int n) {
+    return c.game_proportional() ? c.game_fit(mult, s, float(std::max(0, n)) * c.game_cw(mult)) : fit(s, n);
+}
+std::vector<std::string> wrap_g(const Canvas& c, int mult, const std::string& s, int n) {
+    return c.game_proportional() ? c.game_wrap(mult, s, float(std::max(1, n)) * c.game_cw(mult)) : wrap(s, n);
+}
+float width_g(const Canvas& c, int mult, const std::string& s) {
+    return c.game_proportional() ? c.game_measure(mult, s) : float(chars(s)) * c.game_cw(mult);
+}
 }
 
 bool FrontEnd::arcade_menu(const Canvas& c) const {
@@ -1272,8 +1285,7 @@ bool FrontEnd::arcade_menu(const Canvas& c) const {
 // the credits in the game's font: the hints' size, wrapped, the headings amber with a line
 void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha) {
     const float s = c.s();
-    const int kh = c.game_k(GAME_HINT);
-    const float cw = float(8 * kh), lh = std::round(float(16 * kh) * 1.3f);
+    const float cw = c.game_cw(GAME_HINT), hh = c.game_line_h(GAME_HINT), rule = c.game_rule(GAME_HINT), lh = std::round(hh * 1.3f);
     const int room = int((w - 6 * cw) / cw);
     float yy = y + std::round(16 * s);
     const float end = y + h - std::round(8 * s);   // whole lines inside the panel only
@@ -1282,11 +1294,11 @@ void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, 
             yy += std::round(lh * 0.5f);
             if (yy + lh > end) return;
             const float tw = c.game_text(GAME_HINT, x + 3 * cw, yy, l.text, AMBER.alpha(alpha));
-            c.rect(x + 3 * cw + tw + cw, std::round(yy + float(8 * kh)), w - 6 * cw - tw - cw, float(kh), AMBER.alpha(0.45f * alpha));
+            c.rect(x + 3 * cw + tw + cw, std::round(yy + hh * 0.5f), w - 6 * cw - tw - cw, rule, AMBER.alpha(0.45f * alpha));
             yy += lh;
             continue;
         }
-        for (const std::string& line : wrap(l.text, room)) {
+        for (const std::string& line : wrap_g(c, GAME_HINT, l.text, room)) {
             if (yy + lh > end) return;
             c.game_text(GAME_HINT, x + 3 * cw, yy, line, (l.st == BODY ? WHITE : Color(0.8f, 0.8f, 0.8f)).alpha(alpha));
             yy += lh;
@@ -1298,28 +1310,28 @@ void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, 
 // mouse targets), else a still preview of the page the pause menu's row opens
 void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live) {
     const float s = c.s(), dt = frame_dt;
-    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
-    const float cw = float(8 * k), gh = float(16 * k);
-    float row_h = std::round(gh * 1.4f), sec_h = std::round(float(16 * kh) * 1.7f);
+    const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW);
+    const float hw = c.game_cw(GAME_HINT), hh = c.game_line_h(GAME_HINT), rule = c.game_rule(GAME_HINT);
+    float row_h = std::round(gh * 1.4f), sec_h = std::round(hh * 1.7f);
     const bool binds = &it == &items_for(CONTROLS);
     // a note: its words wrapped at the hints' size, as many lines as it needs
-    const int note_room = std::max(8, int((w - 5 * cw) / float(8 * kh)));
-    const float note_lh = std::round(float(16 * kh) * 1.3f);
+    const int note_room = std::max(8, int((w - 5 * cw) / hw));
+    const float note_lh = std::round(hh * 1.3f);
     auto height = [&](const Item& i) {
-        if (i.kind == NOTE) return std::max(std::round(row_h * 0.8f), float(wrap(i.label, note_room).size()) * note_lh + std::round(12 * s));
+        if (i.kind == NOTE) return std::max(std::round(row_h * 0.8f), float(wrap_g(c, GAME_HINT, i.label, note_room).size()) * note_lh + std::round(12 * s));
         return i.kind == SECTION ? (i.label.empty() ? sec_h * 0.5f : sec_h) : row_h;
     };
     const float pad = std::round(16 * s);
     float content = pad * 2;
     for (const Item& i : it) content += height(i);
-    const float view = h - (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f);
+    const float view = h - (binds ? std::round(hh * 1.5f) : 0.0f);
     if (content > view && alone_page()) {
         // ROMs and PREPARE alone: the rows closer together so all of it shows (no scrolling)
         int n = 0, ns = 0;
         for (const Item& i : it) { n += i.kind != NOTE && i.kind != SECTION; ns += i.kind == SECTION; }
         const float less = (content - view) / float(std::max(1, n) + ns * 0.5f);
         row_h = std::max(std::round(gh * 0.95f), std::round(row_h - less));
-        sec_h = std::max(std::round(float(16 * kh) * 1.2f), std::round(sec_h - less * 0.5f));
+        sec_h = std::max(std::round(hh * 1.2f), std::round(sec_h - less * 0.5f));
         content = pad * 2;
         for (const Item& i : it) content += height(i);
     }
@@ -1344,14 +1356,14 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     }
     // the rows inside the panel only: cut at its edges (Canvas::clip_y), so
     // a scrolling list's rows slide in and out there
-    const float top = y + pad * 0.5f + (binds ? std::round(float(16 * kh) * 1.5f) : 0.0f), bottom = y + h - pad * 0.5f;
+    const float top = y + pad * 0.5f + (binds ? std::round(hh * 1.5f) : 0.0f), bottom = y + h - pad * 0.5f;
     const float right = x + w - 2 * cw, lx = x + 3 * cw;
     // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
     const float vcol = right - 14 * cw;
     const float key_x = x + w * 0.48f, pad_x = x + w * 0.74f;
     float head = 0;   // Controls: the two columns' names, kept at the panel's top
     if (binds) {
-        head = std::round(float(16 * kh) * 1.5f);
+        head = std::round(hh * 1.5f);
         c.game_text(GAME_HINT, key_x, y + pad, "KEYBOARD", AMBER.alpha(alpha));
         c.game_text(GAME_HINT, pad_x, y + pad, "PAD OR WHEEL", AMBER.alpha(alpha));
     }
@@ -1364,18 +1376,18 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         if (!inside) { yy += rh; continue; }
         if (item.kind == SECTION) {
             if (!item.label.empty()) {
-                const float ty = yy + rh - float(16 * kh) - 4 * s;
+                const float ty = yy + rh - hh - 4 * s;
                 const float tw = c.game_text(GAME_HINT, lx - cw, ty, upper(item.label), AMBER.alpha(alpha));
-                const float ly = std::round(ty + float(8 * kh));
-                c.rect(lx - cw + tw + float(8 * kh), ly, right - (lx - cw + tw + float(8 * kh)), float(kh), AMBER.alpha(0.45f * alpha));
+                const float ly = std::round(ty + hh * 0.5f);
+                c.rect(lx - cw + tw + hw, ly, right - (lx - cw + tw + hw), rule, AMBER.alpha(0.45f * alpha));
             }
             yy += rh;
             continue;
         }
         if (item.kind == NOTE) {   // Link play's first note (what goes on) amber, the rest grey
-            float ny = yy + std::round((rh - float(wrap(item.label, note_room).size()) * note_lh) * 0.5f);
+            float ny = yy + std::round((rh - float(wrap_g(c, GAME_HINT, item.label, note_room).size()) * note_lh) * 0.5f);
             const Color nc = (item.lit ? AMBER : GREY).alpha(alpha);
-            for (const std::string& line : wrap(item.label, note_room)) {
+            for (const std::string& line : wrap_g(c, GAME_HINT, item.label, note_room)) {
                 c.game_text(GAME_HINT, lx - cw, ny, line, nc);
                 ny += note_lh;
             }
@@ -1396,7 +1408,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         case TOGGLE: case CHOICE: {
             val = upper(value_text(item));
             if (item.kind == TOGGLE) val = toggle_value(item) ? "ON" : "OFF";
-            vx = std::min(vcol, right - float(chars(val) + 4) * cw);
+            vx = std::min(vcol, right - (width_g(c, GAME_ROW, val) + 4 * cw));
             break;
         }
         case SLIDER: vx = vcol; break;
@@ -1417,17 +1429,17 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         const Color lc = item.kind == NOTE ? GREY.alpha(alpha) : body;
         if (chars(lab) <= room || c.game_measure(GAME_ROW, lab) <= vx - lx - cw) c.game_text(GAME_ROW, lx, ty, lab, lc);   // (Outfit, standing in: its own width)
         else {
-            const int room2 = int((vx - lx) / float(8 * kh)) - 1;
-            c.game_text(GAME_HINT, lx, std::round(yy + (row_h - float(16 * kh)) * 0.5f), fit(lab, room2), lc);
+            const int room2 = int((vx - lx) / hw) - 1;
+            c.game_text(GAME_HINT, lx, std::round(yy + (row_h - hh) * 0.5f), fit_g(c, GAME_HINT, lab, room2), lc);
         }
         switch (item.kind) {
         case TOGGLE: case CHOICE: {
             const bool lit = item.kind == CHOICE || toggle_value(item);
-            const int vn = std::max(chars(val), item.kind == TOGGLE ? 3 : 0);
+            const float vw = std::max(width_g(c, GAME_ROW, val), item.kind == TOGGLE ? width_g(c, GAME_ROW, "OFF") : 0.0f);
             c.game_text(GAME_ROW, vx, ty, "◀", (on ? WHITE : GREY).alpha(alpha));
             c.game_text(GAME_ROW, vx + 2 * cw, ty, val, (lit ? body : GREY.alpha(alpha)));
-            c.game_text(GAME_ROW, vx + float(vn + 3) * cw, ty, "▶", (on ? WHITE : GREY).alpha(alpha));
-            if (live && on) { choice_x = vx; choice_w = float(vn + 4) * cw; }
+            c.game_text(GAME_ROW, vx + vw + 3 * cw, ty, "▶", (on ? WHITE : GREY).alpha(alpha));
+            if (live && on) { choice_x = vx; choice_w = vw + 4 * cw; }
             break;
         }
         case SLIDER: {
@@ -1442,23 +1454,23 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         }
         case BIND: {
             const Binding& b = settings->bind[item.action];
-            const float hw = float(8 * kh), hy2 = std::round(yy + (row_h - float(16 * kh)) * 0.5f);
+            const float hy2 = std::round(yy + (row_h - hh) * 0.5f);
             const int colw = int((pad_x - key_x) / hw) - 1, colw2 = int((x + w - pad_x) / hw) - 1;
             if (capture == int(i)) {
                 if (std::fmod(t_total, 1.0f) < 0.6f) c.game_text(GAME_HINT, key_x, hy2, "PRESS A KEY OR BUTTON", WHITE.alpha(alpha));
             } else {
-                c.game_text(GAME_HINT, key_x, hy2, b.key.empty() ? "-" : fit(upper(key_label(b.key)), colw), (b.key.empty() ? GREY.alpha(alpha) : body));
-                c.game_text(GAME_HINT, pad_x, hy2, b.pad.empty() ? "-" : fit(upper(pad_label(b.pad)), colw2), (b.pad.empty() ? GREY.alpha(alpha) : body));
+                c.game_text(GAME_HINT, key_x, hy2, b.key.empty() ? "-" : fit_g(c, GAME_HINT, upper(key_label(b.key)), colw), (b.key.empty() ? GREY.alpha(alpha) : body));
+                c.game_text(GAME_HINT, pad_x, hy2, b.pad.empty() ? "-" : fit_g(c, GAME_HINT, upper(pad_label(b.pad)), colw2), (b.pad.empty() ? GREY.alpha(alpha) : body));
             }
             break;
         }
         case EDIT: {
             const bool typing = edit_on && on && live;
             c.rect(vx - cw * 0.5f, yy + 6 * s, 19 * cw, row_h - 12 * s, Color(0, 0, 0, 0.6f * alpha));
-            c.rect(vx - cw * 0.5f, yy + row_h - 6 * s - float(kh), 19 * cw, float(kh), (typing ? WHITE : GREY).alpha(alpha));
+            c.rect(vx - cw * 0.5f, yy + row_h - 6 * s - rule, 19 * cw, rule, (typing ? WHITE : GREY).alpha(alpha));
             std::string v = val;
             if (chars(v) > 17) v = "..." + v.substr(v.size() - 14);
-            if (v.empty() && !typing) c.game_text(GAME_HINT, vx, std::round(yy + (row_h - float(16 * kh)) * 0.5f), "TYPE IT HERE", GREY.alpha(alpha));
+            if (v.empty() && !typing) c.game_text(GAME_HINT, vx, std::round(yy + (row_h - hh) * 0.5f), "TYPE IT HERE", GREY.alpha(alpha));
             else c.game_text(GAME_ROW, vx, ty, v + (typing && std::fmod(t_total, 1.0f) < 0.6f ? "_" : ""), body);
             break;
         }
@@ -1514,8 +1526,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         for (size_t i = 0; i < prow.size(); i++)
             if (opens(prow[i], screen)) psel = int(i);
     }
-    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
-    const float cw = float(8 * k), gh = float(16 * k), hint_line = std::round(float(16 * kh) * 1.3f);
+    const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW), hint_hw = c.game_cw(GAME_HINT);
+    const float hint_line = std::round(c.game_line_h(GAME_HINT) * 1.3f);
     // the panels from under the band to the hint lines (a page's: two) and the keys' line
     const float keys_y = std::round(H - hint_line - 18 * s);
     const float py = std::round(band + 2 * sq + 74 * s);
@@ -1582,16 +1594,16 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
             const std::string v = upper(value_text(*cur));
             c.game_text(GAME_ROW, rx + 2 * cw, hy, "◀", WHITE.alpha(enter));
             c.game_text(GAME_ROW, rx + 4 * cw, hy, v, AMBER.alpha(enter));
-            c.game_text(GAME_ROW, rx + float(chars(v) + 5) * cw, hy, "▶", WHITE.alpha(enter));
+            c.game_text(GAME_ROW, rx + 4 * cw + width_g(c, GAME_ROW, v) + cw, hy, "▶", WHITE.alpha(enter));
             if (cur->id == GAME && !on_page) {   // the arrows and the name: a click changes the game
-                play_arrows_x = rx + 2 * cw; play_arrows_w = float(chars(v) + 4) * cw;
+                play_arrows_x = rx + 2 * cw; play_arrows_w = width_g(c, GAME_ROW, v) + 4 * cw;
                 hits.push_back(Hit{play_arrows_x, hy, play_arrows_w, gh, psel});
             }
             hy += gh + 24 * s;
         }
-        for (const std::string& line : wrap(cur->hint, int((rw - 4 * cw) / float(8 * kh)))) {
+        for (const std::string& line : wrap_g(c, GAME_HINT, cur->hint, int((rw - 4 * cw) / hint_hw))) {
             c.game_text(GAME_HINT, rx + 2 * cw, hy, line, AMBER.alpha(enter));
-            hy += float(16 * kh) * 1.3f;
+            hy += c.game_line_h(GAME_HINT) * 1.3f;
         }
     }
     // under the panels: a page's hint for its row, the main menu's jobs in
@@ -1604,13 +1616,13 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     float hy = py + ph + 20 * s;
     if (on_page) {
         int n = 0;
-        for (const std::string& line : wrap(hint, int(hw / float(8 * kh)))) {
+        for (const std::string& line : wrap_g(c, GAME_HINT, hint, int(hw / hint_hw))) {
             if (n++ == 2) break;
             c.game_text(GAME_HINT, hx, hy, line, Color(0.85f, 0.85f, 0.85f, enter));
             hy += hint_line;
         }
     } else if (base == MAIN && !background_note.empty()) {
-        c.game_text(GAME_HINT, hx, hy, fit(background_note, int(hw / float(8 * kh))), Color(0.85f, 0.85f, 0.85f, enter));
+        c.game_text(GAME_HINT, hx, hy, fit_g(c, GAME_HINT, background_note, int(hw / hint_hw)), Color(0.85f, 0.85f, 0.85f, enter));
     }
     // the keys
     std::string keys;
@@ -1630,14 +1642,13 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
 // in the game's font, OK / CANCEL as two rows side by side
 void FrontEnd::draw_game_ask(Canvas& c) {
     const float s = c.s(), W = c.W(), H = c.H(), a = ease_out(ask_t / 0.2f);
-    const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
-    const float cw = float(8 * k), gh = float(16 * k), hw = float(8 * kh), hl = std::round(float(16 * kh) * 1.3f);
+    const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW), hw = c.game_cw(GAME_HINT), hl = std::round(c.game_line_h(GAME_HINT) * 1.3f);
     c.rect(0, 0, W, H, Color(0, 0, 0, 0.6f * a));
     const float w = std::round(std::min(W - 8 * cw, std::max(34 * cw, 720 * s)));
     const AskText at = rows ? rows->ask_text(ask_choice) : AskText{};
     std::string text;
     for (const std::string& l : at.lines) text += (text.empty() ? "" : " ") + l;
-    const std::vector<std::string> lines = wrap(text, int((w - 4 * cw) / hw));
+    const std::vector<std::string> lines = wrap_g(c, GAME_HINT, text, int((w - 4 * cw) / hw));
     const float row_h = std::round(gh * 1.5f), pad = std::round(gh * 1.25f);
     const float h = pad + gh + pad * 0.75f + float(lines.size()) * hl + pad * 0.75f + row_h + pad;
     const float x = std::round((W - w) * 0.5f), y = std::round((H - h) * 0.5f);
