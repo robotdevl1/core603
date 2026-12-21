@@ -29,6 +29,19 @@ ctest --test-dir build        # core603_tests: the recompiler against the interp
 
 `-DD2_HEADLESS_ONLY=ON` builds without SDL (no `core603_app`).
 
+The test app, `tests/app/` (`core603_demo`: the smallest game, every
+`app::GameModule` hook empty, no set known, so the window opens on its ROMs
+screen), is how the core builds for Windows and Android without a game; CI
+builds it on every push, with the scripts a game uses, from its folder:
+
+```
+cd tests/app && ../../tools/build_windows.sh --package   # build-win/, dist/Core603Demo-win64.zip
+cd tests/app && ../../tools/build_android.sh --app       # build-android-app/core603_demo.apk
+```
+
+It is also the smallest example of a game on the core (`demo_module.h`,
+`main.cpp`, `headless_main.cpp`, `core603.conf`, `android/`).
+
 ## Using it from a game
 
 ```cmake
@@ -52,7 +65,9 @@ target_link_libraries(mygame_window core603_app mygame)          # app::run
 The game's include paths are the core's `src/` (`#include "core/board/model3.h"`).
 Helpers: `tools/embed.cmake` (a file as a C array), `tools/version.cmake`
 (a version from git), `${CORE603_WIN_RC}` (the Windows manifest). `android/`
-is an app template a game fills (`-Pgame.dir`).
+is an app template a game fills (`-Pgame.dir`). The game's words in the
+core's menus and usage (its name, its programs' names, its zips on the ROMs
+pages, its Android app id) are its `ui::ProgramText` (`program_text()`).
 
 ## The tools
 

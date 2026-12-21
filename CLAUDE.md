@@ -30,6 +30,7 @@ plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
 ```
 cmake -S . -B build -G Ninja && ninja -C build    # the libraries and core603_tests
 ctest --test-dir build                            # core603_tests (CI on every push)
+cd tests/app && ../../tools/build_windows.sh --package   # the test app for Windows (CI); build_android.sh --app: the APK
 ```
 
 ## Docs
@@ -57,4 +58,8 @@ ctest --test-dir build                            # core603_tests (CI on every p
   (`mame_romsets.py` takes `SETS`, `BOARDS` holds the Model 3 sets it knows)
   and `tools/mame/` (2026-12-21; scripts tied to one game's program, its RAM
   or its menus' pixels, stay with the game: Cab603's `tools/mame/`).
-- CI builds Linux only; Windows and Android builds of a small test app later.
+- CI: Linux (libraries + `core603_tests`), and the test app `tests/app/`
+  (`core603_demo`, no set) built for Windows (run under Wine) and Android
+  by the game scripts (docs/TECHNICAL 16 "The test app"). A new
+  `GameModule` / `HeadlessGame` hook: give the demo its empty one too.
+  A game's words in the core's screens: `ui::ProgramText`, never in `src/core/`.

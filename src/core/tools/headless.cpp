@@ -13,6 +13,7 @@
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
 #include "../app/game_module.h"
 #include "../app/headless.h"
+#include "../ui/frontend.h"   // ui::ProgramText: the program's names
 #include "../board/model3.h"
 #include "../platform/app_name.h"
 #include "../platform/fs.h"
@@ -133,8 +134,8 @@ void break_fn(ppc::Cpu& c, uint32_t pc, uint32_t, void* user) {
     c.trace = nullptr;
     if (g_board) g_board->halted = true;
 }
-void usage(app::HeadlessGame* hg) {
-    fprintf(stderr, "cab603_headless [--data DIR] [--save DIR] [--frames N] [--shot-every K] [--shot F,..] [--out DIR]\n"
+void usage(app::HeadlessGame* hg, const std::string& name) {
+    fprintf(stderr, "%s [--data DIR] [--save DIR] [--frames N] [--shot-every K] [--shot F,..] [--out DIR]\n"
                     "            [--trace FROM:COUNT] [--log-io] [--press F-U:NAME,..] [--rtc EPOCH] [--no-sound]\n"
                     "            [--wav FILE] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
                     "            [--gpu [WxH]] [--wide]  (shots by the Vulkan renderer, 2D + 3D, no window)\n"
@@ -146,7 +147,7 @@ void usage(app::HeadlessGame* hg) {
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
                     "            [--dump-ram FILE] [--break PC[:rN>HEX]] [--watch PC[:rN>HEX|:rN=HEX][@FRAME]]\n"
                     "            [--import ROOT [ZIP|DIR...]]  (the zips (default roms/, then EmuDeck's, MAME's... folders by name) into ROOT/<set>/, TECHNICAL 16; the last option)\n"
-                    "            [--version]\n%s", hg ? hg->usage().c_str() : "");
+                    "            [--version]\n%s", name.c_str(), hg ? hg->usage().c_str() : "");
 }
 }
 
@@ -202,7 +203,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     long long rtc = 946684800; // fixed clock: 2000-01-01, runs repeat exactly
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
-        auto next = [&]() -> std::string { if (i + 1 >= argc) { usage(hg); exit(2); } return argv[++i]; };
+        auto next = [&]() -> std::string { if (i + 1 >= argc) { usage(hg, game.program_text().headless); exit(2); } return argv[++i]; };
         if (a == "--version") { printf("%s %s\n", game.name().c_str(), game.version().c_str()); return 0; }
         else if (a == "--data") data = next();
         else if (a == "--save") save = next();
@@ -256,7 +257,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             size_t at = v.find('@');
             if (at != std::string::npos) brk.from = strtoull(v.c_str() + at + 1, nullptr, 10);
         }
-        else if (!hg->arg(a, next)) { usage(hg); return 2; }
+        else if (!hg->arg(a, next)) { usage(hg, game.program_text().headless); return 2; }
     }
     if (const int r = hg->job(out); r >= 0) return r;   // the game's jobs in place of a run (makers, checks)
     auto board = std::make_unique<m3::Model3>();

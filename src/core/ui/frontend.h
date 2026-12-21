@@ -99,6 +99,13 @@ struct ProgramText {
     std::string arcade_tag;   // the arcade look's title: NAME version  arcade_tag years
     std::string caption;      // the menus' bar: name  ·  caption
     std::vector<Credit> credits;
+    // the programs' names (the usage, the hints), the ROMs pages' words
+    // (the game's zips; the Android app's id for its files folder)
+    std::string program = "core603", headless = "core603_headless";
+    std::string roms_help = "Add games from your zips (MAME's sets).";   // the main menu's ROMs row
+    std::string zips = "your game's zips (MAME's sets)";                  // "Pick the zips ...: <zips>."
+    std::string zip_names;    // "... for zips named <zip_names>." (empty: the sentence left out)
+    std::string app_id;       // Android: Android/data/<app_id>/files/
 };
 
 // a game's name where no logo is made yet, and its copyright years (the title)

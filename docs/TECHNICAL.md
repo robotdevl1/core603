@@ -2047,6 +2047,44 @@ under Wine (a menu and a race picture).
   and the logs show; under Wine output goes to a pipe anyway (not tried
   on real Windows).
 
+### The test app: CI's Windows and Android builds (2026-12-21; `tests/app/`)
+
+core603's CI (`.github/workflows/test.yml`) had a Linux job only: the
+libraries and `core603_tests`, without SDL. The window, the Windows
+package and the APK were built only by a game's CI (Cab603's
+`release.yml`), so a core change that broke them was found there, late.
+Now `tests/app/` holds `core603_demo`: a game with every `app::GameModule`
+hook empty (`demo_module.h`), no set in its table (`romsets()` is
+`{"sets": {}}`), one menu game `demo` that is never made, so the window
+stays on its ROMs screen and the headless tool stops at "data/demo/romset.json
+missing" (exit 1). It has its own `core603.conf` (NAME Core603Demo, PROGRAM
+`core603_demo`, HEADLESS `core603_demo_headless`, ANDROID_DIR `android`,
+SETS empty) and CMakeLists (the core by `add_subdirectory(../..)`,
+`CORE603_TESTS` off), so CI runs the very scripts a game runs, from that
+folder:
+
+- **windows**: MinGW-w64 (posix threads) `../../tools/build_windows.sh
+  --package`, then `wine build-win/core603_demo_headless.exe --version`
+  must print "core603 demo" (a missing DLL or a crash at start fails it).
+- **android**: JDK 17 and the NDK `tools/build_android.sh` pins (sdkmanager),
+  `build_android.sh --app` (libmain.so, the APK from `android/` filled by
+  `tests/app/android/`: `org.core603.demo.DemoActivity`, a plain icon) and
+  `build_android.sh` (the headless tool for ARM64).
+
+Locally (this laptop): the Linux window shows the ROMs screen; Windows
+build + package 3 min 20 s, `--version` under Wine; the APK built.
+
+**What the demo found**: the core's ROMs screen and usage still named
+Cab603's zips (`dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip`),
+its Android folder (`Android/data/org.cab603.app/files/`), the main
+menu's ROMs line (Battle on the Edge, Scud Race Plus) and the programs
+(`cab603`, `cab603_headless`). They are now `ui::ProgramText` fields the
+game fills: `program`, `headless`, `roms_help`, `zips`, `zip_names` (empty:
+the "for zips named ..." sentence left out), `app_id`; the core's
+defaults are generic. Cab603's `cab::Module::program_text` sets its old
+words, so its screens read as before (checked: the first start's ROMs
+screen, `--help`, the headless usage).
+
 ## 17. Android (on `main` since 2026-12-13; plan: `docs/ANDROID.md`)
 
 ### Setup: the tools on the development machine (phase 0)

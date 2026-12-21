@@ -1,6 +1,8 @@
 # The core's tests (tests/core603_tests.cpp: the recompiler against the
 # interpreter on random programs, the interpreter's known answers, the
-# settings file, the file helpers, the GPU driver list). No game, no ROM.
+# settings file, the file helpers, the GPU driver list), and the test app
+# (tests/app: core603_demo, a game that knows no set) built for Windows and
+# Android by the scripts a game uses. No game, no ROM.
 name: Tests
 
 on:
@@ -28,3 +30,54 @@ jobs:
           cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  # the window and the headless tool cross-built with MinGW-w64, as a game's
+  # Windows package (tools/build_windows.sh); the headless tool run under Wine
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            mingw-w64 gcc cmake ninja-build python3 git glslc
+          # the posix thread model (std::thread through winpthreads, linked in statically)
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+      - name: Build and package
+        working-directory: tests/app
+        run: ../../tools/build_windows.sh --package
+      - name: The headless tool starts under Wine
+        working-directory: tests/app
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wine wine64
+          WINEDEBUG=-all wine build-win/core603_demo_headless.exe --version | tee version.txt
+          grep -q 'core603 demo' version.txt
+
+  # the app (libmain.so by the NDK, the APK by Gradle from android/, the
+  # template, filled by tests/app/android) as a game's (tools/build_android.sh --app)
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc cmake ninja-build python3 git glslc
+          # the NDK version tools/build_android.sh asks for, and what Gradle builds against
+          NDK=$(sed -n 's/^NDK_VERSION=//p' tools/build_android.sh)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK" "platforms;android-33" "build-tools;34.0.0" >/dev/null
+      - name: Build the app and the headless tool
+        working-directory: tests/app
+        run: |
+          export JAVA17_HOME="$JAVA_HOME"   # from setup-java
+          ../../tools/build_android.sh --app
+          ../../tools/build_android.sh
+          ls -l build-android-app/core603_demo.apk build-android/core603_demo_headless

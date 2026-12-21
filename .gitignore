@@ -29,3 +29,5 @@ build-android-app/
 /CLAUDE.local.md
 # The maintainer's working notes: hand-over log, finished plans (not in git)
 /local/
+# the test app's builds (tests/app: tools/build_*.sh run there)
+/tests/app/dist/

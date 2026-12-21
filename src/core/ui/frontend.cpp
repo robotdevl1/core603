@@ -42,7 +42,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Settings", "Display and sound.", BUTTON, OPEN_SETTINGS},
         {"Game options", "The arcade's own settings: race, laps, difficulty, free play, region, the announcer.", BUTTON, OPEN_ARCADE},
         {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
-        {"ROMs", "Add games from your zips: Battle on the Edge (its dome for the beginner course), Scud Race Plus.", BUTTON, OPEN_ROMS},
+        {"ROMs", "", BUTTON, OPEN_ROMS},   // its line: the game's (ProgramText::roms_help)
         {"Credits", "Who made what, and the licences.", BUTTON, OPEN_CREDITS},
         {"Quit", QUIT_HELP, BUTTON, QUIT},
     };
@@ -132,6 +132,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
             }
             main_dyn.push_back(i);
             if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
+            if (i.id == OPEN_ROMS) main_dyn.back().hint = program.roms_help;
         }
         return main_dyn;
     }
@@ -737,11 +738,11 @@ void FrontEnd::rebuild_live() {
             v.push_back({"Found: making the menus from " + roms.making + "\u2026", std::to_string(int(roms.making_progress * 100.0f + 0.5f)) + "%", STATUS, NONE});
         const std::string wait = roms.busy ? " (when this one is done)" : "";
 #ifdef __ANDROID__
-        v.push_back({"Choose zips…", "Pick the zips in the phone's files (several at once; Downloads, a USB stick, a cloud drive): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. They are copied in, then removed once made." + wait, BUTTON, ROMS_CHOOSE});
-        v.push_back({"Look in " + roms.folder + "/ again", "The app's own folder Android/data/org.cab603.app/files/" + roms.folder + "/ (from a computer by USB) is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
+        v.push_back({"Choose zips…", "Pick the zips in the phone's files (several at once; Downloads, a USB stick, a cloud drive): " + program.zips + ". They are copied in, then removed once made." + wait, BUTTON, ROMS_CHOOSE});
+        v.push_back({"Look in " + roms.folder + "/ again", "The app's own folder Android/data/" + program.app_id + "/files/" + roms.folder + "/ (from a computer by USB) is looked in at the start: put the zips there, then this." + wait, BUTTON, ROMS_LOOK});
 #else
-        v.push_back({"Choose zips…", "Pick the zips (several at once, from any folder): dayto2pe.zip; daytona2.zip; scudplus.zip with scud.zip. Or drop them on this window." + wait, BUTTON, ROMS_CHOOSE});
-        v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this. Then the folders below, for zips named dayto2pe, daytona2, scudplus, scud." + wait, BUTTON, ROMS_LOOK});
+        v.push_back({"Choose zips…", "Pick the zips (several at once, from any folder): " + program.zips + ". Or drop them on this window." + wait, BUTTON, ROMS_CHOOSE});
+        v.push_back({"Look in " + roms.folder + "/ again", "The folder " + roms.folder + "/ next to the program is looked in at the start: put the zips there, then this. Then the folders below" + (program.zip_names.empty() ? std::string(".") : ", for zips named " + program.zip_names + ".") + wait, BUTTON, ROMS_LOOK});
         {   // the other folders looked in, on one line
             std::string also = "Also looked in: ";
             if (roms.elsewhere.empty()) also += "EmuDeck's, RetroDECK's or MAME's ROM folders (none here)";

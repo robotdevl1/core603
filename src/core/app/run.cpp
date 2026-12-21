@@ -64,7 +64,7 @@ void usage(const app::GameModule& game) {
            "   [--press SCRIPT] [--press-menu SCRIPT] [--shot-at F,F..] [--shot-dir DIR] [--unthrottled] [--controllers]\n"
            "   [--mame-tint]  (textures take their polygon's colour by MAME's rule, not Supermodel's: every textured polygon)\n"
            "   (--size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
-           "    without the menu, inputs as cab603_headless, frames as fast as they run;\n"
+           "    without the menu, inputs as %s, frames as fast as they run;\n"
            "    --controllers: list the pads and wheels connected)\n"
            "  keys (change them in the menu's Controls, kept in SAVE/settings.ini): Left/Right steer,\n"
            "        Up accelerate, Down brake, A / Z shift up / down (4-speed lever), V change view\n"
@@ -72,7 +72,7 @@ void usage(const app::GameModule& game) {
            "        F9 widescreen on/off, F10 state dump (SAVE/dumps/), F11 fullscreen, F12 picture. Pads: left stick, triggers,\n"
            "        shoulders shift, Y view, X special (START in a race), Back coin, both sticks pressed in\n"
            "        held 1 s state dump, Start tapped =\n"
-           "        START, held = pause menu (in a race: at once)\n%s", game.name().c_str(), game.usage().c_str());
+           "        START, held = pause menu (in a race: at once)\n%s", game.program_text().program.c_str(), game.program_text().headless.c_str(), game.usage().c_str());
 }
 
 // the pad's Start: a tap is the cabinet's START, held this long the pause menu
@@ -166,7 +166,7 @@ int run(GameModule& module, int argc, char** argv) {
     std::string err;
     // no game made yet: the ROMs screen first (the zips into data/, TECHNICAL 16)
     const bool need_roms = !data_given && games.empty();
-    if (need_roms && no_menu) { fprintf(stderr, "no game made in %s/: give the zips (cab603 with the menu, or cab603_headless --import)\n", data_root.c_str()); return 1; }
+    if (need_roms && no_menu) { { const ui::ProgramText pt = module.program_text(); fprintf(stderr, "no game made in %s/: give the zips (%s with the menu, or %s --import)\n", data_root.c_str(), pt.program.c_str(), pt.headless.c_str()); } return 1; }
     const ui::Settings stored = settings;
     if (force_window) settings.fullscreen = false;
     if (force_full) settings.fullscreen = true;
