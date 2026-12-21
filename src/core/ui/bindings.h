@@ -76,4 +76,16 @@ std::string pad_label(const std::string& pad);
 bool key_reserved(const std::string& key);
 bool pad_reserved(const std::string& pad);
 
+// every action as read now (indices: the action table above): how far
+// pressed (0..1), on (past half), pressed since the last update; dt: seconds
+// since it. START (ActionSet::start) is on while the pad's Start is tapped
+// or held for it. What a game's own cabinet is given (Controls::cabinet,
+// controls.h); here, without SDL, for a game's code that has no window
+struct ActionState {
+    const float* val;
+    const bool* on;
+    const bool* pressed;
+    float dt;
+};
+
 } // namespace ui

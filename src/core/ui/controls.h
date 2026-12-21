@@ -16,17 +16,6 @@
 
 namespace ui {
 
-// every action as read now (indices: the action table, bindings.h): how far
-// pressed (0..1), on (past half), pressed since the last update; dt: seconds
-// since it. START (ActionSet::start) is on while the pad's Start is tapped
-// or held for it. What a game's own cabinet is given (Controls::cabinet)
-struct ActionState {
-    const float* val;
-    const bool* on;
-    const bool* pressed;
-    float dt;
-};
-
 class Controls {
 public:
     explicit Controls(const Settings& s) { rebind(s); }
