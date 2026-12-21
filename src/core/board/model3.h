@@ -38,7 +38,7 @@ struct Config {
     uint32_t scsi_base = 0xf9000000; // the 53C810 (Step 1.x): romset.json's "scsi" (MAME's
                                      // init_*: 0xC1000000 on Scud Plus, Le Mans 24, Lost World)
     bool mpc106 = false;      // the MPC106 bridge on Step 1.x (romsets.json "bridge": "mpc106";
-                              // MAME's m_step15_with_mpc106, set by init_bass, init_lostwsga, ...)
+                              // MAME's m_step15_with_mpc106: init_bass, init_vs215, init_vs29815)
     bool load(const std::string& dir, std::string& err);
 };
 
