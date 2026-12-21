@@ -178,7 +178,7 @@ At `0xC0000000-0xC003FFFF` on Step 1.5 and later:
 
 ### 2f. The MPC106 on Step 1.x; a game's own --press names (2026-12-21; core split phase 3)
 
-MAME's `init_bass` (and `init_lostwsga`, `init_scud`'s kin with
+MAME's `init_bass` (and `init_vs215`, `init_vs29815`: the inits with
 `m_step15_with_mpc106 = true`) gives a Step 1.x board the MPC106 bridge
 rather than the MPC105 (`machine_reset`: `step < 0x20` and the flag:
 `mpc106_init`). `Config::mpc106` says so, read from the set's
