@@ -175,6 +175,27 @@ At `0xC0000000-0xC003FFFF` on Step 1.5 and later:
   mapped ROMs resident. The Pixel 3, headless PE race: RSS 419 -> 222 MB,
   the same speed (21.0 s against 21.1-23.7 s for 4000 frames).
 
+
+### 2f. The MPC106 on Step 1.x; a game's own --press names (2026-12-21; core split phase 3)
+
+MAME's `init_bass` (and `init_lostwsga`, `init_scud`'s kin with
+`m_step15_with_mpc106 = true`) gives a Step 1.x board the MPC106 bridge
+rather than the MPC105 (`machine_reset`: `step < 0x20` and the flag:
+`mpc106_init`). `Config::mpc106` says so, read from the set's
+`romset.json` (`"bridge": "mpc106"`; `tools/dev/mame_romsets.py` writes it
+where the set's init sets the flag, and leaves the field out elsewhere, so
+the other sets' tables are unchanged); `Model3::reset` then takes the
+MPC106's reset values. The MPC106's address and data windows are the
+same on every step. `mame_romsets.py` also leaves out regions that load no
+chip (Get Bass's `cpu2` and `dsb` are only `ROM_FILL`ed with zeros).
+
+The headless tool's `--press` asks the game first
+(`HeadlessGame::press`, then its `inputs()`): Reel603's `cast`, `reel`,
+rod and stick names live in the game, the core keeps its own names for
+Cab603. Checked: core603_tests, Cab603's tests and `tools/dev/regress.sh`
+PASSED (every race, recompiler = interpreter, poll skip = none); Cab603's
+`romsets.json` made again byte-equal.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

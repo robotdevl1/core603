@@ -4,10 +4,12 @@
 //   (the lever held in that gear; nothing: neutral), left right
 //   (steering full), gas brake (pedals full), aN=HEX (analog channel N raw),
 //   iN=HEX (bits pressed in IN0 or IN2, active low: i2=10 holds IN2 bit 4).
+//   A game's own names first (HeadlessGame::press, headless.h).
 #pragma once
 #include "../board/model3.h"
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -30,13 +32,16 @@ inline std::vector<Press> parse_presses(const std::string& v) {
     return out;
 }
 
-// sets every input of the board for its current frame from the script
-inline void apply_presses(Model3& b, const std::vector<Press>& presses) {
+// sets every input of the board for its current frame from the script;
+// game: a press of the game's own (true: it took the name), asked first
+inline void apply_presses(Model3& b, const std::vector<Press>& presses,
+                          const std::function<bool(const std::string&)>& game = {}) {
     Inputs idle;
     b.inputs.in0 = idle.in0; b.inputs.in1 = idle.in1; b.inputs.in2 = idle.in2;
     for (int i = 0; i < 3; i++) b.inputs.analog[i] = idle.analog[i];
     for (auto& p : presses) {
         if (b.frame < p.from || b.frame > p.until) continue;
+        if (game && game(p.name)) continue;
         if (p.name == "coin") b.inputs.in0 &= ~0x01;
         else if (p.name == "test") b.inputs.in0 &= ~0x04;
         else if (p.name == "service") b.inputs.in0 &= ~0x08;

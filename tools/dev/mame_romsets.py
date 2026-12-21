@@ -35,6 +35,8 @@ BOARDS = {
                  "music": "dsb2", "rombank2": True},
     "scudplus": {"step": "1.5", "cpu_mhz": 100, "security": None,
                  "music": "dsbz80", "rombank2": False},
+    "getbassur": {"step": "1.0", "cpu_mhz": 66, "security": None,
+                  "music": None, "rombank2": False},
 }
 
 
@@ -79,8 +81,12 @@ def parse(src, name):
         if r:
             key = r.group(1).lower()
             continue
+        # a region only filled (Get Bass's empty "cpu2" and "dsb"): no chip in
+        # it, left out below with the other regions that load none
+        if re.match(r"ROM_FILL\(\s*0x0+,\s*[^,]+,\s*0x0+\s*\)", line):
+            continue
         sys.exit(f"{name}: line not understood: {line}")
-    return regions, key
+    return [r for r in regions if r["ops"]], key
 
 
 def scsi_base(src, init):
@@ -90,6 +96,12 @@ def scsi_base(src, init):
         return None
     a = re.search(r"install_readwrite_handler\((0x[0-9a-f]+),[^;]*scsi_r", m.group(1))
     return "%08x" % int(a.group(1), 16) if a else None
+
+
+def mpc106(src, init):
+    """Whether the set's init function asks for the MPC106 bridge on Step 1.x."""
+    m = re.search(r"void model3_state::%s\(\)\s*\{(.*?)\n\}" % init, src, re.S)
+    return bool(m and re.search(r"m_step15_with_mpc106\s*=\s*true", m.group(1)))
 
 
 def main():
@@ -106,6 +118,8 @@ def main():
         out["sets"][name] = dict(BOARDS[name], description=g.group(2),
                                  parent=None if g.group(1) == "0" else g.group(1),
                                  key_5881=key, scsi=scsi_base(src, init), regions=regions)
+        if mpc106(src, init):   # only where it is (the other sets' tables stay as they were)
+            out["sets"][name]["bridge"] = "mpc106"
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")
 

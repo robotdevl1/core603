@@ -62,6 +62,10 @@ bool Config::load(const std::string& dir, std::string& err) {
     key_5881 = (key.empty() || key == "null") ? 0 : uint32_t(strtoul(key.c_str(), nullptr, 16));
     rombank2 = json_value(j, "rombank2") == "true";
     music = json_value(j, "music");
+    // the bridge: MPC106 on Step 2.x, MPC105 on Step 1.x unless the set's init says MPC106
+    std::string bridge = json_value(j, "bridge");
+    if (bridge.empty() || bridge == "null") bridge = roms::board_value(set, "bridge");
+    mpc106 = bridge == "mpc106";
     // the 53C810's place, from the set's init in MAME (romsets.json's "scsi"); a folder
     // made before the field asks the game's table; neither: MAME's usual 0xF9000000
     std::string scsi = json_value(j, "scsi");
@@ -227,10 +231,11 @@ void Model3::reset() {
     pci_addr = 0;
     pci_bus = pci_device = pci_function = pci_reg = 0;
     memset(mpc_regs, 0, sizeof mpc_regs);
-    // reset values: MPC106 on Step 2.x (MAME's mpc106_init), MPC105 on
-    // Step 1.x (mpc105_init: device ID 1, fewer registers). The Step 1.5
-    // boot ROM reads the bridge's IDs and stops if they are not 1057 / 0001.
-    const bool m106 = cfg.step >= 0x20;
+    // reset values: MPC106 on Step 2.x and the Step 1.x sets MAME flags
+    // (mpc106_init), else MPC105 on Step 1.x (mpc105_init: device ID 1, fewer
+    // registers). The Step 1.5 boot ROM reads the bridge's IDs and stops if
+    // they are not 1057 / 0001.
+    const bool m106 = cfg.step >= 0x20 || cfg.mpc106;
     mpc_regs[0x00 / 4] = m106 ? 0x00021057 : 0x00011057;
     mpc_regs[0x04 / 4] = 0x00800006;
     mpc_regs[0x08 / 4] = 0x00060000;

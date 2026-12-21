@@ -632,7 +632,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             board->cpu.trace = nan_fn;
             board->cpu.trace_user = &nan_ctx;
         }
-        m3::apply_presses(*board, presses);
+        m3::apply_presses(*board, presses, [&](const std::string& n) { return hg->press(*board, n); });
         hg->inputs(*board);   // the game's (Scud's select, the autopilot)
         if (const char* dp = getenv("M3_PRINT_DL_POINT")) {   // debug: display-list words pointing into culling words LO-HI (hex), printed when they change (bug 24: the LED board's message)
             static uint32_t lo = 0, hi = 0; static std::vector<uint32_t> seen;

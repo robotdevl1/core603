@@ -31,6 +31,9 @@ public:
     // before the renderer starts (it may be unused): the game's packs loaded
     // into the scenes and the renderer's graft sheets; false, the run stops
     virtual bool start(m3::Model3&, m3::VkRenderer&, m3::Scene& scene, m3::Scene& prev) { (void)scene; (void)prev; return true; }
+    // a --press name active this frame, asked before the core's names: true,
+    // the game took it (its effect may wait for inputs(), called next)
+    virtual bool press(m3::Model3&, const std::string& name) { (void)name; return false; }
     virtual void inputs(m3::Model3&) {}                 // after the scripted presses, before the frame
     virtual void after_frame(m3::Model3&) {}            // after run_frame
     virtual void scene(m3::Model3&, m3::Scene&) {}      // a new 3D scene, before it is built
