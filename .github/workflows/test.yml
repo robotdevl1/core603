@@ -1,0 +1,30 @@
+# The core's tests (tests/core603_tests.cpp: the recompiler against the
+# interpreter on random programs, the interpreter's known answers, the
+# settings file, the file helpers, the GPU driver list). No game, no ROM.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            g++ cmake ninja-build python3 git pkg-config libvulkan-dev glslc
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DD2_HEADLESS_ONLY=ON
+          cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
