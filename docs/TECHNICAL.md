@@ -292,6 +292,20 @@ Left to the game: glyphs a font lacks (Get Bass's `[ = ] - : /` and the
 arrows), and a BIND row's label may run into its key name (the label's
 room ends a character past the key column, as before).
 
+### 2k. A game's own menu colours and label size (2026-12-21; `ui/arcade_look.h`, `ui/frontend.cpp`)
+
+`ArcadeLook::menu_band` (the stripe under a page's name, flat bands top
+to bottom, a black line under; empty: the chequered band and the menu
+colour's line), `menu_edge` (the panels' lines, the sections' and
+credits' rules, the scroll bar), `menu_bar_l` / `menu_bar_r` (the chosen
+row's bar, left to right, the right at half the alpha) and
+`menu_labels_small` (every label of a page at the hints' size, the
+Controls columns at 0.54 / 0.73 of the panel, not 0.48 / 0.74). With
+`menu_edge` set the Settings' "Menu colour" row is not shown (the GPU
+driver rows still follow its place). `FrontEnd::draw` takes the look of
+the set shown (`own_look`) each frame. Defaults: nothing changes (Cab603
+sets none: its menus as before). Reel603 uses them (its TECHNICAL 13).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

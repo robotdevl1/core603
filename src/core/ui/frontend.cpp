@@ -1,5 +1,6 @@
 // The front end (see frontend.h).
 #include "frontend.h"
+#include "arcade_look.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -157,7 +158,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         settings_dyn.clear();
         const std::string& news = drivers.status;   // in place of the help: the hints have two lines
         for (const Item& i : v) {
-            settings_dyn.push_back(i);
+            const bool hide = i.id == MENU_COLOUR && arcade_look(game).menu_edge;   // the game's own colours
+            if (!hide) settings_dyn.push_back(i);
             if (i.id != MENU_COLOUR || !drivers.shown) continue;   // the last of Display's rows
             settings_dyn.push_back({"GPU driver", (news.empty() ? "Adreno and Mali GPUs: a Vulkan driver of your own (Turnip on Adreno, PanVK on Mali), used from the app's next start." : news)
                 + " Now: " + drivers.in_use + ".", CHOICE, GPU_DRIVER});
@@ -1200,6 +1202,15 @@ const Color AMBER = Color::hex(0xF0C000), WHITE = Color::hex(0xFFFFFF), GREY = C
 // yellow, 1 blue, 2 red, the game's own), set as each frame is drawn
 const uint32_t BARS[3] = {0x8A6A00, 0x0C3C96, 0x960C0C}, LINES[3] = {0xF0C000, 0x1070F0, 0xE01010};
 Color RED_BAR = Color::hex(BARS[2]), RED_LINE = Color::hex(LINES[2]);
+// the game's own menu colours (ArcadeLook menu_*), set as each frame is drawn: null none
+const ArcadeLook* own_look = nullptr;
+bool own_colours() { return own_look && own_look->menu_edge; }
+Color edge_colour() { return own_colours() ? Color::hex(own_look->menu_edge) : AMBER; }
+// the chosen row's bar
+void sel_bar(Canvas& c, float x, float y, float w, float h, float a) {
+    if (own_colours()) c.rect_h(x, y, w, h, Color::hex(own_look->menu_bar_l, a), Color::hex(own_look->menu_bar_r, a * 0.5f));
+    else c.rect(x, y, w, h, RED_BAR.alpha(a));
+}
 std::string upper(const std::string& s) {
     std::string o = s;
     for (char& ch : o)
@@ -1230,8 +1241,8 @@ static float panel_black = 0.72f;
 void game_panel(Canvas& c, float x, float y, float w, float h, float alpha) {
     const float k = float(std::max(2, int(std::lround(4 * c.s()))));
     c.rect(x, y, w, h, Color(0, 0, 0, panel_black * alpha));
-    c.rect(x, y, w, k, AMBER.alpha(alpha));
-    c.rect(x, y + h - k, w, k, AMBER.alpha(alpha));
+    c.rect(x, y, w, k, edge_colour().alpha(alpha));
+    c.rect(x, y + h - k, w, k, edge_colour().alpha(alpha));
 }
 // words wrapped to n characters a line
 std::vector<std::string> wrap(const std::string& s, int n) {
@@ -1294,7 +1305,7 @@ void FrontEnd::draw_game_credits(Canvas& c, float x, float y, float w, float h, 
             yy += std::round(lh * 0.5f);
             if (yy + lh > end) return;
             const float tw = c.game_text(GAME_HINT, x + 3 * cw, yy, l.text, AMBER.alpha(alpha));
-            c.rect(x + 3 * cw + tw + cw, std::round(yy + hh * 0.5f), w - 6 * cw - tw - cw, rule, AMBER.alpha(0.45f * alpha));
+            c.rect(x + 3 * cw + tw + cw, std::round(yy + hh * 0.5f), w - 6 * cw - tw - cw, rule, edge_colour().alpha(0.45f * alpha));
             yy += lh;
             continue;
         }
@@ -1360,7 +1371,8 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     const float right = x + w - 2 * cw, lx = x + 3 * cw;
     // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
     const float vcol = right - 14 * cw;
-    const float key_x = x + w * 0.48f, pad_x = x + w * 0.74f;
+    const bool small = own_look && own_look->menu_labels_small;   // every label at the hints' size: the columns further right
+    const float key_x = x + w * (small ? 0.54f : 0.48f), pad_x = x + w * (small ? 0.73f : 0.74f);
     float head = 0;   // Controls: the two columns' names, kept at the panel's top
     if (binds) {
         head = std::round(hh * 1.5f);
@@ -1379,7 +1391,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
                 const float ty = yy + rh - hh - 4 * s;
                 const float tw = c.game_text(GAME_HINT, lx - cw, ty, upper(item.label), AMBER.alpha(alpha));
                 const float ly = std::round(ty + hh * 0.5f);
-                c.rect(lx - cw + tw + hw, ly, right - (lx - cw + tw + hw), rule, AMBER.alpha(0.45f * alpha));
+                c.rect(lx - cw + tw + hw, ly, right - (lx - cw + tw + hw), rule, edge_colour().alpha(0.45f * alpha));
             }
             yy += rh;
             continue;
@@ -1397,7 +1409,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         const bool on = int(i) == cur;
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
-            c.rect(x + 8 * s, yy + 2 * s, w - 16 * s, row_h - 4 * s, RED_BAR.alpha((live ? 0.92f : 0.5f) * alpha));
+            sel_bar(c, x + 8 * s, yy + 2 * s, w - 16 * s, row_h - 4 * s, (live ? 0.92f : 0.5f) * alpha);
             c.game_text(GAME_ROW, lx - 2 * cw, ty, "▶", WHITE.alpha(alpha));
         }
         const Color body = (on && live ? WHITE : AMBER).alpha(alpha);
@@ -1427,7 +1439,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         const int room = int((vx - lx) / cw) - 1;
         std::string lab = upper(item.label);
         const Color lc = item.kind == NOTE ? GREY.alpha(alpha) : body;
-        if (chars(lab) <= room || c.game_measure(GAME_ROW, lab) <= vx - lx - cw) c.game_text(GAME_ROW, lx, ty, lab, lc);   // (Outfit, standing in: its own width)
+        if (!small && (chars(lab) <= room || c.game_measure(GAME_ROW, lab) <= vx - lx - cw)) c.game_text(GAME_ROW, lx, ty, lab, lc);   // (Outfit, standing in: its own width)
         else {
             const int room2 = int((vx - lx) / hw) - 1;
             c.game_text(GAME_HINT, lx, std::round(yy + (row_h - hh) * 0.5f), fit_g(c, GAME_HINT, lab, room2), lc);
@@ -1489,7 +1501,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     // where the list stands, when it scrolls
     if (content > view + 1) {
         const float th = view * view / content, sy = y + (view - th) * (off / (content - view));
-        c.rect(x + w - 10 * s, sy + 10 * s, std::max(2.0f, 4 * s), th - 20 * s, AMBER.alpha(0.5f * alpha));
+        c.rect(x + w - 10 * s, sy + 10 * s, std::max(2.0f, 4 * s), th - 20 * s, edge_colour().alpha(0.5f * alpha));
     }
 }
 
@@ -1502,10 +1514,20 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const Screen base = screen == PAUSE || screen == MAIN || alone ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
-    for (int row = 0; row < 2; row++)
-        for (int n = 0; float(n) * sq < W; n++)
-            c.rect(float(n) * sq, band + float(row) * sq, sq, sq, (n + row) % 2 == 0 ? Color(0.92f, 0.92f, 0.92f, alpha) : Color(0.06f, 0.06f, 0.07f, alpha));
-    c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE.alpha(alpha));
+    if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
+        const std::vector<uint32_t>& b = own_look->menu_band;
+        const float k = 2 * sq / float(b.size());
+        for (size_t i = 0; i < b.size(); i++) {
+            const float y0 = std::round(band + float(i) * k), y1 = std::round(band + float(i + 1) * k);
+            c.rect(0, y0, W, y1 - y0, Color::hex(b[i], alpha));
+        }
+        c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(4 * s)), Color(0, 0, 0, alpha));
+    } else {
+        for (int row = 0; row < 2; row++)
+            for (int n = 0; float(n) * sq < W; n++)
+                c.rect(float(n) * sq, band + float(row) * sq, sq, sq, (n + row) % 2 == 0 ? Color(0.92f, 0.92f, 0.92f, alpha) : Color(0.06f, 0.06f, 0.07f, alpha));
+        c.rect(0, band + 2 * sq, W, std::max(2.0f, std::round(5 * s)), RED_LINE.alpha(alpha));
+    }
     {
         // a main menu's page: its name
         const std::string t = base == PAUSE ? "PAUSE" : screen == PREPARE ? "PREPARING" : screen == MAIN ? "MAIN MENU" : screen == SETTINGS ? "SETTINGS" : screen == ARCADE ? "GAME OPTIONS"
@@ -1549,7 +1571,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         const bool on = int(i) == psel;
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
-            c.rect(lx + 8 * s, yy + 2 * s, lwid - 16 * s, row_h - 4 * s, RED_BAR.alpha((on_page ? 0.55f : 0.92f) * enter));
+            sel_bar(c, lx + 8 * s, yy + 2 * s, lwid - 16 * s, row_h - 4 * s, (on_page ? 0.55f : 0.92f) * enter);
             c.game_text(GAME_ROW, lx + cw, ty, "▶", WHITE.alpha(enter));
         }
         c.game_text(GAME_ROW, lx + 3 * cw, ty, upper(prow[i].label), (on && !on_page ? WHITE : AMBER).alpha(enter * (on_page && !on ? 0.6f : 1.0f)));
@@ -1667,7 +1689,7 @@ void FrontEnd::draw_game_ask(Canvas& c) {
         const bool on = ask_sel == n;
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
-            c.rect(bx, yy, bw, row_h, RED_BAR.alpha(0.92f * a));
+            sel_bar(c, bx, yy, bw, row_h, 0.92f * a);
             c.game_text(GAME_ROW, bx + cw, ty, "▶", WHITE.alpha(a));
         }
         c.game_text(GAME_ROW, bx + bw * 0.5f, ty, labels[n], (on ? WHITE : AMBER).alpha(a), CENTER);
@@ -1687,6 +1709,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     ACCENT = Color::hex(ACCENTS[std::clamp(settings->menu_colour, 0, 2)]);
     RED_BAR = Color::hex(BARS[std::clamp(settings->menu_colour, 0, 2)]);
     RED_LINE = Color::hex(LINES[std::clamp(settings->menu_colour, 0, 2)]);
+    own_look = &arcade_look(game);
     tab_hits.clear();
     if (screen == OWN_SCREEN) {   // the game's own (Cab603: our course select over Daytona's, the board running it under ours)
         if (!over_game) c.background();

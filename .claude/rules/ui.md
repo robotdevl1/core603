@@ -57,7 +57,7 @@ cut to its panel: `Canvas::clip_y` ... `clip_off()` (CPU-side, any quad). Panels
 black 0.88 over a race (`panel_black`), 0.72 else.
 A logo just made and shown plays `ui::play_pop` (made in code, its own SDL stream).
 A logo made a new way: raise `ui::logo_version(set)` (`logo.h`); the window remakes
-older ones (`data/<set>/logo.version`). Menu colours: `ACCENTS` (frontend.cpp) and the banners in `ui.frag`.
+older ones (`data/<set>/logo.version`). Menu colours: `ACCENTS` (frontend.cpp) and the banners in `ui.frag`; a game's own in the arcade look: `ArcadeLook::menu_*` (docs/TECHNICAL 2k).
 
 The first start: the ROMs screen stays (Outfit) while the zips are unpacked and until the
 starting game's font is made (a "making the menus" row with its %, `RomsView::making`;

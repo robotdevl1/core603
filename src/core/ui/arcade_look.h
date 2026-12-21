@@ -46,6 +46,16 @@ struct ArcadeLook {
     // (rgba 0xAABBGGRR, w x h; false: not on the screen); empty: the
     // core's make_tile_logo (logo.h)
     std::function<bool(const m3::Model3&, std::vector<uint32_t>& rgba, int& w, int& h)> tile_logo;
+    // the menus' own colours in this look (0xRRGGBB; frontend.cpp
+    // draw_arcade_menu): menu_band the band under a page's name in flat
+    // stripes, top to bottom (empty: the chequered band and its line);
+    // menu_edge the panels' lines, the sections' rules and the scroll bar;
+    // the chosen row's bar from menu_bar_l to menu_bar_r (fainter at the
+    // right). menu_edge set: the menus' colours are the game's, the
+    // Settings' Menu colour row is not shown
+    std::vector<uint32_t> menu_band;
+    uint32_t menu_edge = 0, menu_bar_l = 0, menu_bar_r = 0;
+    bool menu_labels_small = false;   // a page's labels all at the hints' size (else a too long one only)
 };
 
 // at start-up, before any thread reads them (written once, read-only after)
