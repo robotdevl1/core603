@@ -83,6 +83,15 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         std::vector<Item> v;
         auto sec = [&](const char* name) { v.push_back({name, "", SECTION, NONE}); };
         auto bind = [&](int a) { v.push_back({action_label(a), bind_hint, BIND, BIND_ACTION, a}); };
+        if (!driving_actions()) {   // a game's own actions (set_actions): its sections in its order
+            const ActionSet& t = actions();
+            for (size_t s = 0; s < t.sections.size(); s++) {
+                v.push_back({t.sections[s].c_str(), "", SECTION, NONE});
+                for (int a = 0; a < action_count(); a++) if (t.actions[size_t(a)].section == int(s)) bind(a);
+            }
+            sec("Stick");
+            v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
+        } else {
         sec("Driving");
         for (int a : {STEER_LEFT, STEER_RIGHT, ACCEL, BRAKE}) bind(a);
         sec("Wheel and stick");
@@ -99,6 +108,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         for (int a : {VIEW_CHANGE, VIEW1, VIEW2, VIEW3, VIEW4}) bind(a);
         sec("Cabinet");
         for (int a : {START, SPECIAL, COIN, TEST, SERVICE}) bind(a);
+        }
         sec("");
         v.push_back({"Reset to defaults", "Every key and button back to how it came.", BUTTON, RESET_BINDS});
 #ifdef __ANDROID__

@@ -89,6 +89,7 @@ int run(GameModule& module, int argc, char** argv) {
     plat::app_name() = module.name();   // the Vulkan app's name, settings.ini's first line
     m3::roms::use_table(module.romsets());   // the game's sets (the import, the boards' romset.json)
     module.register_looks();         // the sets' logo, font and title picture frames (arcade_look.h)
+    if (const ui::ActionSet* a = module.actions()) ui::set_actions(*a);   // its own cabinet's actions (before any Settings)
 #ifdef __ANDROID__
     // the app (docs/ANDROID.md phase 3): everything in its own files folder
     // (Android/data/<app id>/files: roms/, data/, save/, cache/), which adb can
@@ -932,6 +933,7 @@ int run(GameModule& module, int argc, char** argv) {
     });
 
     ui::Controls controls(settings);
+    if (module.actions()) controls.cabinet = [&module](const ui::ActionState& st, m3::Inputs& in) { module.cabinet(st, in); };
     ui::Force force;                   // the drive board's motor out to wheels and pads (TECHNICAL 9c4)
     force.set(settings.force_strength, settings.pad_rumble, settings.force_reverse);
     std::vector<uint32_t> below, above;

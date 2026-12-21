@@ -4,12 +4,16 @@
 // "a", "leftx-", "righttrigger"; for wheels and other joysticks that are
 // not gamepads "jbutton3", "jaxis0-", "jaxis2~-", "jhat0up") so this part
 // needs no SDL; ui/controls.cpp turns them into reads. Our code.
-// TECHNICAL.md 9.
+// TECHNICAL.md 9. The actions are a table: the driving cabinet's below
+// (the default), or a game's own (set_actions, TECHNICAL 9 "A game's own
+// actions").
 #pragma once
 #include <string>
+#include <vector>
 
 namespace ui {
 
+// the driving cabinet's actions: the default table's, in its order
 enum Action {
     STEER_LEFT, STEER_RIGHT, ACCEL, BRAKE,
     SHIFT_UP, SHIFT_DOWN, GEAR1, GEAR2, GEAR3, GEAR4,
@@ -23,11 +27,43 @@ struct Binding {
     std::string pad;   // controller input (see above); "" = none
 };
 
+// one of a cabinet's actions: its settings.ini name, its label in the
+// Controls page, its default key and pad input, its section (an index into
+// ActionSet::sections); steer: a wheel's half axis reaches 1 at the wheel's
+// range (Settings::wheel_range), and the joystick it is bound to gets the
+// force feedback (Controls::steer_device)
+struct ActionDef {
+    const char* id;
+    const char* label;
+    const char* key;
+    const char* pad;
+    int section = 0;
+    bool steer = false;
+};
+
+// a game's actions, in the Controls page's order (under its sections; the
+// wheel's and force feedback's rows are the driving cabinet's alone);
+// start: the cabinet's START action (the pad's Start tapped or held presses
+// it), -1 none
+struct ActionSet {
+    std::vector<std::string> sections;
+    std::vector<ActionDef> actions;
+    int start = -1;
+};
+
+// a game's own actions instead of the driving cabinet's: at start-up, before
+// any Settings is made (written once, read-only after; app::run calls it
+// with GameModule::actions())
+void set_actions(const ActionSet& set);
+const ActionSet& actions();             // the table in use
+bool driving_actions();                 // it is the driving cabinet's (the default)
+inline int action_count() { return int(actions().actions.size()); }
+
 struct Bindings {
-    Binding b[ACTION_COUNT];
-    Bindings();                         // the defaults
-    Binding& operator[](int a) { return b[a]; }
-    const Binding& operator[](int a) const { return b[a]; }
+    std::vector<Binding> b;
+    Bindings();                         // the defaults (the table in use)
+    Binding& operator[](int a) { return b[size_t(a)]; }
+    const Binding& operator[](int a) const { return b[size_t(a)]; }
 };
 
 const char* action_label(int a);        // "Steer left"

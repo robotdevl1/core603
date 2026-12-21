@@ -19,7 +19,7 @@ bool Settings::load(const std::string& path, GameLines* game) {
         while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) sv.pop_back();
         int v = int(strtol(val, nullptr, 0));
         bool bound = false;
-        for (int a = 0; a < ACTION_COUNT && !bound; a++) {
+        for (int a = 0; a < action_count() && !bound; a++) {
             std::string id = action_key(a);
             std::string got = sv == "none" ? "" : sv;
             if (key == "key_" + id) { bind[a].key = key_reserved(got) ? bind[a].key : got; bound = true; }
@@ -83,7 +83,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
                "# jaxisN+ (half an axis, from the middle) or jaxisN~+ / jaxisN~- (a whole axis:\n"
                "# pedals; ~- when the pedal rests at the top). ./cab603 --controllers lists them.\n"
                "# none = not bound\n");
-    for (int a = 0; a < ACTION_COUNT; a++)
+    for (int a = 0; a < action_count(); a++)
         fprintf(f, "key_%s = %s\npad_%s = %s\n", action_key(a), bind[a].key.empty() ? "none" : bind[a].key.c_str(),
                 action_key(a), bind[a].pad.empty() ? "none" : bind[a].pad.c_str());
     fclose(f);

@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-namespace m3 { class Model3; struct Scene; struct TileMem; struct WideLayout; }
-namespace ui { class FrontEnd; class Canvas; class Preparer; class GameRows; class GameScreen; struct Settings; struct GameLines; struct Input; struct ProgramText; }
+namespace m3 { struct Inputs; class Model3; struct Scene; struct TileMem; struct WideLayout; }
+namespace ui { class FrontEnd; class Canvas; class Preparer; class GameRows; class GameScreen; struct Settings; struct GameLines; struct Input; struct ProgramText; struct ActionSet; struct ActionState; }
 
 namespace app {
 
@@ -95,6 +95,11 @@ public:
 
     // ---- set-up (main thread, once, in this order)
     virtual void register_looks() = 0;                     // first: the sets' arcade looks
+    // its cabinet's actions (ui/bindings.h: their bindings, the Controls
+    // page), or null: the driving cabinet's. Given, cabinet turns them into
+    // the board's inputs (main thread, each frame: ui::Controls::update)
+    virtual const ui::ActionSet* actions() { return nullptr; }
+    virtual void cabinet(const ui::ActionState&, m3::Inputs&) {}
     virtual ui::GameLines* lines() = 0;                    // its lines in settings.ini
     virtual ui::GameRows* rows() = 0;                      // its rows in the menus
     virtual std::unique_ptr<m3::WideLayout> wide_layout() = 0;

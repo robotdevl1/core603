@@ -8,11 +8,24 @@
 #include "../board/model3.h"
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace ui {
+
+// every action as read now (indices: the action table, bindings.h): how far
+// pressed (0..1), on (past half), pressed since the last update; dt: seconds
+// since it. START (ActionSet::start) is on while the pad's Start is tapped
+// or held for it. What a game's own cabinet is given (Controls::cabinet)
+struct ActionState {
+    const float* val;
+    const bool* on;
+    const bool* pressed;
+    float dt;
+};
 
 class Controls {
 public:
@@ -23,6 +36,10 @@ public:
     void event(const SDL_Event& e);
     // reads everything now and sets the board's inputs (dt: seconds since the last call)
     void update(m3::Inputs& in, float dt);
+    // a game's own actions (set_actions): its cabinet, which sets the
+    // board's inputs from them (on the main thread, in update); the
+    // driving cabinet's own mapping when the table is the default
+    std::function<void(const ActionState&, m3::Inputs&)> cabinet;
     // tests (M3_UI_SCRIPT): keys held by the script, as if on the keyboard (SDL_SCANCODE_COUNT entries)
     const bool* script_keys = nullptr;
     int gear() const { return gear_; }
@@ -45,8 +62,8 @@ public:
     // the steering is on a gamepad's left stick (our course select reads it by
     // its place, as Daytona's reads the wheel, rather than stepping by it)
     bool steer_on_left_stick() const {
-        return (src[STEER_LEFT].kind == Source::PAD_AXIS && src[STEER_LEFT].index == SDL_GAMEPAD_AXIS_LEFTX) ||
-               (src[STEER_RIGHT].kind == Source::PAD_AXIS && src[STEER_RIGHT].index == SDL_GAMEPAD_AXIS_LEFTX);
+        return driving_actions() && ((src[STEER_LEFT].kind == Source::PAD_AXIS && src[STEER_LEFT].index == SDL_GAMEPAD_AXIS_LEFTX) ||
+               (src[STEER_RIGHT].kind == Source::PAD_AXIS && src[STEER_RIGHT].index == SDL_GAMEPAD_AXIS_LEFTX));
     }
     bool go_pressed() const { return go_; }
     bool start_on() const { return start_on_; }
@@ -66,14 +83,16 @@ private:
         uint8_t hat = 0;      // hats: SDL_HAT_UP...
         std::string device;   // joysticks: only the one of this name ("jaxis0+@NAME"); empty: any
     };
-    SDL_Scancode key[ACTION_COUNT];
-    Source src[ACTION_COUNT];
+    std::vector<SDL_Scancode> key;       // by action (the table, bindings.h)
+    std::vector<Source> src;
     float dead = 0.15f, steer_rate = 3;
     float wheel_dead = 0.0f, wheel_range = 1.0f;   // wheels (joystick half axes): dead zone; full lock at this part of the turn
     std::vector<SDL_Gamepad*> pads;
     std::vector<SDL_Joystick*> sticks;   // the joysticks that are not gamepads
     float steer_keys = 0;                // eased keyboard steering, -1..1
-    bool was[ACTION_COUNT] = {};
+    // by action: on at the last update; update's reads (kept: no allocation per frame)
+    std::unique_ptr<bool[]> was, on_, pressed_;
+    std::vector<float> val_;
     int gear_ = 1;                       // 1..4
     int view = 2;                        // 0..3: VIEW1..4 (the game starts on VIEW3)
     float start_pulse = 0;

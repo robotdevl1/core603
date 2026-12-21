@@ -196,6 +196,35 @@ Cab603. Checked: core603_tests, Cab603's tests and `tools/dev/regress.sh`
 PASSED (every race, recompiler = interpreter, poll skip = none); Cab603's
 `romsets.json` made again byte-equal.
 
+### 2g. A game's own actions (2026-12-21; core split phase 3 item 3a; `ui/bindings.*`, `ui/controls.*`)
+
+The cabinet's actions were a fixed list for a driving cabinet (steer,
+pedals, H-gate lever, views, START / SPECIAL / COIN / TEST / SERVICE) and
+`Controls::update` turned them into Daytona 2's bytes. Get Bass's cabinet
+(a rod, a reel, a lure stick, cast / select) has none of them, so the list
+is now a table (`ui::ActionSet`: sections, and for each action its
+settings.ini name, label, default key and pad input, section, `steer`).
+The driving cabinet's is the default, in the old order, so the `ui::Action`
+enum (STEER_LEFT ...) still indexes it and Cab603 needs no change. A game
+hands its own with `GameModule::actions()`; `app::run` registers it
+(`ui::set_actions`) right after `register_looks`, before any `Settings`
+is made (its `Bindings` take the table's size and defaults then).
+
+`Controls` reads every action the same way (key, gamepad, joystick, the
+dead zones; `steer` actions reach 1 at the wheel's range and their
+joystick gets the force feedback). With the default table it keeps the
+driving mapping (eased key steering, the lever, the view, SPECIAL); with
+a game's table it hands each action's value, "on" and "pressed since the
+last frame" (`ui::ActionState`) to `GameModule::cabinet`, which sets the
+board's bytes (main thread, each frame). The pad's Start tap / hold press
+the table's `start` action. The Controls page lists a game's table by its
+sections, with the stick dead zone and without the wheel and force rows.
+
+Checked: core603_tests; Cab603 built against this checkout: its tests,
+`tools/dev/regress.sh`, and its window (the Controls page as before; with
+`M3_LOG_PAD=1` and keys: the steering eased out and back, gas, gears 1-2-3-2,
+brake).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

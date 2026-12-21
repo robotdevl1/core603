@@ -26,7 +26,16 @@ void Controls::rebind(const Settings& s) {
     wheel_dead = float(s.wheel_dead_zone) / 100.0f;
     wheel_range = float(s.wheel_range) / 100.0f;
     steer_rate = float(s.steer_speed);
-    for (int a = 0; a < ACTION_COUNT; a++) {
+    const size_t n = size_t(action_count());
+    key.assign(n, SDL_SCANCODE_UNKNOWN);
+    src.assign(n, Source());
+    if (val_.size() != n) {   // (the table is fixed at start-up: made once)
+        val_.assign(n, 0.0f);
+        was.reset(new bool[n]());
+        on_.reset(new bool[n]());
+        pressed_.reset(new bool[n]());
+    }
+    for (int a = 0; a < int(n); a++) {
         key[a] = SDL_SCANCODE_UNKNOWN;
         if (!s.bind[a].key.empty()) {
             SDL_Keycode k = SDL_GetKeyFromName(s.bind[a].key.c_str());
@@ -131,7 +140,7 @@ float Controls::value(int a, const bool* kb) const {
                 if (p.index >= SDL_GetNumJoystickAxes(j)) continue;
                 float x = float(SDL_GetJoystickAxis(j, p.index)) / 32767.0f;
                 if (p.kind == Source::J_AXIS_HALF) {
-                    const bool steer = a == STEER_LEFT || a == STEER_RIGHT;
+                    const bool steer = actions().actions[size_t(a)].steer;
                     v = std::max(v, std::min(1.0f, half(x * p.sign, wheel_dead) / (steer ? wheel_range : 1.0f)));
                 }
                 else v = std::max(v, half((1.0f + x * p.sign) * 0.5f, 0.03f));
@@ -148,13 +157,24 @@ void Controls::update(m3::Inputs& in, float dt) {
         for (int i = 0; i < SDL_SCANCODE_COUNT; i++) merged[i] = kb[i] || script_keys[i];
         kb = merged;
     }
-    float val[ACTION_COUNT];
-    bool on[ACTION_COUNT], pressed[ACTION_COUNT];
-    for (int a = 0; a < ACTION_COUNT; a++) {
+    float* val = val_.data();
+    bool* on = on_.get();
+    bool* pressed = pressed_.get();
+    for (int a = 0; a < int(val_.size()); a++) {
         val[a] = value(a, kb);
         on[a] = val[a] > 0.5f;
         pressed[a] = on[a] && !was[a];
         was[a] = on[a];
+    }
+    if (!driving_actions()) {   // a game's own actions: its cabinet
+        const int st = actions().start;
+        wheel_ = 0;
+        go_ = false;
+        start_on_ = st >= 0 && on[st];
+        if (start_pulse > 0) { start_pulse -= dt; if (st >= 0) on[st] = true; }
+        if (start_hold && st >= 0) on[st] = true;
+        if (cabinet) cabinet(ActionState{val, on, pressed, dt}, in);
+        return;
     }
 
     // steering: keys eased (a tap is not a full turn), sticks and wheels as they are
@@ -248,8 +268,9 @@ std::string Controls::joystick_moved() {
 }
 
 SDL_Joystick* Controls::steer_device() const {
-    for (int a : {STEER_LEFT, STEER_RIGHT}) {
-        const Source& p = src[a];
+    for (int a = 0; a < int(src.size()); a++) {
+        if (!actions().actions[size_t(a)].steer) continue;
+        const Source& p = src[size_t(a)];
         if (p.kind == Source::J_AXIS_HALF || p.kind == Source::J_AXIS_FULL) {
             for (SDL_Joystick* j : sticks) {
                 const char* name = SDL_GetJoystickName(j);

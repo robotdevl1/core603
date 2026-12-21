@@ -69,6 +69,10 @@ A game's own screen over its running board: a `ui::GameScreen` (`FrontEnd::show_
 `game_rect` / `game_text_at` (nearest); a pad's left stick bound to the steering:
 `Controls::steer_on_left_stick`.
 
+A game's own cabinet controls: `GameModule::actions()` (a `ui::ActionSet`: the bindings,
+the Controls page) and `cabinet()` (their values into the board's bytes); without them the
+driving cabinet's (TECHNICAL 2g).
+
 Settings: a core line (display, sound, input) goes in `ui::Settings` (`settings.*`); a game's
 line in its `ui::GameLines` (Cab603's `cab::Options`); keys, defaults and clamps in its
 `load_line` / `save_lines`. A row showing a game's option: its `ui::GameRows` (`FrontEnd::rows`):

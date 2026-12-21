@@ -6,41 +6,53 @@
 namespace ui {
 
 namespace {
-struct Def { const char* label; const char* id; const char* key; const char* pad; };
 // the defaults: arrows drive, A / Z move the 4-speed lever up and down a
 // gear, V changes the view; on a pad the left stick steers, the triggers
 // are the pedals, the shoulders shift, Y changes the view, X is Special (the
 // cabinet's START held, in a race only: SB's special cars' actions)
-const Def DEFS[ACTION_COUNT] = {
-    {"Steer left", "steer_left", "Left", "leftx-"},
-    {"Steer right", "steer_right", "Right", "leftx+"},
-    {"Accelerate", "accel", "Up", "righttrigger"},
-    {"Brake", "brake", "Down", "lefttrigger"},
-    {"Shift up", "shift_up", "A", "rightshoulder"},
-    {"Shift down", "shift_down", "Z", "leftshoulder"},
-    {"Gear 1", "gear1", "", ""},
-    {"Gear 2", "gear2", "", ""},
-    {"Gear 3", "gear3", "", ""},
-    {"Gear 4", "gear4", "", ""},
-    {"Change view", "view", "V", "y"},
-    {"View 1 (bumper)", "view1", "F5", ""},
-    {"View 2 (bonnet)", "view2", "F6", ""},
-    {"View 3 (behind)", "view3", "F7", ""},
-    {"View 4 (far behind)", "view4", "F8", ""},
-    {"Start", "start", "1", ""},
-    {"Special (SB's special cars)", "special", "", "x"},
-    {"Insert a coin", "coin", "5", "back"},
-    {"Test (the arcade's menu)", "test", "F2", ""},
-    {"Service", "service", "F3", ""},
-};
+enum { DRIVING, LEVER, VIEW, CABINET };
+ActionSet driving() {
+    ActionSet s;
+    s.sections = {"Driving", "4-speed lever (MANUAL-4)", "View", "Cabinet"};
+    s.start = START;
+    s.actions = {
+        {"steer_left", "Steer left", "Left", "leftx-", DRIVING, true},
+        {"steer_right", "Steer right", "Right", "leftx+", DRIVING, true},
+        {"accel", "Accelerate", "Up", "righttrigger", DRIVING},
+        {"brake", "Brake", "Down", "lefttrigger", DRIVING},
+        {"shift_up", "Shift up", "A", "rightshoulder", LEVER},
+        {"shift_down", "Shift down", "Z", "leftshoulder", LEVER},
+        {"gear1", "Gear 1", "", "", LEVER},
+        {"gear2", "Gear 2", "", "", LEVER},
+        {"gear3", "Gear 3", "", "", LEVER},
+        {"gear4", "Gear 4", "", "", LEVER},
+        {"view", "Change view", "V", "y", VIEW},
+        {"view1", "View 1 (bumper)", "F5", "", VIEW},
+        {"view2", "View 2 (bonnet)", "F6", "", VIEW},
+        {"view3", "View 3 (behind)", "F7", "", VIEW},
+        {"view4", "View 4 (far behind)", "F8", "", VIEW},
+        {"start", "Start", "1", "", CABINET},
+        {"special", "Special (SB's special cars)", "", "x", CABINET},
+        {"coin", "Insert a coin", "5", "back", CABINET},
+        {"test", "Test (the arcade's menu)", "F2", "", CABINET},
+        {"service", "Service", "F3", "", CABINET},
+    };
+    return s;
 }
+ActionSet table = driving();
+bool is_driving = true;
+}
+
+void set_actions(const ActionSet& set) { table = set; is_driving = false; }
+const ActionSet& actions() { return table; }
+bool driving_actions() { return is_driving; }
 
 Bindings::Bindings() {
-    for (int a = 0; a < ACTION_COUNT; a++) { b[a].key = DEFS[a].key; b[a].pad = DEFS[a].pad; }
+    for (const ActionDef& d : table.actions) b.push_back({d.key, d.pad});
 }
 
-const char* action_label(int a) { return a >= 0 && a < ACTION_COUNT ? DEFS[a].label : ""; }
-const char* action_key(int a) { return a >= 0 && a < ACTION_COUNT ? DEFS[a].id : ""; }
+const char* action_label(int a) { return a >= 0 && a < action_count() ? table.actions[size_t(a)].label : ""; }
+const char* action_key(int a) { return a >= 0 && a < action_count() ? table.actions[size_t(a)].id : ""; }
 
 std::string key_label(const std::string& key) {
     if (key.empty()) return "—";
