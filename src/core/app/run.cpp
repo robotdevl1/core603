@@ -85,6 +85,7 @@ namespace app {
 
 int run(GameModule& module, int argc, char** argv) {
     plat::attach_parent_console();   // Windows: print into the command prompt it was started from
+    m3::roms::use_table(module.romsets());   // the game's sets (the import, the boards' romset.json)
     module.register_looks();         // the sets' logo, font and title picture frames (arcade_look.h)
 #ifdef __ANDROID__
     // the app (docs/ANDROID.md phase 3): everything in its own files folder
@@ -147,6 +148,7 @@ int run(GameModule& module, int argc, char** argv) {
     const std::string settings_path = save + "/settings.ini";
     ui::GameLines* opts = module.lines();   // the game's own lines in settings.ini
     settings.load(settings_path, opts);
+    if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one
     const std::string data_root = [&] { size_t sl = data.rfind('/'); return sl == std::string::npos ? std::string(".") : data.substr(0, sl); }();

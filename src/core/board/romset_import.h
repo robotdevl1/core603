@@ -1,8 +1,8 @@
 // The player's ROM zips -> data/<set>/, the memories as the Model 3 board
 // sees them (the same files, byte for byte, as tools/romtool.py; TECHNICAL 1b
 // and 16). Chips are found by CRC-32 in any zip (any file or zip name; split
-// or merged sets) and laid out by MAME 0.289's tables (tools/romsets.json,
-// built into the program). Ours, MIT.
+// or merged sets) and laid out by the tables the game gives (use_table: MAME
+// 0.289's, read by the game's tools; Cab603's tools/romsets.json). Ours, MIT.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -31,7 +31,13 @@ struct SetStatus {
     bool complete() const { return total && have == total; }
 };
 
-// the sets the program knows, in the table's order (dayto2pe, daytona2, scudplus)
+// the game's table of sets (its romsets.json text; GameModule::romsets()):
+// given once at the start, before anything below; none given, no sets known
+void use_table(const std::string& json);
+// a set's board field in the table as text ("scsi": "c1000000"), "" when absent or null
+std::string board_value(const std::string& set, const std::string& key);
+
+// the sets the program knows, in the table's order (Cab603's: dayto2pe, daytona2, scudplus)
 std::vector<std::string> known_sets();
 std::string description(const std::string& set);
 

@@ -60,7 +60,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     FILE* f = fopen(path.c_str(), "w");
     if (!f) return false;
     fprintf(f, "# Cab603 settings\n");
-    fprintf(f, "# the game played (its saves in a folder of that name): dayto2pe, scudplus\ngame = %s\n", game_set.c_str());
+    fprintf(f, "# the game played: its set (its saves in a folder of that name)\ngame = %s\n", game_set.c_str());
     fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 540, 720, 1080\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
 #ifdef __ANDROID__

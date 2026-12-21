@@ -198,7 +198,7 @@ public:
     // the games whose ROMs are there ({set, title}) and the one played: the main
     // menu's Game row (with two or more), its own Game options
     std::vector<std::pair<std::string, std::string>> games;
-    std::string game = "dayto2pe";
+    std::string game;   // the set shown (the shell sets it)
     std::string pause_note;        // under the pause menu's name (Cab603: a linked race goes on), in capitals
     bool editing() const { return edit_on; }
     // the game's pages: the one shown (-1 none); open one from the main

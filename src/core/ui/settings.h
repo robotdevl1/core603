@@ -47,7 +47,7 @@ struct Settings {
     int steer_speed = 3;       // keyboard steering: full lock in 1/N s (eased, 1..10)
     std::string gpu_driver;    // Android, Adreno: a driver installed in <app>/drivers/ (its folder's name), empty the phone's own (TECHNICAL 17 "Custom GPU drivers")
     Bindings bind;             // key_<action> and pad_<action> lines
-    std::string game_set = "dayto2pe";   // the game played: dayto2pe or scudplus (the main menu's Game)
+    std::string game_set;   // the game played, a set (the main menu's Game); empty: the shell takes the game's first
 
     bool load(const std::string& path, GameLines* game = nullptr);
     bool save(const std::string& path, const GameLines* game = nullptr) const;

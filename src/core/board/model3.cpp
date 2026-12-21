@@ -2,6 +2,7 @@
 // sega/model3.cpp describes it (BSD-3-Clause, R. Belmont, Ville Linde).
 #include "model3.h"
 #include "../platform/fs.h"
+#include "romset_import.h"
 #include "../recomp/jit.h"
 #include "../platform/threads.h"
 #include <condition_variable>
@@ -61,8 +62,11 @@ bool Config::load(const std::string& dir, std::string& err) {
     key_5881 = (key.empty() || key == "null") ? 0 : uint32_t(strtoul(key.c_str(), nullptr, 16));
     rombank2 = json_value(j, "rombank2") == "true";
     music = json_value(j, "music");
-    scsi_base = (step == 0x15 && set != "scud" && set != "scudau" && set != "scuddx" && set != "scuddxo")
-                    ? 0xc1000000 : 0xf9000000;
+    // the 53C810's place, from the set's init in MAME (romsets.json's "scsi"); a folder
+    // made before the field asks the game's table; neither: MAME's usual 0xF9000000
+    std::string scsi = json_value(j, "scsi");
+    if (scsi.empty() || scsi == "null") scsi = roms::board_value(set, "scsi");
+    scsi_base = (scsi.empty() || scsi == "null") ? 0xf9000000 : uint32_t(strtoul(scsi.c_str(), nullptr, 16));
     if (set.empty() || !cpu_hz) { err = dir + "/romset.json: not understood"; return false; }
     return true;
 }

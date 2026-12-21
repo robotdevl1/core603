@@ -29,14 +29,14 @@ namespace m3 {
 
 // What differs between the games, from data/<set>/romset.json (romtool).
 struct Config {
-    std::string set;          // MAME set name: dayto2pe, daytona2, scudplus
+    std::string set;          // MAME set name (the game's table)
     int step = 0x21;          // BCD board step: 0x10, 0x15, 0x20, 0x21
     uint32_t cpu_hz = 166000000;
     uint32_t key_5881 = 0;    // 315-5881 key; 0: no such chip
     bool rombank2 = false;    // the second banked ROM window at 0xC3000000 (Daytona 2)
     std::string music;        // "dsb2" or "dsbz80"
-    uint32_t scsi_base = 0xf9000000; // the 53C810 (Step 1.x): 0xC1000000 on Scud Plus,
-                                     // Le Mans 24, Lost World (MAME's init_*)
+    uint32_t scsi_base = 0xf9000000; // the 53C810 (Step 1.x): romset.json's "scsi" (MAME's
+                                     // init_*: 0xC1000000 on Scud Plus, Le Mans 24, Lost World)
     bool load(const std::string& dir, std::string& err);
 };
 

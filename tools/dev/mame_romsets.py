@@ -80,16 +80,26 @@ def parse(src, name):
     return regions, key
 
 
+def scsi_base(src, init):
+    """Where the set's init function puts the 53C810 (Step 1.x), as hex, or None."""
+    m = re.search(r"void model3_state::%s\(\)\s*\{(.*?)\n\}" % init, src, re.S)
+    if not m:
+        return None
+    a = re.search(r"install_readwrite_handler\((0x[0-9a-f]+),[^;]*scsi_r", m.group(1))
+    return "%08x" % int(a.group(1), 16) if a else None
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ref/mame-src"
     src = open(f"{root}/src/mame/sega/model3.cpp", encoding="utf-8").read()
     out = {"source": "MAME 0.289 src/mame/sega/model3.cpp (BSD-3-Clause)", "sets": {}}
     for name in SETS:
         g = re.search(r"GAME\(\s*\d+,\s*%s,\s*(\w+),[^\"]*\"[^\"]*\",\s*\"([^\"]+)\"" % name, src)
+        init = re.search(r"GAME\(\s*\d+,\s*%s,(?:[^,]*,){3}\s*model3_state,\s*(\w+)," % name, src).group(1)
         regions, key = parse(src, name)
         out["sets"][name] = dict(BOARDS[name], description=g.group(2),
                                  parent=None if g.group(1) == "0" else g.group(1),
-                                 key_5881=key, regions=regions)
+                                 key_5881=key, scsi=scsi_base(src, init), regions=regions)
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")
 

@@ -21,11 +21,6 @@
 #include <memory>
 #include <set>
 
-extern "C" {
-extern const unsigned char romsets_json[];
-extern const size_t romsets_json_size;
-}
-
 namespace m3::roms {
 namespace {
 
@@ -110,13 +105,9 @@ void dump(std::string& out, const J& v, int depth) {
     }
 }
 
-const J& table() {
-    static const J t = [] {
-        Parser ps{(const char*)romsets_json, (const char*)romsets_json + romsets_json_size};
-        return ps.value();
-    }();
-    return t["sets"];
-}
+J g_table;   // the game's table (use_table), read once at the start
+
+const J& table() { return g_table["sets"]; }
 
 const J* set_of(const std::string& name) {
     for (auto& kv : table().o) if (kv.first == name) return &kv.second;
@@ -176,6 +167,16 @@ bool write_file(const std::string& path, const uint8_t* d, size_t n) {
 }
 
 } // namespace
+
+void use_table(const std::string& json) {
+    Parser ps{json.data(), json.data() + json.size()};
+    g_table = ps.value();
+}
+
+std::string board_value(const std::string& set, const std::string& key) {
+    const J* s = set_of(set);
+    return s ? (*s)[key].s : std::string();
+}
 
 std::vector<std::string> known_sets() {
     std::vector<std::string> r;

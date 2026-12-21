@@ -171,12 +171,13 @@ static int import_roms(const std::string& root, const std::vector<std::string>& 
 }
 
 int app::headless(GameModule& game, int argc, char** argv) {
+    m3::roms::use_table(game.romsets());   // the game's sets (the import, the boards' romset.json)
     game.register_looks();   // the sets' logo, font and title picture frames (arcade_look.h)
     struct NoGame : HeadlessGame { ui::LogoBoard logo_board() override { return {}; } };
     static NoGame no_game;
     HeadlessGame* hg = game.headless() ? game.headless() : &no_game;   // the game's part (headless.h)
     const long long sections_from = getenv("M3_SECTIONS_FROM") ? atoll(getenv("M3_SECTIONS_FROM")) : 0;
-    std::string data = "data/dayto2pe", save, out = "out/headless", press_s;
+    std::string data = "data/" + game.sets().at(0).set, save, out = "out/headless", press_s;
     uint64_t mem_every = 0;   // --mem-every N: a memory line every N frames (the memory-growth plan)
     uint64_t frames = 600, shot_every = 0, trace_from = 0, trace_count = 0;
     std::set<uint64_t> shots;

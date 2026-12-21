@@ -82,6 +82,7 @@ public:
     virtual std::string version() const = 0;
     virtual std::vector<GameSet> sets() const = 0;         // the menu's games, in order (made or not)
     virtual std::vector<std::string> prepare_sets() const = 0;   // every set PREPARE looks at, in order
+    virtual std::string romsets() const = 0;               // its table of sets (romsets.json's text: roms::use_table)
     virtual std::string window_title(const std::string& set) const = 0;
     virtual std::string roms_title(const std::string& set) const = 0;   // the ROMs screen's row
     virtual std::string roms_hint(const std::string& set) const = 0;    // after it when missing ("(scud.zip?)")
