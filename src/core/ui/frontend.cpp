@@ -1534,7 +1534,11 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
                             : screen == CONTROLS ? "CONTROLS" : is_page(screen) ? game_page(screen).caps : screen == ROMS ? "ROMS" : "CREDITS";
         const float tw = c.game_measure(GAME_BIG, t), th = c.game_line_h(GAME_BIG);
         const float ty = std::round(band + sq - th * 0.5f);
-        c.rect(W * 0.5f - tw * 0.5f - 24 * s, ty - 6 * s, tw + 48 * s, th + 12 * s, Color(0, 0, 0, 0.85f * alpha));
+        // (a game's own band: a pill, its ends half circles)
+        const float bh = th + 12 * s;
+        const bool pill = own_look && !own_look->menu_band.empty();
+        c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
+               Color(0, 0, 0, 0.85f * alpha), pill ? bh * 0.5f : 0.0f);
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
         if (base == PAUSE && !pause_note.empty()) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, pause_note, AMBER.alpha(alpha), CENTER);
     }

@@ -303,7 +303,8 @@ row's bar, left to right, the right at half the alpha) and
 Controls columns at 0.54 / 0.73 of the panel, not 0.48 / 0.74). With
 `menu_edge` set the Settings' "Menu colour" row is not shown (the GPU
 driver rows still follow its place). `FrontEnd::draw` takes the look of
-the set shown (`own_look`) each frame. Defaults: nothing changes (Cab603
+the set shown (`own_look`) each frame. With `menu_band` the black box behind the page's
+name is a pill (its ends half circles). Defaults: nothing changes (Cab603
 sets none: its menus as before). Reel603 uses them (its TECHNICAL 13).
 
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
