@@ -4,7 +4,7 @@
 """A virtual racing wheel (Linux uinput) driven by a timeline, for testing
 the program's wheel support without one (TECHNICAL 9b4).
 
-  vwheel.py --press "1-2:steer=0.5,3-4:gas,5:up" -- build/cab603 ARGS...
+  vwheel.py --press "1-2:steer=0.5,3-4:gas,5:up" -- build/<program> ARGS...
 
 Laid out as common wheels show on Linux (as a joystick, not a gamepad):
   jaxis0  steering, 0..65535, the middle 32768
@@ -31,6 +31,13 @@ effect whose last one is less than 40 ms old is refused (EAGAIN, logged as
 "refused") until the wheel would have answered; TECHNICAL 9c7.
 """
 import argparse, fcntl, os, select, struct, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import game_conf
+
+# the device's name, as settings bind it: "<NAME> virtual wheel" (NAME from
+# the game's core603.conf; Cab603's: "Cab603 virtual wheel")
+WHEEL_NAME = (game_conf.load(required=False).get("NAME") or "core603") + " virtual wheel"
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y = 0, 1, 2, 5, 0x10, 0x11
@@ -71,7 +78,7 @@ class Wheel:
         for a, (lo, hi) in AXES.items():
             fcntl.ioctl(self.fd, UI_SET_ABSBIT, a)
             absmin[a], absmax[a] = lo, hi
-        dev = struct.pack("80sHHHHI", b"Cab603 virtual wheel", 3, vid, pid, 1, 16 if ff else 0)
+        dev = struct.pack("80sHHHHI", WHEEL_NAME.encode()[:79], 3, vid, pid, 1, 16 if ff else 0)
         dev += struct.pack("64i", *absmax) + struct.pack("64i", *absmin)
         dev += struct.pack("64i", *([0] * 64)) * 2
         os.write(self.fd, dev)

@@ -1,6 +1,6 @@
 -- MAME: write sampled bytes of every memory region, "tag offset byte" per
 -- line, to $SAMPLES_OUT: the first and last byte and pseudo-random offsets
--- (read by tools/dev/check_regions.py).
+-- (read by core603's tools/dev/check_regions.py).
 local out=os.getenv("SAMPLES_OUT"); local N=50000
 local done=false
 emu.register_frame_done(function()

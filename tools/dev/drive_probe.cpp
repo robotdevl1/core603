@@ -5,9 +5,10 @@
 // race mode, then sends one command and prints what the program does with
 // the motor (TECHNICAL 9c3). A developer's tool; build:
 //   gcc -O2 -c build/_deps/z80core-src/z80.c -o build/z80_probe.o
-//   g++ -O2 -std=c++17 -Isrc/core/board -Ibuild/_deps/z80core-src tools/dev/drive_probe.cpp \
-//       src/core/board/drive_board.cpp build/z80_probe.o -o build/drive_probe
-//   build/drive_probe data/dayto2pe [WHEEL] [CMD...]   (no CMD: every 0x00-0xAF)
+//   g++ -O2 -std=c++17 -Icore/src/core/board -Ibuild/_deps/z80core-src core/tools/dev/drive_probe.cpp \
+//       core/src/core/board/drive_board.cpp build/z80_probe.o -o build/drive_probe
+//   build/drive_probe data/<set> [WHEEL] [CMD...]   (no CMD: every 0x00-0xAF)
+// (from a game's folder, its core603 in core/, after its build)
 #include "drive_board.h"
 #include <cstdio>
 #include <cstdlib>

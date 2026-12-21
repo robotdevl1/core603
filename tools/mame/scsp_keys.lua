@@ -1,5 +1,5 @@
 -- Our tool: log the sound board's SCSP key-ons in MAME, to compare with
--- cab603_headless's M3_SCSP_LOG. A write tap on the sound 68000's bus keeps
+-- the headless tool's M3_SCSP_LOG. A write tap on the sound 68000's bus keeps
 -- each slot's registers as written; a write with KYONEX (register 0 bit 12)
 -- prints, for every slot of that chip with KYONB set, its 16 registers.
 --   SCSP_UNTIL=seconds   stop logging after this machine time (default 20)

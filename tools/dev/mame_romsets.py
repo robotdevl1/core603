@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Developer tool: read the ROM tables of MAME's Model 3 driver into
-tools/romsets.json (what tools/romtool.py and, later, the program's ROM
-import use). Not needed by players.
+the game's table (core603.conf's ROMSETS: what core603's tools/romtool.py
+and the program's ROM import use), for the sets core603.conf's SETS names. Not needed by players.
 
 The tables are facts about the boards (chip names, CRC-32s, sizes, where
 each chip loads and how), as listed in MAME 0.289's src/mame/sega/model3.cpp
 (BSD-3-Clause, R. Belmont, Ville Linde and others), plus each set's 315-5881
 key. No ROM data is read or written.
 
-Usage: tools/dev/mame_romsets.py [ref/mame-src] > tools/romsets.json
+Usage: core/tools/dev/mame_romsets.py [ref/mame-src] > tools/romsets.json
+       (from the game's folder; the output where its ROMSETS says)
 """
-import json, re, sys
+import json, os, re, sys
 
-SETS = ["dayto2pe", "daytona2", "scudplus"]
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import game_conf
 
 # MAME's load macros as (bytes per group, reverse each group, bytes skipped
 # after each group) = ROMX_LOAD's ROM_GROUP*, ROM_REVERSE, ROM_SKIP.
@@ -23,7 +25,8 @@ METHODS = {
     "ROM_LOAD_VROM": (2, False, 14),     # model3.cpp: ROM_GROUPWORD | ROM_SKIP(14)
 }
 
-# The driver's machine config and init for each set (model3.cpp GAME lines),
+# The driver's machine config and init for the sets known here (a game's
+# SETS must be among them; add a set's line from model3.cpp's GAME lines) (model3.cpp GAME lines),
 # put in our terms: board step, sound boards.
 BOARDS = {
     "dayto2pe": {"step": "2.1", "cpu_mhz": 166, "security": "315-5881",
@@ -93,7 +96,10 @@ def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ref/mame-src"
     src = open(f"{root}/src/mame/sega/model3.cpp", encoding="utf-8").read()
     out = {"source": "MAME 0.289 src/mame/sega/model3.cpp (BSD-3-Clause)", "sets": {}}
-    for name in SETS:
+    sets = game_conf.sets(game_conf.load())
+    for name in sets:
+        if name not in BOARDS:
+            sys.exit(f"{name}: not in BOARDS (mame_romsets.py): add its line")
         g = re.search(r"GAME\(\s*\d+,\s*%s,\s*(\w+),[^\"]*\"[^\"]*\",\s*\"([^\"]+)\"" % name, src)
         init = re.search(r"GAME\(\s*\d+,\s*%s,(?:[^,]*,){3}\s*model3_state,\s*(\w+)," % name, src).group(1)
         regions, key = parse(src, name)

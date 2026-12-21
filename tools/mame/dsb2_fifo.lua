@@ -1,6 +1,6 @@
 -- Our tool: log the DSB2's MPEG FIFO bytes (0xE00003) and its system
 -- control (0xD00001) in MAME, with the machine time, to compare with
--- cab603_headless's M3_LOG_DSB; and the bytes its program reads from the
+-- the headless tool's M3_LOG_DSB; and the bytes its program reads from the
 -- i8251 (0xC00000-3).   DSB_UNTIL=seconds (default 20)
 local untilt = tonumber(os.getenv("DSB_UNTIL") or "20")
 local space = manager.machine.devices[":dsb2:mpegcpu"].spaces["program"]

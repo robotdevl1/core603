@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Developer check: tools/romtool.py's memories against MAME's own.
+"""Developer check: core603's tools/romtool.py's memories against MAME's own.
 
-Runs MAME on each set with tools/mame/region_samples.lua (50,000 sampled
+Runs MAME on each set of the game's table with tools/mame/region_samples.lua (50,000 sampled
 bytes of every region), compares them with romtool's regions, and checks
 the fast VROM interleave against MAME's interleave_vroms loop on 200,000
-groups. Needs MAME and ref/roms (CLAUDE.md).
+groups. Needs MAME and ref/roms (the game's zips also in roms/).
 
-Usage: tools/dev/check_regions.py [SET ...]   (from the project folder)
+Usage: core/tools/dev/check_regions.py [SET ...]   (from the game's folder)
 """
 import collections, os, random, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import romtool
 
+SAMPLES_LUA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mame", "region_samples.lua")
 ZIPS = [os.path.join("roms", z) for z in os.listdir("roms") if z.endswith(".zip")]
 
 
@@ -21,14 +22,14 @@ def mame_samples(name, tmp):
     subprocess.run(["mame", name, "-rompath", "ref/roms", "-video", "none", "-sound", "none",
                     "-nothrottle", "-seconds_to_run", "1", "-cfg_directory", tmp,
                     "-nvram_directory", tmp, "-noplugins",
-                    "-autoboot_script", "tools/mame/region_samples.lua"],
+                    "-autoboot_script", SAMPLES_LUA],
                    env=dict(os.environ, SAMPLES_OUT=out), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=300)
     return out
 
 
 def main():
-    table = romtool.load_table()
+    table = romtool.load_table(None)
     ok = True
     with tempfile.TemporaryDirectory() as tmp:
         for name in sys.argv[1:] or list(table):

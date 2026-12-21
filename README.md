@@ -61,7 +61,11 @@ is an app template a game fills (`-Pgame.dir`).
 (`romtool.py`) and the hardware tools (`tools/dev/`: `fn.py` one routine of
 a game's program and its callers, `jit_exact.sh` the recompiler against the
 interpreter, `win_check.sh` Windows under Wine against Linux,
-`mem_matrix.sh`, `check_sharing.py`, ...; `tools/mame/` MAME scripts). They
+`mem_matrix.sh`, `check_sharing.py`, `check_regions.py` the import against
+MAME's memories, `mame_romsets.py` a game's ROM table from MAME's driver,
+`vpad.py` / `vwheel.py` virtual pads and wheels, ...; `tools/mame/` MAME
+scripts: `shots.lua` snapshots with timed inputs, `trace.lua`, sound and
+UART logs). They
 are run from a game's folder and read what they need of it from its
 `core603.conf`: shell lines `KEY=value` (`tools/game_conf.py` reads them for
 Python, `tools/game_conf.sh` for bash). For example, a game with one set:

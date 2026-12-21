@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Developer check (Cab603's stage 12, docs/SHARING.md): no game bytes in what is shared.
+"""Developer check (a game's docs/SHARING.md): no game bytes in what is shared.
 
 1. Pieces of every made game file (data/<set>/*.bin: 32 bytes at every 4 KB,
    only pieces with more than 8 distinct byte values, not counting runs) looked for at every

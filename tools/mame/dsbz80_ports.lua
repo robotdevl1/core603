@@ -1,7 +1,8 @@
 -- Our tool: log the DSBZ80's MPEG port writes (0xE0-0xE9) and the bytes its
 -- Z80 reads from the i8251 (0xF0) in MAME, with the machine time, to compare
--- with cab603_headless's M3_LOG_DSB (Scud Race). Inputs as shots.lua (PRESS=...).
-dofile(os.getenv("SHOTS_LUA") or "../tools/mame/shots.lua")
+-- with the headless tool's M3_LOG_DSB (a Step 1.x game). Inputs as shots.lua (PRESS=...).
+local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
+dofile(os.getenv("SHOTS_LUA") or here .. "shots.lua")
 local io = manager.machine.devices[":dsbz80:mpegcpu"].spaces["io"]
 dsbz_wtap = io:install_write_tap(0xe0, 0xe9, "dsbzw", function(offset, data, mask)
     if offset ~= 0xe8 then

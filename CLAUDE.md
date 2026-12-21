@@ -45,7 +45,8 @@ finding about the core is written there.
   `core603.conf` (README "The tools"; `tools/game_conf.py` / `.sh`): no set
   or program name of a game in them. Done for the build scripts, `romtool.py`,
   `fn.py`, `jit_exact.sh`, `mem_matrix.sh`, `win_check.sh`, `crom_touch.py`,
-  `check_sharing.py`, `version.cmake` (2026-12-21); the rest of `tools/dev/`
-  and `tools/mame/` still name Cab603's sets in places (and Cab603 still
-  keeps its own copies of those).
+  `check_sharing.py`, `version.cmake`, then the rest of `tools/dev/`
+  (`mame_romsets.py` takes `SETS`, `BOARDS` holds the Model 3 sets it knows)
+  and `tools/mame/` (2026-12-21; scripts tied to one game's program, its RAM
+  or its menus' pixels, stay with the game: Cab603's `tools/mame/`).
 - CI builds Linux only; Windows and Android builds of a small test app later.

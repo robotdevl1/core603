@@ -1,4 +1,4 @@
--- MAME snapshots for comparison with bass_headless.
+-- MAME snapshots for comparison with the headless tool's.
 --   SHOT_EVERY=N SHOT_FROM=F     a snapshot every N frames from F
 --   SHOTS=a,b,c                  snapshots at these frames
 --   PRESS="2000-2005:IN0:Coin 1,2100-2105:IN0:1 Player Start"
