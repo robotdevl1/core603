@@ -115,11 +115,21 @@ bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::
     gpu.read_back(big);
     gpu.set_output(was);
     if (big.size() != size_t(rs.width) * rs.height) return false;
-    // cut: the top kept, across centred at centre_x (clamped to the picture)
-    const int x0 = std::clamp(int(std::lround(rs.width * centre_x - w * 0.5)), 0, rs.width - w);
+    // cut: the top kept, across centred at centre_x (clamped to the picture;
+    // mirrored: centre_x is in the mirrored picture)
+    const ArcadeLook& look = arcade_look(set);
+    const float cx = look.title_mirror ? 1.0f - centre_x : centre_x;
+    const int x0 = std::clamp(int(std::lround(rs.width * cx - w * 0.5)), 0, rs.width - w);
     rgba.resize(size_t(w) * h);
-    for (int y = 0; y < h; y++) memcpy(&rgba[size_t(y) * w], &big[size_t(y) * rs.width + x0], size_t(w) * 4);
+    for (int y = 0; y < h; y++) {
+        memcpy(&rgba[size_t(y) * w], &big[size_t(y) * rs.width + x0], size_t(w) * 4);
+        if (look.title_mirror) std::reverse(rgba.begin() + ptrdiff_t(y) * w, rgba.begin() + ptrdiff_t(y + 1) * w);
+    }
     for (auto& p : rgba) p |= 0xff000000u;
+    if (look.title_finish) {
+        look.title_finish(rgba, w, h, sheet0, sheet1);
+        for (auto& p : rgba) p |= 0xff000000u;
+    }
     return true;
 }
 

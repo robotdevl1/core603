@@ -268,14 +268,20 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
     uint64_t title_at = title_frame(board->cfg.set);
     if (const char* e = getenv("M3_TITLE_FRAME")) title_at = strtoull(e, nullptr, 10);   // to choose one (once a run)
     bool pieces_sent = false;
-    for (uint64_t f = 1; f <= at; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
+    // run to the logo's frame, or on to a later title frame (Get Bass's comes
+    // after its logo): a tile logo is taken at its own frame on the way
+    const uint64_t end = std::max(at, title_at);
+    bool tile_ok = false;
+    for (uint64_t f = 1; f <= end; f++) {   // frames since this power on (the window counts from 1 after its run_frame)
         board->inputs = m3::Inputs{};
         board->run_frame();
-        if (frame) frame(f, at);
+        if (frame) frame(f, end);
+        if (f == at && !is3d) tile_ok = tile_logo(*board, out.rgba, out.w, out.h);
+        if (f == at && is3d) { out.sheet0 = board->real3d.texture_ram[0]; out.sheet1 = board->real3d.texture_ram[1]; }
         // the game's font: in the tile RAM through the attract's race, gone by the title (4400)
         if (f == GAME_FONT_FRAME && has_game_font(board->cfg.set) && !make_game_font(*board, out.font)) out.font.clear();
         if (board->frame_3d_ready) {   // (Scud's logo is tile layers: its 3D only for the title picture)
-            if (is3d && f + 8 >= at) scene->build(board->real3d);   // only the last few: the title's
+            if (is3d && f + 8 >= at && f <= at) scene->build(board->real3d);   // only the last few: the title's
             if (title_at && f >= title_at && !out.title) {    // the title picture's frame (the first drawn from it on)
                 out.title = std::make_shared<m3::Scene>();
                 out.title->build(board->real3d);
@@ -290,13 +296,11 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
     if (pieces && !pieces_sent) pieces(out);   // (a title frame not drawn: what there is)
     if (has_game_font(board->cfg.set) && out.font.empty()) fprintf(stderr, "font: %s: not seen in the tile RAM\n", board->cfg.set.c_str());
     if (!is3d) {
-        if (tile_logo(*board, out.rgba, out.w, out.h)) return true;
+        if (tile_ok) return true;
         err = "the title screen was not seen";
         return false;
     }
-    out.scene = scene;
-    out.sheet0 = board->real3d.texture_ram[0];
-    out.sheet1 = board->real3d.texture_ram[1];
+    out.scene = scene;   // its sheets: taken at the logo's frame (above)
     return true;
 }
 

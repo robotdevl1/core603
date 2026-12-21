@@ -234,6 +234,21 @@ another shape (layer 1 the logo, layer 2 a white border behind it), so
 calls it when set, else `make_tile_logo`. Used by `run_to_logo` (the
 window's PREPARE) and the headless `--logo`. Cab603 sets none: unchanged.
 
+### 2i. A title picture after the logo, mirrored, finished by the game (2026-12-21; `ui/arcade_look.h`, `ui/logo.cpp`, `ui/title_picture.cpp`)
+
+Get Bass's title picture is the tutorial's frame 10816, after its logo's
+frame (4680); Cab603's titles (1970, 1990) come before their logos (4300,
+4400). `run_to_logo` now runs to the later of the two: a tile logo is
+taken at its own frame on the way, a 3D logo's scene and sheets there too
+(before, both were taken after the loop, at the logo's frame). `ArcadeLook`
+gains `title_mirror` (the cut picture mirrored; `title_centre_x` then in
+the mirrored picture) and `title_finish` (the game's own pass on the cut
+picture, given the title's texture sheets: Get Bass paints its plain
+backdrop). Checked: core603_tests; Cab603 built against this core, its
+`--arcade-pieces` title.png and font.png for dayto2pe and scudplus
+byte-equal with its build before; Get Bass's logo made by the window's
+PREPARE byte-equal with the one before.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

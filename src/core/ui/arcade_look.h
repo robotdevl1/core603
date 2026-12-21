@@ -21,6 +21,12 @@ struct ArcadeLook {
     uint64_t title_frame = 0;     // the attract's frame for the title picture (title_picture.h); 0: none
     float title_centre_x = 0.5f;  // the title picture's crop: centred across at this fraction of its width
     bool title_plain = false;     // the title picture drawn without bloom, in the arcade's lighting
+    bool title_mirror = false;    // the title picture mirrored left to right (title_centre_x is then in the mirrored picture)
+    // the game's own finish on the title picture once it is drawn, cut and
+    // mirrored (rgba 0xAABBGGRR, w x h; the title's texture sheets, 2048x1024
+    // 16-bit texels each); empty: none
+    std::function<void(std::vector<uint32_t>& rgba, int w, int h, const std::vector<uint16_t>& sheet0,
+                       const std::vector<uint16_t>& sheet1)> title_finish;
     // a tile-layer logo made the game's own way from the board at logo_frame
     // (rgba 0xAABBGGRR, w x h; false: not on the screen); empty: the
     // core's make_tile_logo (logo.h)
