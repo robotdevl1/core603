@@ -59,7 +59,37 @@
 
 namespace {
 
-void usage(const app::GameModule& game) {
+// a game's own cabinet (GameModule::actions): its keys from its action table
+void usage_own_keys(const ui::ActionSet& set) {
+    printf("  keys (change them in the menu's Controls, kept in SAVE/settings.ini):\n");
+    for (size_t sec = 0; sec < set.sections.size(); sec++) {
+        std::string line = "    " + set.sections[sec] + ":";
+        for (const ui::ActionDef& d : set.actions) {
+            if (d.section != (int)sec || !d.key || !*d.key) continue;
+            std::string item = std::string(" ") + d.label + " = " + d.key + ",";
+            if (line.size() + item.size() > 100) { printf("%s\n", line.c_str()); line = "     "; }
+            line += item;
+        }
+        if (line.back() == ',') line.pop_back();
+        printf("%s\n", line.c_str());
+    }
+    printf("    fixed: Esc pause menu, F9 widescreen on/off, F10 state dump (SAVE/dumps/), F11 fullscreen,\n"
+           "    F12 picture. Pads: as the Controls page lists them; Start held = pause menu\n");
+}
+
+void usage(const app::GameModule& game, const ui::ActionSet* own) {
+    if (own) {
+        printf("%s [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--no-menu] [--frames N]\n"
+               "   [--press SCRIPT] [--press-menu SCRIPT] [--shot-at F,F..] [--shot-dir DIR] [--unthrottled] [--controllers]\n"
+               "   [--mame-tint]  (textures take their polygon's colour by MAME's rule, not Supermodel's: every textured polygon)\n"
+               "   (--size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
+               "    without the menu, inputs as %s, frames as fast as they run;\n"
+               "    --controllers: list the pads and joysticks connected)\n",
+               game.program_text().program.c_str(), game.program_text().headless.c_str());
+        usage_own_keys(*own);
+        printf("%s", game.usage().c_str());
+        return;
+    }
     printf("%s [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--no-menu] [--frames N]\n"
            "   [--press SCRIPT] [--press-menu SCRIPT] [--shot-at F,F..] [--shot-dir DIR] [--unthrottled] [--controllers]\n"
            "   [--mame-tint]  (textures take their polygon's colour by MAME's rule, not Supermodel's: every textured polygon)\n"
@@ -133,9 +163,9 @@ int run(GameModule& module, int argc, char** argv) {
         else if (a == "--shot-dir") shot_dir = next();
         else if (a == "--controllers") list_pads = true;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule, not Supermodel's (TECHNICAL.md 5 "Decals")
-        else if (a == "--help" || a == "-h") { usage(module); return 0; }
+        else if (a == "--help" || a == "-h") { usage(module, module.actions()); return 0; }
         else if (module.arg(a, next)) {}   // the game's own
-        else { fprintf(stderr, "unknown option %s\n", a.c_str()); usage(module); return 2; }
+        else { fprintf(stderr, "unknown option %s\n", a.c_str()); usage(module, module.actions()); return 2; }
     }
     plat::pin_thread(plat::parse_cpus(getenv("M3_MAIN_CPU")));   // the window's thread: menus, pictures (a test switch)
 

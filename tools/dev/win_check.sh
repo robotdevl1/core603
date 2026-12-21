@@ -1,12 +1,13 @@
 #!/bin/bash
 # The Windows build checked under Wine against the Linux build (Cab603's TECHNICAL 16).
 # Run from a game's folder (core603.conf: PROGRAM, HEADLESS, SETS and the first's
-# EEPROM, RACE). Needs build/ (Linux) and build-win/ (core/tools/build_windows.sh),
+# EEPROM, RACE; LINUX_BUILD, default build). Needs build/ (Linux) and build-win/ (core/tools/build_windows.sh),
 # wine, roms/.
 #   core/tools/dev/win_check.sh [import|race|jit|kept|window|all]   (default all)
 # Prints one line a check: same / DIFFERENT; work in out/win/.
 . "$(dirname "$0")/../game_conf.sh"
 H=${HEADLESS:-core603_headless}; PROG=${PROGRAM:-core603}
+LIN=${LINUX_BUILD:-build}   # the Linux build folder (core603.conf)
 SET1=${SETS%% *}; EE=$(game_eeprom $SET1)
 W=out/win; mkdir -p $W
 export WINEDEBUG=-all
@@ -21,7 +22,7 @@ race() {   # $1 name, rest: env; a race to 3600, shots every 600, both builds
         rm -rf $W/$n-$b; mkdir -p $W/$n-$b/s
         if [ -n "$EE" ]; then cp "$EE" $W/$n-$b/s/eeprom.bin; fi
     done
-    env "$@" build/$H --frames 3600 --shot-every 600 --out $W/$n-lin --save $W/$n-lin/s --no-sound --press $P > $W/$n-lin.log 2>&1
+    env "$@" $LIN/$H --frames 3600 --shot-every 600 --out $W/$n-lin --save $W/$n-lin/s --no-sound --press $P > $W/$n-lin.log 2>&1
     env "$@" timeout 1800 wine build-win/$H.exe --frames 3600 --shot-every 600 --out $W/$n-win --save $W/$n-win/s --no-sound --press $P > $W/$n-win.log 2>&1
     for f in $W/$n-lin/f*.png; do same "$f" "$W/$n-win/$(basename $f)" "$n $(basename $f)"; done
     same $W/$n-lin/s/eeprom.bin $W/$n-win/s/eeprom.bin "$n eeprom"
