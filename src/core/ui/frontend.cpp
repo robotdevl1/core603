@@ -34,16 +34,12 @@ const char* const WIDE_HELP = "The 3D fills a wide screen; the HUD keeps the arc
 const char* const DEVICE = "computer";
 #endif
 const float OUT_PLAY = 0.7f, OUT_QUIT = 0.35f, TITLE_DUR = 0.9f;
-// Scud Race's courses by its index (scud_graft, course_pictures) and the
-// order its own select shows them in, left to right
-const char* const SCUD_COURSE_NAMES[5] = {"BEGINNER DAY", "MEDIUM", "BEGINNER NIGHT", "EXPERT", "SUPER BEGINNER"};
-const int SCUD_COURSE_ORDER[5] = {4, 0, 2, 1, 3};
 }
 
 const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     static const std::vector<Item> main_items = {
         {"Play", PLAY_HELP, BUTTON, PLAY},
-        {"Link play", "Race other PCs on your network, a cabinet each: host a race or join one.", BUTTON, OPEN_LINK},
+        {"", "", SLOT, NONE, int(GameRows::Slot::Main)},   // the game's (Cab603: Link play)
         {"Settings", "Display and sound.", BUTTON, OPEN_SETTINGS},
         {"Game options", "The arcade's own settings: race, laps, difficulty, free play, region, the announcer.", BUTTON, OPEN_ARCADE},
         {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
@@ -121,12 +117,14 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         // Play's line: free play (the default) or a coin first
         const bool free = rows && rows->free_play(game);
         const int at = rows && games.size() > 1 ? rows->chosen(game, games) : -1;
-        int key = int(games.size()) | int(free) << 8 | (at + 1) << 9;
+        int key = int(games.size()) | int(free) << 8 | (at + 1) << 9 | (rows ? rows->rows_key(game, games) : 0) << 16;
         if (key == main_key && game == main_set) return main_dyn;
         main_key = key;
         main_set = game;
         main_dyn.clear();
-        for (const Item& i : main_items) {
+        std::vector<Item> expanded;
+        expand(main_items, game, expanded);
+        for (const Item& i : expanded) {
             if (i.id == PLAY && games.size() > 1 && rows) {
                 const auto ch = rows->choices(games);
                 const std::string help = at >= 0 && at < int(ch.size()) ? ch[size_t(at)].help : std::string();
@@ -169,8 +167,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         if (arcade_dyn.empty()) arcade_dyn = back_only;
         return arcade_dyn;
     }
-    case LINK: case LOBBY: case ROMS: case PREPARE: return link_items;
-    default: return back_only;
+    case ROMS: case PREPARE: return live_items;
+    default: return is_page(scr) && scr == screen ? live_items : back_only;
     }
 }
 
@@ -184,7 +182,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
         rows->rows(GameRows::Slot(i.action), set, games, g);
         for (const GameRow& r : g) {
             if (r.id < 0) out.push_back({r.label, r.hint, BUTTON, BACK});
-            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id});
+            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
         }
     }
 }
@@ -223,21 +221,13 @@ void FrontEnd::show_pause() {
     out_t = -1;
 }
 
-void FrontEnd::show_courses(float seconds) {
+void FrontEnd::show_screen(GameScreen* gs) {
     pause_mode = false;
     stack.clear();
-    go(COURSES, false);
+    game_screen = gs;
+    go(OWN_SCREEN, false);
     title_out = -1;
     out_t = -1;
-    course_pos = 1;   // BEGINNER DAY (the maintainer, 2026-12-15): the wheel centred, the timeout's pick if nothing moves
-    course = SCUD_COURSE_ORDER[course_pos];
-    course_time = seconds;
-    wheel_seen = wheel_on = false;
-    wheel_pos = -1;
-    course_held = false;
-    course_start = course_start_shown = course_mirror = false;
-    course_preparing = -1;
-    preparing_other = false;
 }
 
 void FrontEnd::show_roms(bool first) {
@@ -279,7 +269,7 @@ void FrontEnd::go(Screen s, bool push) {
     screen = s;
     t_screen = 0;
     edit_on = false;
-    if (on_link_screens() || s == ROMS || s == PREPARE) rebuild_link();
+    if (is_page(s) || s == ROMS || s == PREPARE) rebuild_live();
     sel = first_selectable(0, 1);
     hl_y = -1;
     item_anim.assign(items().size(), 0.0f);
@@ -296,7 +286,8 @@ std::vector<FrontEnd::Screen> FrontEnd::pages() const {
     std::vector<Screen> v;
     if (stack[0] == PAUSE) v = {SETTINGS, ARCADE, CONTROLS};
     else {
-        v.push_back(LINK);
+        for (int p = 0; rows && p < rows->page_count(); p++)   // the game's tabs first
+            if (rows->page(p).tab && rows->page(p).parent < 0) v.push_back(Screen(GAME_PAGE + p));
         for (Screen p : {SETTINGS, ARCADE, CONTROLS, ROMS, CREDITS}) v.push_back(p);
     }
     if (std::find(v.begin(), v.end(), screen) == v.end()) return {};
@@ -309,14 +300,17 @@ void FrontEnd::step_page(int dir) {
     int n = int(v.size());
     int i = int(std::find(v.begin(), v.end(), screen) - v.begin());
     Screen to = v[size_t(((i + dir) % n + n) % n)];
-    if (to == LINK) notice.clear();
-    go(to, false);   // the stack keeps the main menu: Back goes there, to this page's row
+    go(to, false);
+    if (is_page(to) && rows) { rows->page_shown(int(to) - GAME_PAGE); rebuild_live(); }   // the stack keeps the main menu: Back goes there, to this page's row
 }
 
 
 void FrontEnd::back() {
-    if (screen == PAUSE) { out_req = Request::Resume; out_t = 0; return; }
-    if (screen == LOBBY) pending = Request::LinkLeave;
+    if (screen == PAUSE) { start_out(Request::Resume, 0.12f, false); return; }
+    if (is_page(screen) && rows) {
+        const Request r = rows->page_back(int(screen) - GAME_PAGE);
+        if (r != Request::None) pending = r;
+    }
     if (screen == ROMS && roms_first) return;   // nowhere to go back to
     if (screen == PREPARE) { leave_prepare(); pending = Request::PrepareLeft; return; }   // Back: on in the background
     if (screen == MAIN) { // Back on the main menu moves to Quit
@@ -329,9 +323,43 @@ void FrontEnd::back() {
     Screen from = screen;
     go(prev, false);
     // come back to the item that opened the screen
-    Id want = from == LINK ? OPEN_LINK : from == LOBBY ? LINK_HOST : from == SETTINGS ? OPEN_SETTINGS : from == CONTROLS ? OPEN_CONTROLS : from == ARCADE ? OPEN_ARCADE : from == ROMS ? OPEN_ROMS : OPEN_CREDITS;
+    if (is_page(from)) {
+        const int want = game_page(from).opener;
+        for (size_t i = 0; i < items().size(); i++)
+            if (items()[i].id == GAME_OWN && items()[i].game_id == want) sel = int(i);
+        return;
+    }
+    Id want = from == SETTINGS ? OPEN_SETTINGS : from == CONTROLS ? OPEN_CONTROLS : from == ARCADE ? OPEN_ARCADE : from == ROMS ? OPEN_ROMS : OPEN_CREDITS;
     for (size_t i = 0; i < items().size(); i++)
         if (items()[i].id == want) sel = int(i);
+}
+
+FrontEnd::Screen FrontEnd::root_page(Screen s) const {
+    for (int n = 0; n < 8 && is_page(s); n++) {
+        const int parent = game_page(s).parent;
+        if (parent < 0) return s;
+        s = Screen(GAME_PAGE + parent);
+    }
+    return s;
+}
+
+bool FrontEnd::opens(const Item& row, Screen p) const {
+    if (is_page(p)) return row.id == GAME_OWN && row.game_id == game_page(root_page(p)).opener;
+    switch (p) {
+    case SETTINGS: return row.id == OPEN_SETTINGS;
+    case ARCADE: return row.id == OPEN_ARCADE;
+    case CONTROLS: return row.id == OPEN_CONTROLS;
+    case ROMS: return row.id == OPEN_ROMS;
+    case CREDITS: return row.id == OPEN_CREDITS;
+    default: return false;
+    }
+}
+
+void FrontEnd::start_out(Request r, float dur, bool music) {
+    out_req = r;
+    out_t = 0;
+    out_dur = dur;
+    out_music = music;
 }
 
 int FrontEnd::first_selectable(int from, int dir) const {
@@ -346,7 +374,11 @@ int FrontEnd::first_selectable(int from, int dir) const {
 
 std::string FrontEnd::value_text(const Item& it) const {
     switch (it.id) {
-    case GAME_OWN: return rows ? rows->value_text(game, it.game_id, it.action) : std::string();
+    case GAME_OWN: {
+        if (!rows) return std::string();
+        if (it.kind == EDIT) { const std::string* t = rows->edit_text(it.game_id); return t ? *t : std::string(); }
+        return rows->value_text(game, it.game_id, it.action);
+    }
     case VOLUME: return std::to_string(settings->volume);
     case MUSIC_VOLUME: return std::to_string(settings->music_volume);
     case SFX_VOLUME: return std::to_string(settings->sfx_volume);
@@ -372,7 +404,6 @@ std::string FrontEnd::value_text(const Item& it) const {
         static const char* names[] = {"Yellow", "Blue", "Red"};
         return names[std::clamp(settings->menu_colour, 0, 2)];
     }
-    case LINK_ADDRESS: return rows ? rows->link_address() : std::string();
     case GAME: {
         if (rows) {
             const auto ch = rows->choices(games);
@@ -402,15 +433,14 @@ bool FrontEnd::toggle_value(const Item& it) const {
 
 Request FrontEnd::activate(const Item& it, int dir, float mx) {
     switch (it.id) {
-    case PLAY: out_req = Request::Play; out_t = 0; return Request::None;
-    case QUIT: out_req = Request::Quit; out_t = 0; return Request::None;
-    case QUIT_TO_MENU: out_req = Request::QuitToMenu; out_t = 0; return Request::None;
-    case RESUME: out_req = Request::Resume; out_t = 0; return Request::None;
+    case PLAY: start_out(Request::Play, OUT_PLAY, true); return Request::None;
+    case QUIT: start_out(Request::Quit, OUT_QUIT, true); return Request::None;
+    case QUIT_TO_MENU: start_out(Request::QuitToMenu, OUT_QUIT, false); return Request::None;
+    case RESUME: start_out(Request::Resume, 0.12f, false); return Request::None;
     case OPEN_SETTINGS: go(SETTINGS); return Request::None;
     case OPEN_CONTROLS: go(CONTROLS); return Request::None;
     case OPEN_CREDITS: go(CREDITS); return Request::None;
     case OPEN_ARCADE: go(ARCADE); return Request::None;
-    case OPEN_LINK: notice.clear(); go(LINK); return Request::None;
     case OPEN_ROMS: roms_first = false; go(ROMS); return Request::None;
     case ROMS_CHOOSE: return roms.busy ? Request::None : Request::RomsChoose;
     case GPU_INSTALL: return Request::DriverInstall;
@@ -426,36 +456,28 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     }
     case ROMS_LOOK: return roms.busy ? Request::None : Request::RomsLook;
     case PREPARE_CONTINUE: leave_prepare(); return Request::PrepareLeft;
-    case LINK_HOST: notice.clear(); link = LinkView{}; link.role = 1; go(LOBBY); return Request::LinkHost;   // its rows from the start (Start selected)
-    case LINK_FOUND:
-        if (it.action < 0 || it.action >= int(link.hosts.size())) return Request::None;
-        join_address = link.hosts[size_t(it.action)].address;
-        join_port = link.hosts[size_t(it.action)].port;
-        notice.clear(); link = LinkView{}; go(LOBBY);
-        return Request::LinkJoin;
-    case LINK_ADDRESS: if (rows) { edit_on = true; edit_before = rows->link_address(); } return Request::None;
-    case LINK_JOIN: {
+    case GAME_OWN: {
         if (!rows) return Request::None;
-        std::string a = rows->link_address();
-        if (a.empty()) { edit_on = true; edit_before = a; return Request::None; }
-        join_port = rows->link_port();
-        size_t colon = a.rfind(':');
-        if (colon != std::string::npos) { join_port = atoi(a.c_str() + colon + 1); a = a.substr(0, colon); }
-        join_address = a;
-        notice.clear(); link = LinkView{}; go(LOBBY);
-        return Request::LinkJoin;
+        PageMove mv;
+        const Request r = rows->activate(game, it.game_id, it.action, it.kind == CHOICE ? choice_dir(dir, mx) : dir, mv);
+        if (mv.edit >= 0) {
+            if (std::string* t = rows->edit_text(mv.edit)) { edit_on = true; edit_id = mv.edit; edit_before = *t; }
+            return r;
+        }
+        if (mv.fade) { if (r != Request::None) start_out(r, OUT_PLAY, true); return Request::None; }
+        if (mv.open >= 0) {
+            const Screen to = Screen(GAME_PAGE + mv.open);
+            go(to);
+            rows->page_shown(mv.open);
+            rebuild_live();
+            sel = first_selectable(0, 1);
+        } else if (mv.back) back();
+        return r;
     }
-    case LINK_START:
-        if (link.role == 1 && link.joined >= 2) { out_req = Request::LinkStart; out_t = 0; }
-        return Request::None;
-    case LINK_LEAVE: back(); return Request::None;
-    case GAME_OWN:
-        if (!rows) return Request::None;
-        return rows->activate(game, it.game_id, it.action, it.kind == CHOICE ? choice_dir(dir, mx) : dir);
     case GAME: {   // the main menu's Play: a click on its arrows or left / right change the game; else play it
         if (mx >= 0 && play_arrows_w > 0 && mx >= play_arrows_x && mx < play_arrows_x + play_arrows_w)
             dir = mx < play_arrows_x + play_arrows_w * 0.5f ? -1 : 1;
-        if (!dir) { out_req = Request::Play; out_t = 0; return Request::None; }
+        if (!dir) { start_out(Request::Play, OUT_PLAY, true); return Request::None; }
         if (games.size() < 2 || !rows) return Request::None;
         // the game's entries (Cab603: the games made, then Daytona USA 2 + Scud)
         const auto ch = rows->choices(games);
@@ -463,7 +485,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         if (!n) return Request::None;
         const int at = std::clamp(rows->chosen(game, games), 0, n - 1);
         const GameChoice& to = ch[size_t((at + dir + n) % n)];
-        if (to.ask && scud_needs_prep) {   // its courses made first: the pop-up asks
+        if (to.ask) {   // (Cab603: Scud's courses made first) the pop-up asks
             ask_choice = to;
             ask_on = true;
             ask_sel = 0;
@@ -567,11 +589,8 @@ Request FrontEnd::update(float dt, const Input& in) {
     // a closing fade: the request goes out when it has finished
     if (out_t >= 0) {
         out_t += frame_dt;
-        float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : out_req == Request::Resume ? 0.12f
-                  : out_req == Request::CourseChosen ? 0.0f : OUT_QUIT;
-        if (out_t >= dur) {
+        if (out_t >= out_dur) {
             Request r = out_req; out_req = Request::None; out_t = -1;
-            if (r == Request::CourseChosen) course_held = true;
             return r;
         }
         return Request::None;
@@ -580,7 +599,7 @@ Request FrontEnd::update(float dt, const Input& in) {
         title_out += frame_dt;
         if (title_out >= TITLE_DUR) title_out = -1;
     }
-    if (screen == COURSES) return course_held ? Request::None : update_courses(in);
+    if (screen == OWN_SCREEN) return game_screen ? game_screen->update(in, t_screen, frame_dt) : Request::None;
     if (ask_on) return update_ask(in);
     if (screen == PREPARE && prep.done && t_screen > 0.6f) { leave_prepare(); return Request::PrepareLeft; }   // all made: on by itself
     if (screen == TITLE) {
@@ -602,11 +621,12 @@ Request FrontEnd::update(float dt, const Input& in) {
         return Request::None;
     }
 
-    if (on_link_screens() || screen == ROMS || screen == PREPARE) rebuild_link();
-    // typing an address
+    if (is_page(screen) || screen == ROMS || screen == PREPARE) rebuild_live();
+    // typing a game's text (an address)
     if (edit_on) {
         std::string scratch;
-        std::string& a = rows ? rows->link_address() : scratch;
+        std::string* t = rows ? rows->edit_text(edit_id) : nullptr;
+        std::string& a = t ? *t : scratch;
         for (char ch : in.text)
             if ((isalnum((unsigned char)ch) || ch == '.' || ch == ':' || ch == '-') && a.size() < 63) a += ch;
         if (in.backspace && !a.empty()) a.pop_back();
@@ -668,26 +688,40 @@ Request FrontEnd::update(float dt, const Input& in) {
     return r;
 }
 
-void FrontEnd::show_link(const std::string& why) {
+void FrontEnd::show_page(int p) {
     if (screen != MAIN) show_main();
-    go(LINK);
-    notice = why;
-    rebuild_link();
+    // its parents first (the stack Back walks)
+    std::vector<Screen> chain;
+    for (Screen s = Screen(GAME_PAGE + p); is_page(s) && chain.size() < 8; ) {
+        chain.insert(chain.begin(), s);
+        const int parent = game_page(s).parent;
+        if (parent < 0) break;
+        s = Screen(GAME_PAGE + parent);
+    }
+    for (Screen s : chain) go(s);
+    rebuild_live();
     sel = first_selectable(0, 1);
 }
 
-void FrontEnd::link_go() {
-    if (screen == LOBBY && out_t < 0) { out_req = Request::LinkStart; out_t = 0; }
+void FrontEnd::fade_out(Request r) {
+    if (is_page(screen) && out_t < 0) start_out(r, OUT_PLAY, true);
 }
 
-void FrontEnd::rebuild_link() {
+void FrontEnd::rebuild_live() {
     // keep the selection on the same row as rows come and go
     Id sel_id = NONE;
-    int sel_action = -1;
-    if (sel >= 0 && sel < int(link_items.size())) { sel_id = link_items[size_t(sel)].id; sel_action = link_items[size_t(sel)].action; }
-    std::vector<Item>& v = link_items;
+    int sel_action = -1, sel_game = -1;
+    if (sel >= 0 && sel < int(live_items.size())) { sel_id = live_items[size_t(sel)].id; sel_action = live_items[size_t(sel)].action; sel_game = live_items[size_t(sel)].game_id; }
+    std::vector<Item>& v = live_items;
     v.clear();
-    if (screen == PREPARE) {
+    if (is_page(screen)) {   // the game's page: its rows (Back: the core's)
+        std::vector<GameRow> g;
+        if (rows) rows->page_rows(int(screen) - GAME_PAGE, g);
+        for (const GameRow& r : g) {
+            if (r.id < 0) v.push_back({r.label, r.hint, BUTTON, BACK});
+            else v.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
+        }
+    } else if (screen == PREPARE) {
         v.push_back({std::string("Made from your ROMs once, on this ") + DEVICE + "; then kept.", "", NOTE, NONE});
         v.push_back({"", "", SECTION, NONE});
         for (const PrepareView::Row& r : prep.rows) v.push_back({r.name, r.state, STATUS, NONE, r.done ? 1 : 0});
@@ -717,39 +751,13 @@ void FrontEnd::rebuild_link() {
         }
 #endif
         v.push_back({roms_first ? "Quit" : "Back", "", BUTTON, roms_first ? QUIT : BACK});
-    } else if (screen == LINK) {
-        if (!notice.empty()) v.push_back({notice, "", NOTE, NONE});
-        v.push_back({"This PC: Cab603 " + std::string(cab603_version()), "Every PC in a race needs the same Cab603 version.", NOTE, NONE});
-        v.push_back({"Host a race", "This PC is the main cabinet: the others join it, and its Game options are everyone's.", BUTTON, LINK_HOST});
-        v.push_back({"Races on your network", "", SECTION, NONE});
-        for (size_t i = 0; i < link.hosts.size(); i++) {
-            const LinkView::Host& h = link.hosts[i];
-            if (!h.why_not.empty())   // another Cab603: listed, not joinable (TECHNICAL 13)
-                v.push_back({h.address + "   ·   " + (h.version.empty() ? "" : h.version + "   ·   ") + h.why_not, "", NOTE, NONE});
-            else
-                v.push_back({h.address + "   ·   " + std::to_string(h.joined) + (h.joined == 1 ? " PC" : " PCs"), "Join this race.", BUTTON, LINK_FOUND, int(i)});
-        }
-        if (link.hosts.empty()) v.push_back({"Looking for races…", "", NOTE, NONE});
-        v.push_back({"By address", "", SECTION, NONE});
-        v.push_back({"Host's address", "Select and type the host PC's address (192.168.1.20, or name:port); Enter when done.", EDIT, LINK_ADDRESS});
-        v.push_back({"Join this address", "When the race is not heard above (another network, a firewall).", BUTTON, LINK_JOIN});
-        v.push_back({"", "", SECTION, NONE});
-        v.push_back({"Back", "", BUTTON, BACK});
-    } else {
-        v.push_back({link.status, "", NOTE, NONE});
-        if (link.role == 1)
-            v.push_back({"Start the race", link.joined >= 2 ? "Every PC powers on its board together; each player then puts in a coin and starts."
-                                                            : "Needs another PC: on it, Link play, then this race.", BUTTON, LINK_START});
-        v.push_back({"Leave", "", BUTTON, LINK_LEAVE});
     }
     for (size_t i = 0; i < v.size(); i++)
-        if (v[i].id == sel_id && v[i].action == sel_action && sel_id != NONE) sel = int(i);
+        if (v[i].id == sel_id && v[i].action == sel_action && v[i].game_id == sel_game && sel_id != NONE) sel = int(i);
     if (sel >= int(v.size()) || !selectable(v[size_t(sel)].kind)) sel = first_selectable(std::min(sel, int(v.size()) - 1), 1);
     item_anim.resize(v.size(), 0.0f);
     knob_anim.resize(v.size(), -1.0f);
 }
-// our course select: left / right along Scud's order, accept (or the time
-// running out) picks; no way back (the cabinet's select has none)
 // the Courses pop-up (Daytona USA 2 + Scud chosen, Scud Race's courses not
 // made yet): OK makes them now (and Daytona's board, if Scud's was running)
 Request FrontEnd::update_ask(const Input& in) {
@@ -757,9 +765,9 @@ Request FrontEnd::update_ask(const Input& in) {
     auto choose = [&](int k) -> Request {
         ask_on = false;
         if (k != 0) return Request::None;   // Cancel: the Game stays as it was
-        if (rows) rows->choose(ask_choice);
+        const Request r = rows ? rows->ask_accept(ask_choice) : Request::None;
         if (game != ask_choice.set) { game = ask_choice.set; settings->game_set = game; }
-        return Request::ScudAccept;
+        return r;
     };
     for (const Hit& h : ask_hits) {
         const bool over = in.mouse_x >= h.x && in.mouse_x < h.x + h.w && in.mouse_y >= h.y && in.mouse_y < h.y + h.h;
@@ -787,12 +795,9 @@ void FrontEnd::draw_ask(Canvas& c) {
     c.shadow(x, y + 14 * s, w, h, 26 * s, 46 * s, Color(0, 0, 0, 0.5f * a));
     c.rect(x, y, w, h, Color::hex(0x0B1222, 0.96f * a), 26 * s);
     c.rect(x, y, w, h, Color(1, 1, 1, 0.1f * a), 26 * s, 1.2f * s);
-    c.text(HEADING, x + 48 * s, y + 40 * s, "Scud Race's courses", INK.alpha(a));
-    const std::string lines[3] = {
-        "Their scenery is made once from your Scud Race zips, on this",
-        "computer: about " + std::to_string(scud_prep_minutes) + " minutes, ~150 MB kept in cache/.",
-        "OK makes them now (you may go on while they finish).",
-    };
+    const AskText at = rows ? rows->ask_text(ask_choice) : AskText{};
+    c.text(HEADING, x + 48 * s, y + 40 * s, at.heading, INK.alpha(a));
+    const std::vector<std::string>& lines = at.lines;
     float ty = y + 40 * s + c.line_h(HEADING) + 24 * s;
     for (const std::string& l : lines) { c.text(BODY, x + 48 * s, ty, l, INK.alpha(0.8f * a)); ty += c.line_h(BODY) + 6 * s; }
     ask_hits.clear();
@@ -807,55 +812,9 @@ void FrontEnd::draw_ask(Canvas& c) {
     }
 }
 
-Request FrontEnd::update_courses(const Input& in) {
-    auto move_to = [&](int pos) {
-        course_pos = std::clamp(pos, 0, 4);
-        course = SCUD_COURSE_ORDER[course_pos];
-    };
-    auto pick = [&]() { course_mirror = course_start; out_req = Request::CourseChosen; out_t = 0; return Request::None; };
-    int over = -1;
-    for (const Hit& h : hits)
-        if (in.mouse_x >= h.x && in.mouse_x < h.x + h.w && in.mouse_y >= h.y && in.mouse_y < h.y + h.h) over = h.index;
-    if (in.mouse_moved && over >= 0) move_to(over);
-    if (in.mouse_click && over >= 0) { move_to(over); return pick(); }
-    for (Nav n : in.nav) {
-        if (n == Nav::Left) move_to(course_pos - 1);
-        else if (n == Nav::Right) move_to(course_pos + 1);
-        else if (n == Nav::Accept) return pick();
-    }
-    if (t_screen >= course_time) return pick();
-    return Request::None;
-}
-
-void FrontEnd::course_wheel(float w) {
-    if (screen != COURSES || course_held || out_t >= 0) return;
-    if (!wheel_seen) { wheel_seen = true; wheel_rest = w; return; }
-    if (!wheel_on && std::fabs(w - wheel_rest) > 0.04f) wheel_on = true;   // (a wheel held turned when the screen opened: left be until it moves)
-    if (!wheel_on) return;
-    // Daytona's own select's places on channel 0 (0x80 centred), measured
-    // (TECHNICAL 15 "Our select steered as Daytona's"): centred BEGINNER DAY
-    // (where the screen opens; the maintainer, 2026-12-15), then BN from
-    // 0x8F, MEDIUM from 0xAC, EXPERT from 0xC8 (PE's three edges); SB on the
-    // left, past PE's first step mirrored (0x70 and below). A little
-    // hysteresis so a wheel on a border does not flicker
-    const float ch = 128.0f + w * 127.0f;
-    const float edge[4] = {0x70, 0x8E, 0xAB, 0xC7};
-    int pos = 0;
-    while (pos < 4 && ch > edge[pos]) pos++;
-    if (wheel_pos >= 0 && pos != wheel_pos) {
-        const float lo = wheel_pos > 0 ? edge[wheel_pos - 1] - 2 : -1e9f, hi = wheel_pos < 4 ? edge[wheel_pos] + 2 : 1e9f;
-        if (ch > lo && ch <= hi) pos = wheel_pos;
-    }
-    if (pos != wheel_pos) {   // only when the wheel's place changes: the keys still step between
-        wheel_pos = pos;
-        course_pos = pos;
-        course = SCUD_COURSE_ORDER[pos];
-    }
-}
-
 float FrontEnd::music_level() const {
     float k = music_fade;
-    if (out_t >= 0 && (out_req == Request::Play || out_req == Request::LinkStart || out_req == Request::Quit)) k *= std::max(0.0f, 1.0f - out_t / OUT_PLAY);
+    if (out_t >= 0 && out_music) k *= std::max(0.0f, 1.0f - out_t / OUT_PLAY);
     return k * k;
 }
 
@@ -882,8 +841,9 @@ void FrontEnd::draw_logo(Canvas& c, float x, float y, float w, float alpha) {
         c.image(c.logo, x, y, w, h, Color(1, 1, 1, alpha));
     } else { // no logo extracted: the name in type
         float k = w / (560 * s);
-        c.text(ui::TITLE, x, y, is_scud() ? "SCUD RACE" : "DAYTONA USA 2", INK.alpha(alpha));
-        c.text(HEADING, x + 4 * s * k, y + c.line_h(ui::TITLE), is_scud() ? "PLUS" : "POWER EDITION", ACCENT.alpha(alpha), LEFT, 3);
+        const GameNames nm = rows ? rows->names(game) : GameNames{game, "", ""};
+        c.text(ui::TITLE, x, y, nm.name, INK.alpha(alpha));
+        c.text(HEADING, x + 4 * s * k, y + c.line_h(ui::TITLE), nm.sub, ACCENT.alpha(alpha), LEFT, 3);
     }
 }
 
@@ -1005,7 +965,7 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
             continue;
         }
         if (item.kind == NOTE) {
-            c.text(SMALL, x + 40 * s, cy - c.line_h(SMALL) * 0.5f, item.label, (i == 0 && screen == LINK ? ACCENT : INK).alpha(0.8f * va));
+            c.text(SMALL, x + 40 * s, cy - c.line_h(SMALL) * 0.5f, item.label, (item.lit ? ACCENT : INK).alpha(0.8f * va));
             yy += h;
             continue;
         }
@@ -1141,9 +1101,9 @@ void FrontEnd::draw_tabs(Canvas& c, float x, float y, float alpha) {
     std::vector<Screen> v = pages();
     tab_hits.clear();
     if (v.empty()) return;
-    auto name = [](Screen p) {
+    auto name = [this](Screen p) -> std::string {
+        if (is_page(p)) return game_page(p).caps;
         switch (p) {
-        case LINK: return "LINK PLAY";
         case SETTINGS: return "SETTINGS";
         case ARCADE: return "GAME OPTIONS";
         case CONTROLS: return "CONTROLS";
@@ -1216,93 +1176,6 @@ void FrontEnd::draw_hints(Canvas& c, float alpha) {
            "Cab603  ·  Daytona USA 2: Power Edition (Model 3, 1998)", INK.alpha(0.45f * alpha));
 }
 
-// our course select over Daytona's own (local/plans/SCUD_SELECT_PLAN.md):
-// drawn at the game's 496x384 pixels (Canvas::game_area, nearest), where the
-// board's layer 2 (PE's cards, the panel's black box) and layer 0's lap
-// badges are left out, so it reads as the tile layers: Scud's five cards in
-// its own select's places, the red corner brackets of PE's lit card, the
-// panel's box with two lines in the game's font (TECHNICAL 15 "Our course
-// select in the window")
-void FrontEnd::draw_scud_select(Canvas& c) {
-    static const char* const LENGTH[5] = {"SHORT", "MEDIUM", "SHORT", "LONG", "VERY SHORT"};   // by Scud's course index, as its cards read
-    const Color AMBER = Color::hex(0xF0C000), WHITE = Color::hex(0xFFFFFF), GREY = Color::hex(0x8C8C8C),
-                RED = Color::hex(0xEB0000), BLACK = Color(0, 0, 0, 1);
-    const Canvas::GameArea& a = c.game_area;
-    auto pic = [&](int i) -> const Image* {
-        return size_t(i) < c.pictures.size() && c.pictures[size_t(i)].ok ? &c.pictures[size_t(i)] : nullptr;
-    };
-    // text in the game's 8x16 font at the game's pixels (one font pixel a game pixel)
-    auto text = [&](float gx, float gy, const std::string& t, Color col, Align al = LEFT) {
-        c.game_text_at(a.x + gx * a.k, a.y + gy * a.k, a.k, t, col, al);
-    };
-    // the five cards (88x184, Scud's places: x 8 + 98 k, y 72); the lit one
-    // bright, the others dimmed; PE's red corner brackets round it, under it.
-    // Through PE's intro they come as PE's do (select_anim): the header
-    // (card rows 0-40) with PE's header plates (layer 2), the body (rows
-    // 40-184) dropping out from under it with PE's maps (layer 3's scroll:
-    // its fall, bounce and sideways shake), the panel's box last
-    const float CW = 88, CH = 184, CY = 72, HEAD = 40;
-    const SelectAnim& an = select_anim;
-    const bool settled = an.head && an.body && an.box;   // (the box comes as the maps land: no flicker through their bounce)
-    const bool decided = course_held && course_preparing < 0;   // Daytona's "course decided": every card dimmed, no bracket (as PE's)
-    const bool mirrored = course_held ? course_mirror : course_start_shown;   // after the pick: as picked, START held or not
-    hits.clear();
-    if (settled && !decided) {
-        const float x = 8 + 98 * float(course_pos) + float(an.bx), o = 5, t = 7, arm = 23;
-        const float x0 = x - o, y0 = CY - o, x1 = x + CW + o, y1 = CY + CH + o;
-        for (int corner = 0; corner < 4; corner++) {
-            const float cx = corner & 1 ? x1 - arm : x0, cy = corner & 2 ? y1 - t : y0;   // the horizontal arm
-            const float vx = corner & 1 ? x1 - t : x0, vy = corner & 2 ? y1 - arm : y0;   // the vertical one
-            c.game_rect(cx, cy, arm, t, RED);
-            c.game_rect(vx, vy, t, arm, RED);
-        }
-    }
-    // the card's rows r0..r1 drawn at game y (a part; START held: the map band 40-168 mirrored)
-    auto rows = [&](const Image& im, float x, float r0, float r1, float y, Color tint) {
-        auto part = [&](float a0, float a1, bool flip) {
-            const float p0 = std::max(r0, a0), p1 = std::min(r1, a1);
-            if (p1 <= p0) return;
-            c.game_image_part(im, x, y + (p0 - r0), CW, p1 - p0, flip ? 1.0f : 0.0f, p0 / CH, flip ? 0.0f : 1.0f, p1 / CH, tint);
-        };
-        if (!mirrored) part(0, CH, false);
-        else { part(0, 40, false); part(40, 168, true); part(168, CH, false); }
-    };
-    for (int k = 0; k < 5; k++) {
-        const int n = SCUD_COURSE_ORDER[k];
-        const float x = 8 + 98 * float(k);
-        const Color tint = (k == course_pos && !decided) || !settled ? WHITE : Color(0.55f, 0.55f, 0.55f, 1);
-        if (const Image* im = pic(5 + n)) {
-            if (an.body) {   // the body: moved by layer 3's scroll, never above the header's foot (it comes out from under it)
-                const float y = CY + HEAD + float(an.by);
-                const float cut = std::max(0.0f, CY + HEAD - y);   // rows of the body hidden under the header
-                if (cut < CH - HEAD) rows(*im, x + float(an.bx), HEAD + cut, CH, y + cut, tint);
-            }
-            if (an.head) rows(*im, x + float(an.hx), 0, HEAD, CY, tint);
-        } else if (an.head) {   // not made: a plain card with its place's number
-            c.game_rect(x, CY, CW, CH, Color(0.2f, 0.2f, 0.2f, 1));
-            text(x + CW * 0.5f, CY + CH * 0.5f - 8, std::to_string(k + 1), tint, CENTER);
-        }
-        hits.push_back(Hit{a.x + x * a.k, a.y + CY * a.k, CW * a.k, CH * a.k, k});
-    }
-    if (!an.box) return;
-    // the panel's black box (layer 2's, left out) and its two lines
-    c.game_rect(106, 318, 382, 51, BLACK);
-    const int n = SCUD_COURSE_ORDER[course_pos];
-    text(116, 322, std::string("SCUD RACE  ") + SCUD_COURSE_NAMES[n], AMBER);
-    if (course_held && course_preparing >= 0) {   // the pick's scenery pack being made (once, from Scud's ROMs)
-        const int pct = std::clamp(int(course_preparing * 100.0f), 0, 99);
-        text(116, 344, std::string(preparing_other ? "ANOTHER COURSE FIRST " : "PREPARING THE COURSE ") + std::to_string(pct) + "%", WHITE);
-        c.game_rect(116, 362, 362, 3, Color(0.25f, 0.2f, 0, 1));
-        c.game_rect(116, 362, std::max(2.0f, 362 * std::clamp(course_preparing, 0.0f, 1.0f)), 3, AMBER);
-        return;
-    }
-    const int laps = this->rows ? this->rows->course_laps(n) : 0;
-    text(116, 344, std::string(LENGTH[n]) + " COURSE x " + std::to_string(laps) + " LAPS", WHITE);
-    if (mirrored) text(478, 322, "MIRROR", RED, RIGHT);
-    // keys and pads: what moves and picks (a wheel's player has PE's caption)
-    if (!wheel_on) text(478, 344, pad_hints ? "\u2190\u2192 A" : "\u2190\u2192 ENTER", GREY, RIGHT);
-}
-
 // ---- the arcade look (local/plans/INGAME_MENU_PLAN.md): the game's 8x16
 // font, its amber; the chosen row a red bar. The pause menu and the pages
 // opened from it (Settings, Game options, Controls) in a panel beside it.
@@ -1368,18 +1241,6 @@ std::vector<std::string> wrap(const std::string& s, int n) {
 }
 }
 
-FrontEnd::Id FrontEnd::page_row(Screen p) {
-    switch (p) {
-    case SETTINGS: return OPEN_SETTINGS;
-    case ARCADE: return OPEN_ARCADE;
-    case CONTROLS: return OPEN_CONTROLS;
-    case LINK: case LOBBY: return OPEN_LINK;
-    case ROMS: return OPEN_ROMS;
-    case CREDITS: return OPEN_CREDITS;
-    default: return NONE;
-    }
-}
-
 bool FrontEnd::arcade_menu(const Canvas& c) const {
     if (alone_page()) return true;   // before the game's font is made too: Outfit in its place
     if (!c.game_font_ok()) return false;
@@ -1388,7 +1249,11 @@ bool FrontEnd::arcade_menu(const Canvas& c) const {
     if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
     // the main menu's Link play, ROMs, Credits; the lobby opened from Link play
     if (stack[0] != MAIN) return false;
-    return (stack.size() == 1 && (screen == LINK || screen == ROMS || screen == CREDITS)) || (stack.size() == 2 && stack[1] == LINK && screen == LOBBY);
+    if (stack.size() == 1 && (screen == ROMS || screen == CREDITS)) return true;
+    // a game page opened from the main menu, or from its pages
+    if (!is_page(screen)) return false;
+    for (size_t i = 1; i < stack.size(); i++) if (!is_page(stack[i])) return false;
+    return true;
 }
 
 // the credits in the game's font: the hints' size, wrapped, the headings amber with a line
@@ -1496,7 +1361,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         }
         if (item.kind == NOTE) {   // Link play's first note (what goes on) amber, the rest grey
             float ny = yy + std::round((rh - float(wrap(item.label, note_room).size()) * note_lh) * 0.5f);
-            const Color nc = (i == 0 && screen == LINK ? AMBER : GREY).alpha(alpha);
+            const Color nc = (item.lit ? AMBER : GREY).alpha(alpha);
             for (const std::string& line : wrap(item.label, note_room)) {
                 c.game_text(GAME_HINT, lx - cw, ny, line, nc);
                 ny += note_lh;
@@ -1619,12 +1484,12 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     {
         // a main menu's page: its name
         const std::string t = base == PAUSE ? "PAUSE" : screen == PREPARE ? "PREPARING" : screen == MAIN ? "MAIN MENU" : screen == SETTINGS ? "SETTINGS" : screen == ARCADE ? "GAME OPTIONS"
-                            : screen == CONTROLS ? "CONTROLS" : screen == LINK ? "LINK PLAY" : screen == LOBBY ? "LINKED RACE" : screen == ROMS ? "ROMS" : "CREDITS";
+                            : screen == CONTROLS ? "CONTROLS" : is_page(screen) ? game_page(screen).caps : screen == ROMS ? "ROMS" : "CREDITS";
         const float tw = c.game_measure(GAME_BIG, t), th = c.game_line_h(GAME_BIG);
         const float ty = std::round(band + sq - th * 0.5f);
         c.rect(W * 0.5f - tw * 0.5f - 24 * s, ty - 6 * s, tw + 48 * s, th + 12 * s, Color(0, 0, 0, 0.85f * alpha));
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
-        if (base == PAUSE && linked) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, "THE LINKED RACE GOES ON", AMBER.alpha(alpha), CENTER);
+        if (base == PAUSE && !pause_note.empty()) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, pause_note, AMBER.alpha(alpha), CENTER);
     }
     if (own_logo && c.logo_ok()) draw_logo(c, ARCADE_LOGO_X(sx0, safe, s), 20 * s, ARCADE_LOGO_W * s, alpha);
 
@@ -1633,9 +1498,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const bool on_page = screen != base || alone;
     int psel = sel;
     if (on_page) {
-        const Id want = page_row(screen);
         for (size_t i = 0; i < prow.size(); i++)
-            if (prow[i].id == want) psel = int(i);
+            if (opens(prow[i], screen)) psel = int(i);
     }
     const int k = c.game_k(GAME_ROW), kh = c.game_k(GAME_HINT);
     const float cw = float(8 * k), gh = float(16 * k), hint_line = std::round(float(16 * kh) * 1.3f);
@@ -1669,7 +1533,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
             const std::vector<Screen> pg = pages();
             int at = -3;
             for (size_t n = 0; n < pg.size(); n++)
-                if (page_row(pg[n]) == prow[i].id) at = int(n);
+                if (opens(prow[i], pg[n])) at = int(n);
             if (at >= 0) tab_hits.push_back(Hit{lx, yy, lwid, row_h, at});
         }
         yy += row_h;
@@ -1757,8 +1621,9 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     const float cw = float(8 * k), gh = float(16 * k), hw = float(8 * kh), hl = std::round(float(16 * kh) * 1.3f);
     c.rect(0, 0, W, H, Color(0, 0, 0, 0.6f * a));
     const float w = std::round(std::min(W - 8 * cw, std::max(34 * cw, 720 * s)));
-    const std::string text = "Their scenery is made once from your Scud Race zips, on this computer: about "
-                           + std::to_string(scud_prep_minutes) + " minutes, ~150 MB kept in cache/. OK makes them now (you may go on while they finish).";
+    const AskText at = rows ? rows->ask_text(ask_choice) : AskText{};
+    std::string text;
+    for (const std::string& l : at.lines) text += (text.empty() ? "" : " ") + l;
     const std::vector<std::string> lines = wrap(text, int((w - 4 * cw) / hw));
     const float row_h = std::round(gh * 1.5f), pad = std::round(gh * 1.25f);
     const float h = pad + gh + pad * 0.75f + float(lines.size()) * hl + pad * 0.75f + row_h + pad;
@@ -1766,7 +1631,7 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     c.rect(x, y, w, h, Color(0, 0, 0, 0.7f * a));   // over the panel's own: the menu behind does not show through
     game_panel(c, x, y, w, h, a);
     float yy = y + pad;
-    c.game_text(GAME_ROW, W * 0.5f, yy, "SCUD RACE'S COURSES", WHITE.alpha(a), CENTER);
+    c.game_text(GAME_ROW, W * 0.5f, yy, upper(at.heading), WHITE.alpha(a), CENTER);
     yy += gh + pad * 0.75f;
     for (const std::string& l : lines) { c.game_text(GAME_HINT, x + 2 * cw, yy, l, AMBER.alpha(a)); yy += hl; }
     yy += pad * 0.75f;
@@ -1799,9 +1664,9 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     RED_BAR = Color::hex(BARS[std::clamp(settings->menu_colour, 0, 2)]);
     RED_LINE = Color::hex(LINES[std::clamp(settings->menu_colour, 0, 2)]);
     tab_hits.clear();
-    if (screen == COURSES) {   // over Daytona's own select (over_game), the board running it under ours
+    if (screen == OWN_SCREEN) {   // the game's own (Cab603: our course select over Daytona's, the board running it under ours)
         if (!over_game) c.background();
-        draw_scud_select(c);   // (after the pick: over Daytona's "course decided", until its car select)
+        if (game_screen) game_screen->draw(c, pad_hints);
         return;
     }
     const bool from_title = screen == TITLE || title_out >= 0;
@@ -1817,10 +1682,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         draw_arcade_menu(c, 1.0f, true);
         if (ask_on) draw_ask(c);
         panel_black = 0.72f;
-        if (out_t >= 0 && out_req != Request::Resume) {
-            float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : OUT_QUIT;
-            c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / dur)));
-        }
+        if (out_t >= 0 && out_req != Request::Resume)
+            c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / out_dur)));
         return;
     }
     if (over_game) c.rect(0, 0, c.W(), c.H(), Color(0.01f, 0.02f, 0.05f, 0.55f));
@@ -1854,7 +1717,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const bool on = std::fmod(time, 1.0f) < 0.6f;
         if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
         c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
-                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA " + std::string(is_scud() ? "1996,1997" : "1994,1998"), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
+                    "CAB603 " + std::string(cab603_version()) + "  A NATIVE PORT  SEGA " + (rows ? rows->names(game).years : std::string()), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
         if (arcade) {
             draw_arcade_menu(c, ease_out((title_out - 0.35f) / 0.55f), false);
         } else if (screen == MAIN) {
@@ -1889,7 +1752,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         draw_logo(c, c.W() - x0 + 10 * s - lw, 64 * s + bob * (screen == PAUSE ? 0.0f : 1.0f), lw, 1.0f);
         float ly = MENU_LIST_Y * s;
         if (screen == PAUSE) {
-            c.text(CAPTION, x0 - 10 * s, ly - 46 * s, linked ? "PAUSED  ·  THE LINKED RACE GOES ON" : "PAUSED", ACCENT.alpha(enter), LEFT, 5);
+            c.text(CAPTION, x0 - 10 * s, ly - 46 * s, pause_note.empty() ? std::string("PAUSED") : "PAUSED  ·  " + pause_note, ACCENT.alpha(enter), LEFT, 5);
         }
         draw_list(c, x0 + slide, ly, enter);
         if (screen == MAIN && !background_note.empty())   // jobs going on in the background
@@ -1897,8 +1760,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         draw_hints(c, enter);
     } else {
         draw_left_shade(c, x0, over_game ? 1.15f : 1.0f);
-        const char* title = screen == SETTINGS ? "Settings" : screen == ARCADE ? "Game options" : screen == CONTROLS ? "Controls"
-                          : screen == LINK ? "Link play" : screen == LOBBY ? "Linked race" : screen == ROMS ? "ROMs"
+        const std::string title = screen == SETTINGS ? "Settings" : screen == ARCADE ? "Game options" : screen == CONTROLS ? "Controls"
+                          : is_page(screen) ? game_page(screen).title : screen == ROMS ? "ROMs"
                           : screen == PREPARE ? "Preparing your games" : "Credits";
         // the main menu's pages as tabs (L1 / R1) over the page's title
         bool tabs = !pages().empty();
@@ -1906,7 +1769,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         float title_y = tabs ? 100 * s : 70 * s;
         c.text(ui::TITLE, x0 - 10 * s + slide, title_y, title, INK.alpha(enter));
         float py = title_y + c.line_h(ui::TITLE) + 30 * s;
-        if (screen == SETTINGS || screen == ARCADE || on_link_screens() || screen == ROMS || screen == PREPARE) draw_panel_rows(c, x0 - 30 * s + slide, py, 860 * s, enter);
+        if (screen == SETTINGS || screen == ARCADE || is_page(screen) || screen == ROMS || screen == PREPARE) draw_panel_rows(c, x0 - 30 * s + slide, py, 860 * s, enter);
         else if (screen == CONTROLS) draw_panel_rows(c, x0 - 30 * s + slide, py + 10 * s, 1040 * s, enter);
         else draw_credits(c, x0 - 30 * s + slide, py, std::min(1240 * s, c.W() - 2 * x0 + 60 * s), enter);
         if (screen == CREDITS) {
@@ -1918,10 +1781,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     }
     if (ask_on) draw_ask(c);
     // the closing fade to black (Play, Quit, Quit to menu)
-    if (out_t >= 0 && out_req != Request::Resume) {
-        float dur = out_req == Request::Play || out_req == Request::LinkStart ? OUT_PLAY : OUT_QUIT;
-        c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / dur)));
-    }
+    if (out_t >= 0 && out_req != Request::Resume)
+        c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, ease_in_out(out_t / out_dur)));
     // a fade in from black when the menu opens from nothing
     if (!over_game && t_total < 0.8f) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, 1.0f - ease_out(t_total / 0.8f)));
 }

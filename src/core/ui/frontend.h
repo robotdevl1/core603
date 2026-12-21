@@ -35,18 +35,13 @@ enum class Request {
     SettingsChanged,  // apply and save (display, sound)
     ArcadeChanged,    // the arcade's settings changed (saved; into the EEPROM when the board next starts)
     ControlsChanged,  // a key or pad binding changed (saved; used at once)
-    LinkHost,         // Link play: host a race (the lobby opens)
-    LinkJoin,         // Link play: join join_address:join_port
-    LinkStart,        // the linked race starts (the host's START, or the host's start reached a joiner)
-    LinkLeave,        // out of the lobby
     GameChanged,      // the main menu's Game: the board starts again with that game (FrontEnd::game)
-    CourseChosen,     // our course select (Scud's courses in Daytona 2): FrontEnd::course
     RomsChoose,       // the ROMs screen: the program opens a file dialog for zips
     RomsLook,         // the ROMs screen: look in roms/ (and the zips given before) again
     PrepareLeft,      // the PREPARE screen left (all made, or Continue in the background)
-    ScudAccept,       // the Courses pop-up's OK: Scud Race's courses on (set), to be prepared now
     DriverInstall,    // Settings: the program opens a file dialog for a GPU driver's zip (Android)
     DriverRemove,     // Settings: the chosen GPU driver removed (settings->gpu_driver; back to the system's)
+    Game,             // the game's own (from its GameRows, pages or GameScreen; the game keeps which: Cab603's cab::Asks)
 };
 
 // A game's rows in the core's pages (core split step 5c2; TECHNICAL 18):
@@ -62,20 +57,46 @@ struct GameRow {
     Kind kind = BUTTON;
     int id = 0;          // the game's own; < 0: the page's Back (Game options), with the game's hint
     int action = -1;     // the game's own (a course, ...)
+    bool lit = false;    // a NOTE drawn in the accent colour (a page's first line: what goes on)
 };
 
 // one entry of the main menu's Game (Play's choice with two or more)
 struct GameChoice {
     std::string set, title, help;   // help: the Play row's text before the coin line
     int tag = 0;                    // the game's own (Cab603: 1 = Daytona USA 2 + Scud)
-    bool ask = false;               // when FrontEnd::scud_needs_prep: the Courses pop-up asks first
+    bool ask = false;               // the pop-up asks first (GameRows::ask_text; its OK: ask_accept)
 };
+
+// what a game row's press does in the menus besides its Request (core split step 5c3)
+struct PageMove {
+    int open = -1;       // open the game's page (GameRows::page)
+    bool back = false;   // back, as the Back key
+    bool fade = false;   // fade out as Play does (the music down), then the Request
+    int edit = -1;       // type into that EDIT row's text (GameRows::edit_text)
+};
+
+// one of a game's own pages (Cab603: Link play, its lobby), drawn as the core's pages
+struct GamePage {
+    std::string title, caps;   // "Link play"; the arcade look's and the tab's "LINK PLAY"
+    int parent = -1;           // the page it is opened from (-1: the main menu)
+    int opener = -1;           // the game's row (id) there that opens it: selected again on Back
+    bool tab = false;          // among the main menu's pages (L1 / R1), before the core's
+};
+
+// the pop-up asking before a GameChoice with `ask`
+struct AskText {
+    std::string heading;              // the arcade look: in capitals
+    std::vector<std::string> lines;   // Outfit's lines; the arcade look joins them with spaces and wraps
+};
+
+// a game's name where no logo is made yet, and its copyright years (the title)
+struct GameNames { std::string name, sub, years; };
 
 using GameList = std::vector<std::pair<std::string, std::string>>;   // {set, title}: the games made
 
 class GameRows {
 public:
-    enum class Slot { Display, Sound, Arcade };   // Settings' Display (before Bloom), Sound (after Effects); the Game options page
+    enum class Slot { Display, Sound, Arcade, Main };   // Settings' Display (before Bloom), Sound (after Effects); the Game options page; the main menu (after Play)
     virtual ~GameRows() = default;
     // the game's rows for a slot when `set` is played; `key`: changes
     // whenever those rows would (the front end keeps them until then)
@@ -83,18 +104,36 @@ public:
     virtual int rows_key(const std::string& set, const GameList& games) const = 0;
     virtual std::string value_text(const std::string& set, int id, int action) const = 0;
     virtual bool toggle(const std::string& set, int id) const = 0;
-    // a row pressed (dir 0) or stepped (-1 / 1; a CHOICE: never 0)
-    virtual Request activate(const std::string& set, int id, int action, int dir) = 0;
+    // a row pressed (dir 0) or stepped (-1 / 1; a CHOICE: never 0); `move`: a page to open, ...
+    virtual Request activate(const std::string& set, int id, int action, int dir, PageMove& move) = 0;
     // the main menu: free play (Play's line), the Game's entries, which is on, choose one
     virtual bool free_play(const std::string& set) const = 0;
     virtual std::vector<GameChoice> choices(const GameList& games) const = 0;
     virtual int chosen(const std::string& set, const GameList& games) const = 0;
     virtual void choose(const GameChoice& c) = 0;
-    // until core split step 5c3 (the link pages, our course select): the
-    // address typed on Link play, the port, a Scud course's laps
-    virtual std::string& link_address() = 0;
-    virtual int link_port() const = 0;
-    virtual int course_laps(int course) const = 0;
+    // the pop-up before a choice with `ask`, and its OK
+    virtual AskText ask_text(const GameChoice& c) const { (void)c; return {}; }
+    virtual Request ask_accept(const GameChoice& c) { choose(c); return Request::None; }
+    virtual GameNames names(const std::string& set) const { return {set, "", ""}; }
+    // the game's own pages (step 5c3): their rows made every frame (rows'
+    // ids are the game's, as above: activate); Back pressed on one; shown
+    // from its tab or opened from a row; an EDIT row's text (typed into)
+    virtual int page_count() const { return 0; }
+    virtual GamePage page(int p) const { (void)p; return {}; }
+    virtual void page_rows(int p, std::vector<GameRow>& out) { (void)p; out.clear(); }
+    virtual Request page_back(int p) { (void)p; return Request::None; }
+    virtual void page_shown(int p) { (void)p; }
+    virtual std::string* edit_text(int id) { (void)id; return nullptr; }
+};
+
+// a game's own screen over its running board (Cab603: our course select
+// over Daytona's, TECHNICAL 15): FrontEnd::show_screen; the front end hands
+// it each frame and draws nothing of its own (over_game: the game under it)
+class GameScreen {
+public:
+    virtual ~GameScreen() = default;
+    virtual Request update(const Input& in, float t_screen, float dt) = 0;
+    virtual void draw(Canvas& c, bool pad_hints) = 0;
 };
 
 // the ROMs screen as the program fills it every frame (TECHNICAL 16)
@@ -119,7 +158,6 @@ struct PrepareView {
     float menus_progress = 0;      // the starting game's way to its font (the first start's ROMs screen)
 };
 
-// The link's lobby as the menus show it; the program fills it every frame
 // Android with a Qualcomm GPU: Settings > Display's GPU driver rows
 // (platform/gpu_driver.h; TECHNICAL 17 "Custom GPU drivers")
 struct DriverView {
@@ -129,55 +167,16 @@ struct DriverView {
     std::string status;            // the last install's or removal's outcome, or why the chosen one was not used
 };
 
-struct LinkView {
-    int role = 0;                  // 0 none, 1 hosting, 2 connecting, 3 joined (waiting for the host)
-    int joined = 0;                // hosting: the PCs in the race, this one too
-    struct Host { std::string address; int port = 0, joined = 0; std::string version, why_not; };   // why_not: empty when it can be joined
-    std::vector<Host> hosts;       // races heard on the network
-    std::string status;            // the lobby's line
-};
-
 class FrontEnd {
 public:
     void init(Settings* s, GameRows* r) { settings = s; rows = r; }
     void show_title();
     void show_main();
     void show_pause();
-    // our course select over Daytona's running one (Scud Race's courses in
-    // Daytona 2, TECHNICAL 15): Scud's five cards (Canvas::pictures 5-9, by
-    // Scud's course index; 0-4 the photos) at the game's pixels; timed by
-    // Daytona's timer (courses_left); CourseChosen with `course` (Scud's
-    // index) when one is picked or the time runs out
-    void show_courses(float seconds = 20);
-    bool on_courses() const { return screen == COURSES; }
-    // the time left on Daytona's own select timer under ours (the board runs
-    // it; TECHNICAL 15 "Our course select in the window"): picked at 0
-    void courses_left(float seconds) { course_time = t_screen + seconds; }
-    // the cabinet's wheel alone (-1..1, controls.wheel_alone) each frame on
-    // our select: once it has moved from where it rested, the course lit is
-    // the wheel's place, as on Scud's own select (TECHNICAL 15 "Scud's course
-    // select follows the wheel's position"); the keys' hint then goes
-    void course_wheel(float w);
-    // PE's select's intro, set each frame by the caller (main.cpp's
-    // select_anim): which of its card parts are up (headers, maps, the
-    // panel's box) and how far its layers 2 and 3 move them (game pixels);
-    // Scud's cards' headers and bodies follow, so they drop in as PE's
-    struct SelectAnim { bool head = true, body = true, box = true; int hx = 0, bx = 0, by = 0; } select_anim;
-    int course = 0;
-    // Scud's "reverse" (a mirror, TECHNICAL 15): the caller sets course_start
-    // each frame while the cabinet's START is held (and course_start_shown,
-    // at once: the cards' maps drawn mirrored, as Scud's select does); a pick made with it held is mirrored (course_mirror)
-    bool course_start = false, course_start_shown = false;
-    bool course_mirror = false;
-    // after CourseChosen the screen stays black (no input) until the caller
-    // leaves it: Daytona's own select, passed under it, never seen
-    bool course_held = false;
-    // while held: the picked course's scenery pack being made (0..1; < 0 not
-    // making, plain black); the select stays up (the board held under it), its
-    // panel reading PREPARING; preparing_other: another course's pack, already
-    // under way, is finished first
-    float course_preparing = -1;
-    bool preparing_other = false;
+    // a game's own screen over its running board (GameScreen; Cab603's
+    // course select), until the game shows a menu again
+    void show_screen(GameScreen* gs);
+    bool on_game_screen() const { return screen == OWN_SCREEN; }
     bool in_pause() const { return pause_mode; }
     bool closing() const { return out_t >= 0; }
     bool capturing() const { return capture >= 0; }
@@ -195,26 +194,19 @@ public:
     bool on_prepare() const { return screen == PREPARE; }
     // the main menu's line while jobs go on in the background (empty: none)
     std::string background_note;
-    // Scud Race's courses not made yet: turning Courses to Scud Race asks
-    // first (the pop-up, OK / Cancel); minutes: the estimate shown
-    bool scud_needs_prep = false;
-    int scud_prep_minutes = 5;
-    // linked play
-    LinkView link;
     DriverView drivers;
     // the games whose ROMs are there ({set, title}) and the one played: the main
     // menu's Game row (with two or more), its own Game options
     std::vector<std::pair<std::string, std::string>> games;
     std::string game = "dayto2pe";
-    bool is_scud() const { return game == "scudplus"; }
-    bool have_scud() const { for (auto& g : games) if (g.first == "scudplus") return true; return false; }
-    bool linked = false;           // in a linked race (the pause menu says it goes on)
-    std::string join_address;      // LinkJoin's target
-    int join_port = 0;
-    bool on_link_screens() const { return screen == LINK || screen == LOBBY; }
+    std::string pause_note;        // under the pause menu's name (Cab603: a linked race goes on), in capitals
     bool editing() const { return edit_on; }
-    void show_link(const std::string& notice);    // the Link play screen (from the main menu), with a notice
-    void link_go();                               // the host's start reached this joiner: fade, then LinkStart
+    // the game's pages: the one shown (-1 none); open one from the main
+    // menu (with its parents under it); on a page, fade out as Play does and
+    // then give `r` (Cab603: the host's start reached this joiner)
+    int page_on() const { return screen >= GAME_PAGE ? int(screen) - GAME_PAGE : -1; }
+    void show_page(int p);
+    void fade_out(Request r);
 
     Request update(float dt, const Input& in);
     // over_game: the game's picture is under the menu (pause)
@@ -223,14 +215,14 @@ public:
     float music_level() const;
 
 private:
-    enum Screen { TITLE, MAIN, SETTINGS, CONTROLS, CREDITS, PAUSE, ARCADE, LINK, LOBBY, COURSES, ROMS, PREPARE };
+    enum Screen { TITLE, MAIN, SETTINGS, CONTROLS, CREDITS, PAUSE, ARCADE, OWN_SCREEN, ROMS, PREPARE, GAME_PAGE = 100 };   // GAME_PAGE + p: the game's page p
     using Kind = GameRow::Kind;
     using enum GameRow::Kind;
-    enum Id { PLAY, OPEN_LINK, LINK_HOST, LINK_FOUND, LINK_ADDRESS, LINK_JOIN, LINK_START, LINK_LEAVE, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
+    enum Id { PLAY, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
               FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
-    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; };
+    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; };   // lit: GameRow::lit
     struct Hit { float x, y, w, h; int index; };
 
     void go(Screen s, bool push = true);
@@ -239,7 +231,12 @@ private:
     const std::vector<Item>& items_for(Screen scr) const;
     int first_selectable(int from, int dir) const;
     static bool selectable(Kind k) { return k != SECTION && k != NOTE && k != STATUS; }
-    void rebuild_link();                          // the Link play / lobby rows from `link`, the ROMs screen's from `roms`
+    void rebuild_live();                          // the rows made every frame: a game page's (GameRows::page_rows), the ROMs and PREPARE screens'
+    static bool is_page(Screen s) { return s >= GAME_PAGE; }
+    GamePage game_page(Screen s) const { return rows && is_page(s) ? rows->page(int(s) - GAME_PAGE) : GamePage{}; }
+    Screen root_page(Screen s) const;             // a game page's top one (opened from the main menu)
+    bool opens(const Item& row, Screen p) const;  // the main menu's row that opens page p (its root)
+    void start_out(Request r, float dur, bool music);   // the closing fade, then r
     Request activate(const Item& it, int dir, float mouse_x = -1);
     std::string value_text(const Item& it) const;
     bool toggle_value(const Item& it) const;
@@ -257,16 +254,13 @@ private:
     bool arcade_menu(const Canvas& c) const;
     void draw_arcade_menu(Canvas& c, float alpha, bool own_logo);
     void draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha);
-    static Id page_row(Screen p);   // the menu's row that opens a page
     void draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live);
     void draw_credits(Canvas& c, float x, float y, float w, float alpha);
-    Request update_courses(const Input& in);
     Request update_ask(const Input& in);
     void draw_ask(Canvas& c);
     void draw_game_ask(Canvas& c);   // the same in the arcade look
     bool alone_page() const { return screen == PREPARE || (screen == ROMS && roms_first); }   // no menu beside it
     void leave_prepare();
-    void draw_scud_select(Canvas& c);   // at the game's pixels over Daytona's select (TECHNICAL 15)
     float content_x(const Canvas& c) const;
     // the main menu's (or the pause menu's) pages as tabs over a page opened
     // from it: empty when the screen is not one of them (lobby, first ROMs)
@@ -285,6 +279,8 @@ private:
     float title_out = -1;    // title -> main transition time (-1: not started)
     float out_t = -1;        // closing fade (Play / Quit / Resume): seconds since
     Request out_req = Request::None;
+    float out_dur = 0;       // its length
+    bool out_music = false;  // the menu music fades with it (Play, Quit, a game's fade)
     float hl_y = -1, hl_h = 0;      // the highlight's animated position
     std::vector<float> item_anim;   // per item: selected 0..1
     std::vector<float> knob_anim;   // per item: toggle knobs, slider positions
@@ -305,23 +301,17 @@ private:
     int capture = -1;               // the Controls row waiting for a key or button
     float capture_t = 0;
     float scroll = 0, scroll_target = 0; // the panel's scroll (long lists)
-    std::vector<Item> link_items;   // LINK and LOBBY: rebuilt every frame
-    std::string notice;             // LINK: why the last link ended or failed
+    std::vector<Item> live_items;   // a game page, ROMS and PREPARE: rebuilt every frame
     bool roms_first = false;        // ROMS: no game made yet
     bool ask_on = false;            // the Courses pop-up over the page
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown
     std::vector<Hit> ask_hits;      // its buttons, last frame
-    bool edit_on = false;           // the address being typed
+    bool edit_on = false;           // a game's text being typed (an address)
+    int edit_id = -1;               // its row (GameRows::edit_text)
     std::string edit_before;        // to put back on Esc
     Request pending = Request::None;   // from back(): out of the lobby
-    // COURSES: the place highlighted (in Scud's left-to-right order), the
-    // seconds given; the wheel: where it rested, moved since, its last place
-    int course_pos = 1;
-    float course_time = 20;
-    float wheel_rest = 0;
-    bool wheel_seen = false, wheel_on = false;
-    int wheel_pos = -1;
+    GameScreen* game_screen = nullptr;   // OWN_SCREEN's
 };
 
 } // namespace ui
