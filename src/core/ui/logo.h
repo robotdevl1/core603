@@ -6,6 +6,7 @@
 // (make_tile_logo). Then cut to its box with a thin white outline. Kept as
 // data/<set>/logo.png. Our code. TECHNICAL.md 10, 14.
 #pragma once
+#include "arcade_look.h"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -17,26 +18,19 @@ namespace m3 { class VkRenderer; class Model3; struct Scene; }
 
 namespace ui {
 
-// the attract shows the whole logo at this frame after power on (no inputs)
-constexpr uint64_t LOGO_FRAME = 4400;
-// Scud Race's attract shows its title (tile layers only) at this frame
-constexpr uint64_t SCUD_LOGO_FRAME = 4300;
-// the frame a set's title screen shows its logo after power on; 0: not known
-inline uint64_t logo_frame(const std::string& set) {
-    if (set == "dayto2pe" || set == "daytona2") return LOGO_FRAME;
-    if (set == "scudplus") return SCUD_LOGO_FRAME;
-    return 0;
-}
+// the frame a set's title screen shows its logo after power on (no inputs);
+// 0: not known (the game's ArcadeLook, arcade_look.h)
+inline uint64_t logo_frame(const std::string& set) { return arcade_look(set).logo_frame; }
 // how a set's logo is made: raised when that changes, so a logo.png made
 // the old way is made again (data/<set>/logo.version holds the number; a
-// logo.png alone is version 1). Scud 2: the letters by their white outline
-inline int logo_version(const std::string& set) { return set == "scudplus" ? 2 : 1; }
+// logo.png alone is version 1)
+inline int logo_version(const std::string& set) { return arcade_look(set).logo_version; }
 // data/<set>/logo.png there and made the current way
 bool logo_current(const std::string& set_dir, const std::string& set);
 // after writing data/<set>/logo.png: its logo.version
 void mark_logo(const std::string& set_dir, const std::string& set);
 // the logo is the title's 3D (Daytona 2), else its tile layers
-inline bool logo_is_3d(const std::string& set) { return set == "dayto2pe" || set == "daytona2"; }
+inline bool logo_is_3d(const std::string& set) { return arcade_look(set).logo_3d; }
 // the capture: this size, the arcade picture at this zoom (RenderSettings)
 constexpr int LOGO_CAPTURE_W = 1920, LOGO_CAPTURE_H = 1440;
 constexpr float LOGO_CAPTURE_ZOOM = 0.6f;
@@ -50,7 +44,7 @@ bool make_logo(const std::vector<uint32_t>& on_black, const std::vector<uint32_t
 // put back as they were (the caller sets its layers again before its next draw)
 bool capture_logo(m3::VkRenderer& gpu, const std::function<void(m3::VkRenderer&)>& draw,
                   std::vector<uint32_t>& rgba, int& lw, int& lh);
-// Scud Race's title from the board's tile layers (at SCUD_LOGO_FRAME): the
+// Scud Race's title from the board's tile layers (at its logo_frame): the
 // "SCUD RACE" letters out of layer 2 (which also holds the tyre and the
 // orange band behind them) and "plus" from layer 1, scaled up, outlined;
 // false when the layers do not look like that title

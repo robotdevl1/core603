@@ -1,0 +1,27 @@
+// The arcade look's facts about a game's attract (core split step 5c1;
+// TECHNICAL 18): where the logo, the font and the title picture are taken
+// from. The core names no game: each game registers its sets' looks at
+// start-up (Cab603's: cab::register_arcade_looks, games/cab_prepare.*).
+// Our code (MIT).
+#pragma once
+#include <cstdint>
+#include <string>
+
+namespace ui {
+
+struct ArcadeLook {
+    uint64_t logo_frame = 0;      // the frame after power on (no inputs) its title screen shows the whole logo; 0: none known
+    int logo_version = 1;         // how its logo is made: raised when that changes (logo.version; logo.h)
+    bool logo_3d = false;         // the logo is the title's 3D, else its tile layers
+    uint16_t font_base = 0;       // the game font's place in the tile RAM (game_font.h); 0: none
+    uint64_t title_frame = 0;     // the attract's frame for the title picture (title_picture.h); 0: none
+    float title_centre_x = 0.5f;  // the title picture's crop: centred across at this fraction of its width
+    bool title_plain = false;     // the title picture drawn without bloom, in the arcade's lighting
+};
+
+// at start-up, before any thread reads them (written once, read-only after)
+void set_arcade_look(const std::string& set, const ArcadeLook& look);
+// a set not registered: the defaults (no logo, font or title picture made)
+const ArcadeLook& arcade_look(const std::string& set);
+
+} // namespace ui

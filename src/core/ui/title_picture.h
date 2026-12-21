@@ -6,6 +6,7 @@
 // 1.2x the window, cut at the top, the cars' middle across (the maintainer's
 // crop, 2026-12-14). Nothing of the game is in the program. Our code.
 #pragma once
+#include "arcade_look.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -15,20 +16,17 @@ namespace m3 { class VkRenderer; struct Scene; }
 namespace ui {
 
 // the attract's frame after power on (no inputs, SINGLE EEPROM); 0: none known
-// (Battle on the Edge's attract not looked at yet). Scud Race Plus: 1970,
-// #22 on the toy room's course, the room above it for the logo (the
-// maintainer's choice, 2026-12-15)
-inline uint64_t title_frame(const std::string& set) { return set == "dayto2pe" ? 1990 : set == "scudplus" ? 1970 : 0; }
+// (the game's ArcadeLook, arcade_look.h; Cab603's: games/cab_prepare.cpp)
+inline uint64_t title_frame(const std::string& set) { return arcade_look(set).title_frame; }
 inline std::string title_scene_path(const std::string& set_dir) { return set_dir + "/title.scene"; }
 // raised when the way it is made changes: an older file is made again
 constexpr uint32_t TITLE_SCENE_VERSION = 1;
 // the crop: drawn at this many times the window, its top kept, centred
 // across at title_centre_x of the drawn width (Daytona 2: the two cars' middle)
 constexpr float TITLE_ZOOM = 1.2f;
-inline float title_centre_x(const std::string& set) { return set == "dayto2pe" ? 0.568f : 0.5f; }
-// drawn plain: no bloom, the arcade's lighting (no specular): Scud's #22
-// came out washed white on the roof and bonnet (the maintainer, 2026-12-15)
-inline bool title_plain(const std::string& set) { return set == "scudplus"; }
+inline float title_centre_x(const std::string& set) { return arcade_look(set).title_centre_x; }
+// drawn plain: no bloom, the arcade's lighting (no specular)
+inline bool title_plain(const std::string& set) { return arcade_look(set).title_plain; }
 
 // the scene (its HUD viewports, the AM Annex emblem, left out) and sheets to the file
 bool save_title_scene(const std::string& path, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,

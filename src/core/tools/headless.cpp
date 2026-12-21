@@ -262,6 +262,7 @@ static int import_roms(const std::string& root, const std::vector<std::string>& 
 }
 
 int main(int argc, char** argv) {
+    cab::register_arcade_looks();   // the sets' logo, font and title picture frames (arcade_look.h)
     m3::RaceState race_state;   // Daytona's additions to the scene walk, kept from picture to picture (race_extras.h)
     const long long sections_from = getenv("M3_SECTIONS_FROM") ? atoll(getenv("M3_SECTIONS_FROM")) : 0;
     std::string data = "data/dayto2pe", save, out = "out/headless", press_s;

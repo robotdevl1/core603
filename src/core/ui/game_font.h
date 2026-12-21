@@ -5,6 +5,7 @@
 // white, the rest clear, so one tint colours the body). Our code; nothing of
 // the game is in the program.
 #pragma once
+#include "arcade_look.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,11 +27,9 @@ inline std::string game_font_path(const std::string& set_dir) { return set_dir +
 constexpr uint64_t GAME_FONT_FRAME = 2000;
 // the font's place in the tile RAM: the top half's tile word for code 0 (the
 // bottom half's | 0x8000); Scud Race Plus holds the same glyphs, pixel for
-// pixel, at another place (TECHNICAL 10c); 0: none known (Battle on the
-// Edge, daytona2, is only the dome's source, never played: not at 2000 there)
-inline uint16_t game_font_base(const std::string& set) {
-    return set == "dayto2pe" ? 0x1e60 : set == "scudplus" ? 0x0130 : 0;
-}
+// pixel, at another place (TECHNICAL 10c); 0: none known (the game's
+// ArcadeLook, arcade_look.h)
+inline uint16_t game_font_base(const std::string& set) { return arcade_look(set).font_base; }
 inline bool has_game_font(const std::string& set) { return game_font_base(set) != 0; }
 
 // our own glyphs, in the game's style (2-pixel strokes, a black outline all
