@@ -7,8 +7,6 @@
 #include <string>
 #include <vector>
 
-namespace cab { struct Options; }
-
 namespace ui {
 
 enum class Nav { Up, Down, Left, Right, Accept, Back, PrevPage, NextPage };   // PrevPage / NextPage: L1 / R1, Q / E, PgUp / PgDn (the submenus' tabs)
@@ -49,6 +47,54 @@ enum class Request {
     ScudAccept,       // the Courses pop-up's OK: Scud Race's courses on (set), to be prepared now
     DriverInstall,    // Settings: the program opens a file dialog for a GPU driver's zip (Android)
     DriverRemove,     // Settings: the chosen GPU driver removed (settings->gpu_driver; back to the system's)
+};
+
+// A game's rows in the core's pages (core split step 5c2; TECHNICAL 18):
+// Settings' rows of its own, its Game options page, the main menu's Game
+// choice. The front end asks the game's GameRows for them, their values and
+// what a press does; it keeps none of the game's options itself.
+struct GameRow {
+    // BUTTON .. STATUS: as FrontEnd draws them (NOTE: a line of text, not
+    // selectable; STATUS: label and hint, not selectable); SLOT: a place in the
+    // core's lists where a game's rows go (action: the Slot)
+    enum Kind { BUTTON, TOGGLE, SLIDER, CHOICE, SECTION, BIND, NOTE, EDIT, STATUS, SLOT };
+    std::string label, hint;
+    Kind kind = BUTTON;
+    int id = 0;          // the game's own; < 0: the page's Back (Game options), with the game's hint
+    int action = -1;     // the game's own (a course, ...)
+};
+
+// one entry of the main menu's Game (Play's choice with two or more)
+struct GameChoice {
+    std::string set, title, help;   // help: the Play row's text before the coin line
+    int tag = 0;                    // the game's own (Cab603: 1 = Daytona USA 2 + Scud)
+    bool ask = false;               // when FrontEnd::scud_needs_prep: the Courses pop-up asks first
+};
+
+using GameList = std::vector<std::pair<std::string, std::string>>;   // {set, title}: the games made
+
+class GameRows {
+public:
+    enum class Slot { Display, Sound, Arcade };   // Settings' Display (before Bloom), Sound (after Effects); the Game options page
+    virtual ~GameRows() = default;
+    // the game's rows for a slot when `set` is played; `key`: changes
+    // whenever those rows would (the front end keeps them until then)
+    virtual void rows(Slot slot, const std::string& set, const GameList& games, std::vector<GameRow>& out) const = 0;
+    virtual int rows_key(const std::string& set, const GameList& games) const = 0;
+    virtual std::string value_text(const std::string& set, int id, int action) const = 0;
+    virtual bool toggle(const std::string& set, int id) const = 0;
+    // a row pressed (dir 0) or stepped (-1 / 1; a CHOICE: never 0)
+    virtual Request activate(const std::string& set, int id, int action, int dir) = 0;
+    // the main menu: free play (Play's line), the Game's entries, which is on, choose one
+    virtual bool free_play(const std::string& set) const = 0;
+    virtual std::vector<GameChoice> choices(const GameList& games) const = 0;
+    virtual int chosen(const std::string& set, const GameList& games) const = 0;
+    virtual void choose(const GameChoice& c) = 0;
+    // until core split step 5c3 (the link pages, our course select): the
+    // address typed on Link play, the port, a Scud course's laps
+    virtual std::string& link_address() = 0;
+    virtual int link_port() const = 0;
+    virtual int course_laps(int course) const = 0;
 };
 
 // the ROMs screen as the program fills it every frame (TECHNICAL 16)
@@ -93,7 +139,7 @@ struct LinkView {
 
 class FrontEnd {
 public:
-    void init(Settings* s, cab::Options* o) { settings = s; options = o; }
+    void init(Settings* s, GameRows* r) { settings = s; rows = r; }
     void show_title();
     void show_main();
     void show_pause();
@@ -178,12 +224,13 @@ public:
 
 private:
     enum Screen { TITLE, MAIN, SETTINGS, CONTROLS, CREDITS, PAUSE, ARCADE, LINK, LOBBY, COURSES, ROMS, PREPARE };
-    enum Kind { BUTTON, TOGGLE, SLIDER, CHOICE, SECTION, BIND, NOTE, EDIT, STATUS };   // NOTE: a line of text, not selectable; STATUS: label and hint (right), not selectable
+    using Kind = GameRow::Kind;
+    using enum GameRow::Kind;
     enum Id { PLAY, OPEN_LINK, LINK_HOST, LINK_FOUND, LINK_ADDRESS, LINK_JOIN, LINK_START, LINK_LEAVE, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, CAR_SHADOW, BAKED_LIGHT, FLAME_LIGHT, BLOOM, BEGINNER, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_MUSIC, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
-              GAME_MODE, LAPS_BEGINNER, LAPS_ADVANCED, LAPS_EXPERT, DIFFICULTY, FREE_PLAY, VOCAL, COUNTRY, ATTRACT_SOUND,
-              GAME, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, SCUD_COUNTRY, SCUD_LAPS, SCUD_START, BIND_ACTION, RESET_BINDS, BACK, NONE };
-    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; };
+              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
+    // GAME_OWN: the game's (GameRows), game_id its id, action its action
+    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; };
     struct Hit { float x, y, w, h; int index; };
 
     void go(Screen s, bool push = true);
@@ -195,7 +242,10 @@ private:
     void rebuild_link();                          // the Link play / lobby rows from `link`, the ROMs screen's from `roms`
     Request activate(const Item& it, int dir, float mouse_x = -1);
     std::string value_text(const Item& it) const;
-    bool toggle_value(Id id) const;
+    bool toggle_value(const Item& it) const;
+    // the pages' lists with the game's rows in their SLOTs
+    void expand(const std::vector<Item>& core, const std::string& set, std::vector<Item>& out) const;
+    int choice_dir(int dir, float mx) const;   // a CHOICE's step: the mouse's side, else dir (0: 1)
 
     void draw_left_shade(Canvas& c, float x0, float strength);
     void draw_logo(Canvas& c, float x, float y, float w, float alpha);
@@ -225,7 +275,7 @@ private:
     void draw_tabs(Canvas& c, float x, float y, float alpha);
 
     Settings* settings = nullptr;
-    cab::Options* options = nullptr;   // Cab603's own settings (games/cab_settings.h; its rows leave the core in step 5c)
+    GameRows* rows = nullptr;      // the game's rows (its options: Settings, Game options, the main menu's Game)
     Screen screen = TITLE;
     std::vector<Screen> stack;
     bool pause_mode = false;
@@ -242,17 +292,17 @@ private:
     std::vector<Hit> tab_hits;      // last frame's tabs (index: the page's; -1 / -2 the L1 / R1 caps)
     mutable std::vector<Item> main_dyn;   // the main menu's rows for this game
     mutable int main_key = -1;            // what main_dyn was made for
-    mutable std::vector<Item> arcade_dyn; // Daytona's Game options (Courses with Scud's ROMs)
-    mutable int arcade_key = -1;
-    mutable std::vector<Item> settings_dyn;   // Settings with the GPU driver rows (DriverView::shown)
+    mutable std::string main_set;
+    mutable std::vector<Item> arcade_dyn; // the game's Game options
+    mutable std::string arcade_key;
+    mutable std::vector<Item> settings_dyn;   // Settings with the game's rows and the GPU driver rows (DriverView::shown)
     mutable std::string settings_key;
+    GameChoice ask_choice;          // the Game entry the Courses pop-up is asking for
     bool pad_hints = false;
     float music_fade = 0;
     float frame_dt = 0;
     float slider_x = 0, slider_w = 0, choice_x = 0, choice_w = 0, play_arrows_x = 0, play_arrows_w = 0; // last frame's widgets (mouse; play_arrows: the main menu's Play, its game name and arrows)
     int capture = -1;               // the Controls row waiting for a key or button
-    int free_play_off = 1;          // the coin setting to go back to when free play is turned off (Daytona 2)
-    int scud_free_play_off = 1;     // the same for Scud Race Plus
     float capture_t = 0;
     float scroll = 0, scroll_target = 0; // the panel's scroll (long lists)
     std::vector<Item> link_items;   // LINK and LOBBY: rebuilt every frame
