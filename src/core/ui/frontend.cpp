@@ -1,6 +1,7 @@
 // The front end (see frontend.h).
 #include "frontend.h"
 #include "../../version.h"
+#include "../../games/cab_settings.h"   // Cab603's rows, until core split step 5c registers them
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -168,8 +169,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     case MAIN: {
         // the Game row with more than one game; Link play is Daytona 2's for now
         // Play's line: free play (the default) or a coin first
-        const bool free = is_scud() ? settings->scud.free_play() : settings->game.free_play();
-        const bool both = !is_scud() && settings->scud_courses && have_scud();
+        const bool free = is_scud() ? options->scud.free_play() : options->game.free_play();
+        const bool both = !is_scud() && options->scud_courses && have_scud();
         int key = int(games.size() > 1) | int(is_scud()) << 1 | int(free) << 2 | int(both) << 3;
         if (key == main_key) return main_dyn;
         main_key = key;
@@ -209,7 +210,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     case ARCADE: {
         if (is_scud()) return scud_arcade_items;
         // Scud start: Daytona USA 2 + Scud only (the main menu's Game)
-        int key = int(have_scud() && settings->scud_courses);
+        int key = int(have_scud() && options->scud_courses);
         if (key == arcade_key) return arcade_dyn;
         arcade_key = key;
         arcade_dyn.clear();
@@ -376,7 +377,7 @@ int FrontEnd::first_selectable(int from, int dir) const {
 }
 
 std::string FrontEnd::value_text(const Item& it) const {
-    const m3::D2Settings& g = settings->game;
+    const m3::D2Settings& g = options->game;
     switch (it.id) {
     case VOLUME: return std::to_string(settings->volume);
     case MUSIC_VOLUME: return std::to_string(settings->music_volume);
@@ -390,8 +391,8 @@ std::string FrontEnd::value_text(const Item& it) const {
         return names[std::clamp(settings->max_aspect, 0, 2)];
     }
     case LIGHTING: return settings->lighting ? "Enhanced" : "Arcade";
-    case BEGINNER: return settings->beginner ? "The dome" : "Outdoor";
-    case SCUD_START: return settings->scud_rolling ? "Rolling" : "Default";
+    case BEGINNER: return options->beginner ? "The dome" : "Outdoor";
+    case SCUD_START: return options->scud_rolling ? "Rolling" : "Default";
     case TEXTURE_FILTER: {
         static const char* names[] = {"Arcade", "Smooth", "Sharp"};
         return names[std::clamp(settings->texture_filter, 0, 2)];
@@ -407,7 +408,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MENU_MUSIC: {
         if (is_scud()) {   // Scud's music board (TECHNICAL.md 14)
-            const int t = settings->scud_menu_music;
+            const int t = options->scud_menu_music;
             if (!t) return "None";
             const char* name = scud_tune_name(t);
             if (name) return name;
@@ -415,8 +416,8 @@ std::string FrontEnd::value_text(const Item& it) const {
             snprintf(u, sizeof u, "Tune %d", t);
             return u;
         }
-        if (!settings->menu_music) return "None";
-        switch (settings->menu_music) {   // the ones the game plays, where (TECHNICAL.md 6)
+        if (!options->menu_music) return "None";
+        switch (options->menu_music) {   // the ones the game plays, where (TECHNICAL.md 6)
         case 5: return "Attract";
         case 6: return "Beginner";
         case 7: return "Advanced";
@@ -424,13 +425,13 @@ std::string FrontEnd::value_text(const Item& it) const {
         case 10: return "Selects";
         }
         char t[16];
-        snprintf(t, sizeof t, "Tune %d", settings->menu_music);
+        snprintf(t, sizeof t, "Tune %d", options->menu_music);
         return t;
     }
     case GAME_MODE: {
         if (is_scud()) {
             static const char* scud[] = {"Normal (sprint)", "Grand prix", "Endurance"};
-            return scud[std::clamp(settings->scud.game_mode, 0, 2)];
+            return scud[std::clamp(options->scud.game_mode, 0, 2)];
         }
         static const char* names[] = {"Normal (sprint)", "Grand prix", "100 miles", "200 miles", "300 miles", "400 miles", "500 miles"};
         return names[std::clamp(g.game_mode, 0, 6)];
@@ -440,25 +441,25 @@ std::string FrontEnd::value_text(const Item& it) const {
         return std::to_string(n) + (n == 1 ? " lap" : " laps");
     }
     case SCUD_LAPS: {
-        int n = settings->scud.laps[std::clamp(it.action, 0, m3::ScudSettings::COURSES - 1)];
+        int n = options->scud.laps[std::clamp(it.action, 0, m3::ScudSettings::COURSES - 1)];
         return std::to_string(n) + " laps";
     }
     case DIFFICULTY: {
         static const char* names[] = {"Easy", "Normal", "Hard", "Hardest"};
-        return names[std::clamp(is_scud() ? settings->scud.difficulty : g.difficulty, 0, 3)];
+        return names[std::clamp(is_scud() ? options->scud.difficulty : g.difficulty, 0, 3)];
     }
     case VOCAL: return g.vocal ? "Mitsuyoshi" : "Dennis";
-    case LINK_ADDRESS: return settings->link_address;
+    case LINK_ADDRESS: return options->link_address;
     case COUNTRY: {
         static const char* names[] = {"International", "Japan", "USA", "Export", "Australia"};
         return names[std::clamp(g.country, 0, 4)];
     }
     case SCUD_COUNTRY: {
         static const char* names[] = {"Japan", "USA", "Export"};
-        return names[std::clamp(settings->scud.country, 0, 2)];
+        return names[std::clamp(options->scud.country, 0, 2)];
     }
     case GAME:
-        if (game == "dayto2pe" && settings->scud_courses && have_scud()) return GAME_BOTH;
+        if (game == "dayto2pe" && options->scud_courses && have_scud()) return GAME_BOTH;
         for (const auto& gm : games) if (gm.first == game) return gm.second;
         return game;
     default: return "";
@@ -471,14 +472,14 @@ bool FrontEnd::toggle_value(Id id) const {
     case WIDESCREEN: return settings->widescreen;
     case SHOW_FPS: return settings->show_fps;
     case SMOOTH: return settings->smooth;
-    case CAR_SHADOW: return settings->car_shadow;
-    case BAKED_LIGHT: return settings->baked_light;
-    case FLAME_LIGHT: return settings->flame_light;
+    case CAR_SHADOW: return options->car_shadow;
+    case BAKED_LIGHT: return options->baked_light;
+    case FLAME_LIGHT: return options->flame_light;
     case BLOOM: return settings->bloom;
     case PAD_RUMBLE: return settings->pad_rumble;
     case FORCE_REVERSE: return settings->force_reverse;
-    case FREE_PLAY: return is_scud() ? settings->scud.free_play() : settings->game.free_play();
-    case ATTRACT_SOUND: return is_scud() ? settings->scud.advertise : settings->game.advertise;
+    case FREE_PLAY: return is_scud() ? options->scud.free_play() : options->game.free_play();
+    case ATTRACT_SOUND: return is_scud() ? options->scud.advertise : options->game.advertise;
     default: return false;
     }
 }
@@ -516,11 +517,11 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         join_port = link.hosts[size_t(it.action)].port;
         notice.clear(); link = LinkView{}; go(LOBBY);
         return Request::LinkJoin;
-    case LINK_ADDRESS: edit_on = true; edit_before = settings->link_address; return Request::None;
+    case LINK_ADDRESS: edit_on = true; edit_before = options->link_address; return Request::None;
     case LINK_JOIN: {
-        std::string a = settings->link_address;
+        std::string a = options->link_address;
         if (a.empty()) { edit_on = true; edit_before = a; return Request::None; }
-        join_port = settings->link_port;
+        join_port = options->link_port;
         size_t colon = a.rfind(':');
         if (colon != std::string::npos) { join_port = atoi(a.c_str() + colon + 1); a = a.substr(0, colon); }
         join_address = a;
@@ -532,30 +533,30 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         return Request::None;
     case LINK_LEAVE: back(); return Request::None;
     case FREE_PLAY: if (is_scud()) {
-        m3::ScudSettings& g = settings->scud;
+        m3::ScudSettings& g = options->scud;
         if (g.free_play()) g.coin_setting = std::clamp(scud_free_play_off, 1, 26);
         else { scud_free_play_off = g.coin_setting; g.coin_setting = m3::ScudSettings::FREE_PLAY; }
-        settings->scud_known = true;
+        options->scud_known = true;
         return Request::ArcadeChanged;
     } else {
-        m3::D2Settings& g = settings->game;
+        m3::D2Settings& g = options->game;
         if (g.free_play()) g.coin_setting = std::clamp(free_play_off, 1, 26);
         else { free_play_off = g.coin_setting; g.coin_setting = m3::D2Settings::FREE_PLAY; }
-        settings->game_known = true;
+        options->game_known = true;
         return Request::ArcadeChanged;
     }
     case ATTRACT_SOUND:
-        if (is_scud()) { settings->scud.advertise = !settings->scud.advertise; settings->scud_known = true; return Request::ArcadeChanged; }
-        settings->game.advertise = !settings->game.advertise; settings->game_known = true; return Request::ArcadeChanged;
+        if (is_scud()) { options->scud.advertise = !options->scud.advertise; options->scud_known = true; return Request::ArcadeChanged; }
+        options->game.advertise = !options->game.advertise; options->game_known = true; return Request::ArcadeChanged;
     case GAME_MODE: case LAPS_BEGINNER: case LAPS_ADVANCED: case LAPS_EXPERT: case DIFFICULTY: case VOCAL: case COUNTRY: {
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         if (!dir) dir = 1;
-        m3::D2Settings& g = settings->game;
+        m3::D2Settings& g = options->game;
         auto step = [&](int& v, int lo, int hi) { v = v + dir > hi ? lo : v + dir < lo ? hi : v + dir; };
         if (is_scud()) {   // Scud's rows sharing Daytona's ids
-            if (it.id == GAME_MODE) step(settings->scud.game_mode, 0, 2);
-            else if (it.id == DIFFICULTY) step(settings->scud.difficulty, 0, 3);
-            settings->scud_known = true;
+            if (it.id == GAME_MODE) step(options->scud.game_mode, 0, 2);
+            else if (it.id == DIFFICULTY) step(options->scud.difficulty, 0, 3);
+            options->scud_known = true;
             return Request::ArcadeChanged;
         }
         switch (it.id) {
@@ -567,7 +568,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         case COUNTRY: step(g.country, 0, 4); break;
         default: g.vocal = !g.vocal; break;
         }
-        settings->game_known = true;
+        options->game_known = true;
         return Request::ArcadeChanged;
     }
     case GAME: case SCUD_COUNTRY: case SCUD_LAPS: {
@@ -579,15 +580,15 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         if (it.id != GAME && mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         if (!dir) dir = 1;
         if (it.id == SCUD_COUNTRY) {
-            settings->scud.country = (std::clamp(settings->scud.country, 0, 2) + dir + 3) % 3;
-            settings->scud_known = true;
+            options->scud.country = (std::clamp(options->scud.country, 0, 2) + dir + 3) % 3;
+            options->scud_known = true;
             return Request::ArcadeChanged;
         }
         if (it.id == SCUD_LAPS) {
             const int c = std::clamp(it.action, 0, m3::ScudSettings::COURSES - 1), lo = m3::ScudSettings::LAPS_MIN[c];
-            int& v = settings->scud.laps[c];
+            int& v = options->scud.laps[c];
             v = v + dir > m3::ScudSettings::LAPS_MAX ? lo : v + dir < lo ? m3::ScudSettings::LAPS_MAX : v + dir;
-            settings->scud_known = true;
+            options->scud_known = true;
             return Request::ArcadeChanged;
         }
         if (games.size() < 2) return Request::None;
@@ -596,7 +597,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         const bool both = have_scud() && std::any_of(games.begin(), games.end(), [](const auto& g) { return g.first == "dayto2pe"; });
         int n = int(games.size()) + int(both), at = 0;
         for (int i = 0; i < int(games.size()); i++) if (games[size_t(i)].first == game) at = i;
-        if (both && game == "dayto2pe" && settings->scud_courses) at = n - 1;
+        if (both && game == "dayto2pe" && options->scud_courses) at = n - 1;
         const int to = (at + dir + n) % n;
         const bool to_both = both && to == n - 1;
         const std::string set = to_both ? std::string("dayto2pe") : games[size_t(to)].first;
@@ -607,7 +608,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
             ask_hits.clear();
             return Request::None;
         }
-        settings->scud_courses = to_both;
+        options->scud_courses = to_both;
         if (set == game) return Request::SettingsChanged;   // Daytona USA 2 <-> + Scud: the same board
         game = set;
         settings->game_set = game;
@@ -624,9 +625,9 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case WIDESCREEN: settings->widescreen = !settings->widescreen; return Request::SettingsChanged;
     case SHOW_FPS: settings->show_fps = !settings->show_fps; return Request::SettingsChanged;
     case SMOOTH: settings->smooth = !settings->smooth; return Request::SettingsChanged;
-    case CAR_SHADOW: settings->car_shadow = !settings->car_shadow; return Request::SettingsChanged;
-    case BAKED_LIGHT: settings->baked_light = !settings->baked_light; return Request::SettingsChanged;
-    case FLAME_LIGHT: settings->flame_light = !settings->flame_light; return Request::SettingsChanged;
+    case CAR_SHADOW: options->car_shadow = !options->car_shadow; return Request::SettingsChanged;
+    case BAKED_LIGHT: options->baked_light = !options->baked_light; return Request::SettingsChanged;
+    case FLAME_LIGHT: options->flame_light = !options->flame_light; return Request::SettingsChanged;
     case BLOOM: settings->bloom = !settings->bloom; return Request::SettingsChanged;
     case WHEEL_DEAD: case STICK_DEAD: case WHEEL_RANGE: {
         static const int dead_steps[] = {0, 2, 5, 10, 15, 20, 25, 30};
@@ -662,10 +663,10 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->lighting = !settings->lighting;
         return Request::SettingsChanged;
     case BEGINNER:
-        settings->beginner = !settings->beginner;
+        options->beginner = !options->beginner;
         return Request::SettingsChanged;
     case SCUD_START:
-        settings->scud_rolling = !settings->scud_rolling;
+        options->scud_rolling = !options->scud_rolling;
         return Request::SettingsChanged;
     case TEXTURE_FILTER:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
@@ -693,17 +694,17 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         if (is_scud()) {   // Scud's: 0 none, its music 1-9
             if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
             if (!dir) dir = 1;
-            settings->scud_menu_music = (std::clamp(settings->scud_menu_music, 0, 9) + dir + 10) % 10;
+            options->scud_menu_music = (std::clamp(options->scud_menu_music, 0, 9) + dir + 10) % 10;
             return Request::SettingsChanged;
         }
         // the tunes the game never plays first, then the ones it does
         static const int order[] = {0, 1, 2, 3, 4, 12, 13, 14, 18, 5, 6, 7, 8, 10};
         const int n = int(sizeof order / sizeof order[0]);
         int i = 0;
-        while (i < n && order[i] != settings->menu_music) i++;
+        while (i < n && order[i] != options->menu_music) i++;
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         if (!dir) dir = 1;
-        settings->menu_music = order[((i == n ? 0 : i) + dir + n) % n];
+        options->menu_music = order[((i == n ? 0 : i) + dir + n) % n];
         return Request::SettingsChanged;
     }
     case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: {
@@ -767,7 +768,7 @@ Request FrontEnd::update(float dt, const Input& in) {
     if (on_link_screens() || screen == ROMS || screen == PREPARE) rebuild_link();
     // typing an address
     if (edit_on) {
-        std::string& a = settings->link_address;
+        std::string& a = options->link_address;
         for (char ch : in.text)
             if ((isalnum((unsigned char)ch) || ch == '.' || ch == ':' || ch == '-') && a.size() < 63) a += ch;
         if (in.backspace && !a.empty()) a.pop_back();
@@ -918,7 +919,7 @@ Request FrontEnd::update_ask(const Input& in) {
     auto choose = [&](int k) -> Request {
         ask_on = false;
         if (k != 0) return Request::None;   // Cancel: the Game stays as it was
-        settings->scud_courses = true;
+        options->scud_courses = true;
         if (game != "dayto2pe") { game = "dayto2pe"; settings->game_set = game; }
         return Request::ScudAccept;
     };
@@ -1457,7 +1458,7 @@ void FrontEnd::draw_scud_select(Canvas& c) {
         c.game_rect(116, 362, std::max(2.0f, 362 * std::clamp(course_preparing, 0.0f, 1.0f)), 3, AMBER);
         return;
     }
-    const int laps = settings ? settings->scud.laps[std::clamp(n, 0, 4)] : 0;
+    const int laps = options ? options->scud.laps[std::clamp(n, 0, 4)] : 0;
     text(116, 344, std::string(LENGTH[n]) + " COURSE x " + std::to_string(laps) + " LAPS", WHITE);
     if (mirrored) text(478, 322, "MIRROR", RED, RIGHT);
     // keys and pads: what moves and picks (a wheel's player has PE's caption)

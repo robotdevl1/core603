@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+namespace cab { struct Options; }
+
 namespace ui {
 
 enum class Nav { Up, Down, Left, Right, Accept, Back, PrevPage, NextPage };   // PrevPage / NextPage: L1 / R1, Q / E, PgUp / PgDn (the submenus' tabs)
@@ -91,7 +93,7 @@ struct LinkView {
 
 class FrontEnd {
 public:
-    void init(Settings* s) { settings = s; }
+    void init(Settings* s, cab::Options* o) { settings = s; options = o; }
     void show_title();
     void show_main();
     void show_pause();
@@ -223,6 +225,7 @@ private:
     void draw_tabs(Canvas& c, float x, float y, float alpha);
 
     Settings* settings = nullptr;
+    cab::Options* options = nullptr;   // Cab603's own settings (games/cab_settings.h; its rows leave the core in step 5c)
     Screen screen = TITLE;
     std::vector<Screen> stack;
     bool pause_mode = false;
