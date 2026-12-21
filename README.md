@@ -93,7 +93,7 @@ example, with the keys `jit_exact.sh` (`JIT_RACE`), `fn.py` (`RACE_FRAME`) and
 Clean room: our own code, written from how the hardware behaves (MAME, which
 is adapted in places with its credit kept; Supermodel read and run for
 comparison, never copied) and from the games' programs studied with our own
-tools. The findings are written up in Cab603's TECHNICAL.md for now.
+tools. The findings are written up in `docs/TECHNICAL.md`.
 
 ## Licence
 

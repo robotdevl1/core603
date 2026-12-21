@@ -13,7 +13,7 @@ plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
 - **Holds no part of any game** (ROMs, anything decoded or translated from
   them, captures, hashes of whole regions). Before a push:
   `tools/dev/check_sharing.py` from a game's folder with the sets made
-  (e.g. `cd ../Cab603 && tools/dev/check_sharing.py ../core603/src ../core603/tools ../core603/tests ../core603/android ../core603/assets`).
+  (e.g. `cd ../Cab603 && core/tools/dev/check_sharing.py ../core603/src ../core603/tools ../core603/tests ../core603/android ../core603/assets ../core603/docs`).
 - **Clean room**, as Cab603's CLAUDE.md says (MAME adapted with credit,
   Supermodel never copied; other people's Model 3 ports never used).
 - **Players see no change** from a core change unless meant: after one, in
@@ -34,10 +34,18 @@ ctest --test-dir build                            # core603_tests (CI on every p
 
 ## Docs
 
-The hardware findings are still in `../Cab603/TECHNICAL.md` (sections 2, 5,
-6, 7, 8, 16, 17, 18 "core split") and its `.claude/rules/` (cpu-board,
-video, sound, ui); moving them here is the split's next step. Until then a
-finding about the core is written there.
+- `docs/TECHNICAL.md`: the core's findings (the board, the picture, the
+  sound, the poll-loop skip, the recompiler, the import, the Windows build,
+  Android), moved from Cab603's TECHNICAL on 2026-12-21 **under Cab603's
+  section numbers** (2, 5, 6, 7, 8, 16, 17), so "TECHNICAL 8 ..." in the
+  code finds them here; the other numbers are Cab603's. Read it by section
+  (`grep -n '^##' docs/TECHNICAL.md`), never whole. A finding about the
+  core is written here, under its own `###` heading.
+- `.claude/rules/` (cpu-board, video, sound, ui): the core's rules by
+  area; Cab603's rules hold only its own part and point here.
+- The skills that run a game (`check-exact`, `study-routine`,
+  `mame-reference`, `video-debug`) stay with Cab603 for now (they need its
+  sets, EEPROMs and headless tool).
 
 ## Known, to do
 
