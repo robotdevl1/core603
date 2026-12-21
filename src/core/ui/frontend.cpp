@@ -1753,10 +1753,18 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
         c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
-        for (int row = 0; row < 2; row++)
-            for (int k = 0; float(k) * sq < W; k++)
-                if ((k + row) % 2 == 0) c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.92f, 0.92f, 0.92f, 1 - p));
-                else c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.08f, 0.08f, 0.09f, 1 - p));
+        if (c.strip.ok) {
+            // the game's strip (GameFont::strip) repeated across, its middle on the band's
+            const float k = std::max(1.0f, std::round(arcade_look(game).strip_k * s));
+            const float sw = float(c.strip.w) * k, sh = float(c.strip.h) * k;
+            for (float x = std::round(-sw * 0.25f); x < W; x += sw)
+                c.image_px(c.strip, x, std::round(band + sq - sh * 0.5f), sw, sh, Color(1, 1, 1, 1 - p));
+        } else {
+            for (int row = 0; row < 2; row++)
+                for (int k = 0; float(k) * sq < W; k++)
+                    if ((k + row) % 2 == 0) c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.92f, 0.92f, 0.92f, 1 - p));
+                    else c.rect(float(k) * sq, band + float(row) * sq, sq, sq, Color(0.08f, 0.08f, 0.09f, 1 - p));
+        }
         const float safe = std::min(W, H * 16.0f / 9.0f);
         float tw = 620 * s, mw = (arcade ? ARCADE_LOGO_W : MENU_LOGO_W) * s;
         float tx = (W - tw) * 0.5f, ty = 24 * s;

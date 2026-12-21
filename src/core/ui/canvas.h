@@ -46,6 +46,7 @@ public:
     // bigger one is scaled down to what the atlas holds); empty: none. Lay out after.
     void set_title(std::vector<uint32_t> rgba, int w, int h);
     Image title;
+    Image strip;   // the game font's strip (GameFont::strip), at its own pixels
     int title_w() const { return title_sw; }
     int title_h() const { return title_sh; }
 
@@ -102,6 +103,8 @@ public:
     void image(const Image& im, float x, float y, float w, float h, Color tint = Color());
     // a part of it: fu0, fv0 - fu1, fv1 in 0..1 of the image (fu0 > fu1: flipped left to right)
     void image_part(const Image& im, float x, float y, float w, float h, float fu0, float fv0, float fu1, float fv1, Color tint = Color());
+    // nearest-filtered (a game's pixels kept); fu0 > fu1: flipped left to right
+    void image_px(const Image& im, float x, float y, float w, float h, Color tint = Color(), float fu0 = 0, float fu1 = 1);
     // the arcade picture's 4:3 area in this frame (output pixels; set by the
     // window from VkRenderer::game_area): x, y its top left, k output pixels
     // a game pixel. game_image / game_rect draw at the game's 496x384 pixels

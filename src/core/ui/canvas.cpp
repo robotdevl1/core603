@@ -468,6 +468,14 @@ bool Canvas::layout(int w, int h) {
         }
         used = shelf;
     }
+    // the game font's strip, at its own pixels with a clear edge (drawn nearest)
+    strip = Image{};
+    if (!game_src.strip.empty() && game_src.strip_w + 2 <= AW && used + game_src.strip_h + 3 <= ATLAS_H) {
+        const int sw = game_src.strip_w, sh = game_src.strip_h;
+        for (int y = 0; y < sh; y++) memcpy(&atlas_px[size_t(used + 1 + y) * AW + 1], &game_src.strip[size_t(y) * sw], size_t(sw) * 4);
+        strip = Image{1.0f / AW, float(used + 1) / ATLAS_H, float(1 + sw) / AW, float(used + 1 + sh) / ATLAS_H, sw, sh, true};
+        used += sh + 3;
+    }
     // the title picture: made for this window's size; scaled down when wider than the atlas or than the rows left
     title = Image{};
     if (!title_src.empty()) {
@@ -601,6 +609,11 @@ void Canvas::image_part(const Image& im, float x, float y, float w, float h, flo
     auto u = [&](float f) { return im.u0 + (im.u1 - im.u0) * f; };
     auto v = [&](float f) { return im.v0 + (im.v1 - im.v0) * f; };
     quad(x, y, x + w, y + h, u(fu0), v(fv0), u(fu1), v(fv1), tint, 0);
+}
+
+void Canvas::image_px(const Image& im, float x, float y, float w, float h, Color tint, float fu0, float fu1) {
+    if (!im.ok) return;
+    quad(x, y, x + w, y + h, im.u0 + (im.u1 - im.u0) * fu0, im.v0, im.u0 + (im.u1 - im.u0) * fu1, im.v1, tint, 3);
 }
 
 void Canvas::game_image(const Image& im, float gx, float gy, float gw, float gh, Color tint, bool flip) {

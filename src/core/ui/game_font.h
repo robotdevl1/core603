@@ -28,6 +28,11 @@ struct GameFont {
     float line = 1.0f;   // ArcadeLook::font_line
     std::vector<uint32_t> rgba;
     std::vector<uint8_t> adv;
+    // a game's own font only: a picture its font_cut may make on the same
+    // run, repeated across the title screen in place of the chequered band
+    // (ArcadeLook::strip_k; strip.png beside font.png); empty: the band
+    std::vector<uint32_t> strip;
+    int strip_w = 0, strip_h = 0;
     bool empty() const { return rgba.empty(); }
     int sheet_w() const { return GAME_FONT_COLS * cw; }
     int sheet_h() const { return rows * ch; }
@@ -42,7 +47,8 @@ GameFont game_font_form(const std::string& set);
 // glyphs do not look like it
 bool make_game_font(const m3::Model3& b, std::vector<uint32_t>& rgba);
 inline std::string game_font_path(const std::string& set_dir) { return set_dir + "/font.png"; }
-// font.png (and font.adv, a byte a glyph, when it has advances) in a set's folder
+// font.png (and font.adv, a byte a glyph, when it has advances; strip.png,
+// when it has a strip) in a set's folder
 bool save_game_font(const std::string& set_dir, const GameFont& f);
 // the set's font from its folder (false: none, or not the set's form)
 bool load_game_font(const std::string& set_dir, const std::string& set, GameFont& f);

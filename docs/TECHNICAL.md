@@ -307,6 +307,21 @@ the set shown (`own_look`) each frame. With `menu_band` the black box behind the
 name is a pill (its ends half circles). Defaults: nothing changes (Cab603
 sets none: its menus as before). Reel603 uses them (its TECHNICAL 13).
 
+### 2l. A game's own title strip (2026-12-21; `ui/arcade_look.h`, `ui/game_font.*`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+A game's own font (`font_cut`) may also make a picture on the same run:
+`GameFont::strip` (rgba, `strip_w` x `strip_h`), saved as `strip.png`
+beside `font.png` (removed when there is none) and read back with the
+font. The canvas packs it in the atlas at its own pixels with a clear
+edge (`Canvas::strip`); the title screen draws it in place of the
+chequered band, repeated across from a quarter of its width left of the
+edge, its middle on the band's, each of its pixels `ArcadeLook::strip_k`
+output pixels at 1080 lines (rounded to a whole multiple, at least 1),
+nearest (`Canvas::image_px`, the shader's mode 3). A game raises its
+`logo_version` so the window makes its pieces again. No strip: the
+chequered band as before (Cab603 makes none). Reel603's is a row of the
+game's lures (its TECHNICAL 13).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

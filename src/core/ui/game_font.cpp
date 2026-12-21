@@ -58,6 +58,9 @@ GameFont game_font_form(const std::string& set) {
 bool save_game_font(const std::string& d, const GameFont& f) {
     if (f.rgba.size() != size_t(f.sheet_w()) * size_t(f.sheet_h())) return false;
     if (!write_png(game_font_path(d).c_str(), f.rgba.data(), f.sheet_w(), f.sheet_h(), true)) return false;
+    const std::string sp = d + "/strip.png";
+    if (f.strip.empty() || f.strip.size() != size_t(f.strip_w) * size_t(f.strip_h)) std::remove(sp.c_str());
+    else if (!write_png(sp.c_str(), f.strip.data(), f.strip_w, f.strip_h, true)) return false;
     const std::string ap = d + "/font.adv";
     if (f.adv.empty()) { std::remove(ap.c_str()); return true; }
     FILE* o = std::fopen(ap.c_str(), "wb");
@@ -76,6 +79,7 @@ bool load_game_font(const std::string& d, const std::string& set, GameFont& f) {
             if (std::fread(f.adv.data(), 1, f.adv.size(), i) != f.adv.size()) f.adv.clear();
             std::fclose(i);
         }
+        if (!load_png(d + "/strip.png", f.strip, f.strip_w, f.strip_h)) { f.strip.clear(); f.strip_w = f.strip_h = 0; }
     }
     return true;
 }

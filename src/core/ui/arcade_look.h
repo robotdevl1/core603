@@ -55,7 +55,11 @@ struct ArcadeLook {
     // Settings' Menu colour row is not shown
     std::vector<uint32_t> menu_band;
     uint32_t menu_edge = 0, menu_bar_l = 0, menu_bar_r = 0;
-    bool menu_labels_small = false;   // a page's labels all at the hints' size (else a too long one only)
+    bool menu_labels_small = false;
+    // the title's strip (GameFont::strip, cut by font_cut with the font):
+    // drawn across in place of the chequered band, its pixels strip_k
+    // output pixels each at 1080 lines (a whole multiple, nearest)
+    float strip_k = 2.0f;   // a page's labels all at the hints' size (else a too long one only)
 };
 
 // at start-up, before any thread reads them (written once, read-only after)
