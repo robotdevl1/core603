@@ -87,6 +87,7 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (!vrom.open(dir + "/vrom.bin", 0x4000000)) { err = dir + "/vrom.bin missing or the wrong size (run tools/romtool.py)"; return false; }
     if (hooks && !getenv("M3_NO_PATCH")) hooks->patch_program(cfg, crom);   // the game's patches (Daytona's: VOCAL in every country)
     if (!sound.load(dir, err)) return false;
+    sound.engine_places = hooks ? hooks->engine_samples(cfg) : std::vector<std::pair<uint32_t, uint32_t>>();
     // the music board of this set only (the board can be loaded again with another set)
     if (cfg.music != "dsb2") dsb.unload();
     if (cfg.music != "dsbz80") dsbz.unload();
@@ -390,9 +391,13 @@ void Model3::sound_line(int l, std::vector<int16_t>& out) {
     int n = int(sample_acc);
     sample_acc -= n;
     size_t first = out.size() / 2;
+    // the louder of the two shares on the whole, the other's difference slot by slot
+    const float engine = engine_volume < 0 || sound.engine_places.empty() ? sfx_volume : engine_volume;
+    const float whole = std::max(sfx_volume, engine);
+    sound.set_mix(whole > 0 ? engine / whole : 1.0f, whole > 0 ? sfx_volume / whole : 1.0f);
     sound.run(n, out);
-    if (sfx_volume < 0.999f)
-        for (size_t i = first * 2; i < out.size(); i++) out[i] = int16_t(float(out[i]) * sfx_volume);
+    if (whole < 0.999f)
+        for (size_t i = first * 2; i < out.size(); i++) out[i] = int16_t(float(out[i]) * whole);
     lap(prof.sound);
     dsb.run(n, out, first);   // the music board adds its stream on top
     dsbz.run(n, out, first);

@@ -1842,6 +1842,33 @@ picture back. `Window::screen_hdr` asks SDL on Wayland and Windows; on X11 (game
   neither. Test: `core603_tests sample_bank`. By ear: better (the maintainer,
   2026-12-22).
 
+### The engine's own volume (2026-12-22; `Scsp::engine`, `SoundBoard::tag`, `BoardHooks::engine_samples`)
+
+- **Report** (the maintainer): the announcer and the team's radio too low,
+  the engine too loud. One Effects slider scaled them all.
+- **What a slot plays**: the 68000 copies every voice from the sample ROM
+  into 8 KB loops of the SCSPs' RAM and the slots are given out in turn, so
+  neither slot nor RAM address says what it is. `SoundBoard` remembers, for
+  each 512 bytes of the two RAMs, the sample ROM address last read before
+  they were written (`from1`, `from2`): a slot's ROM address is that of the
+  piece it is playing from.
+- **`M3_VOICE_LOG=S`** prints each key-on's voice: chip and slot, time,
+  length, ROM range, pitch range, loudness (a long voice every S seconds, 5).
+- **The gain**: a game gives its engine's places in the ROM
+  (`BoardHooks::engine_samples`, asked at load); a piece filled from one is
+  marked, and a slot playing a marked piece takes the engine's share, before
+  its direct and its effects-DSP sends. The louder of the two sliders scales
+  the board's whole output, the slots only the difference: with both equal
+  (or no places given) the sound is as before.
+- **Settings**: `engine_volume`, a slider "Engine" under Effects where the
+  game's `ProgramText::engine_help` is set. Without the line in
+  settings.ini (`Settings::first_engine_volume`) the engine is half the
+  effects, and effects still at the old default 80 become 100. Headless:
+  `--engine-volume N`.
+- **Checked** (PE, BEGINNER, music off, rms per 2 s): the engine alone is
+  silent up to the green flag, then 1430-2470; the rest alone 200-1420 in
+  the race. By ear: not yet (the maintainer).
+
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 
 Each board swaps its Musashi context in for its run, but nothing stopped

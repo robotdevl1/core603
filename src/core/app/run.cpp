@@ -219,6 +219,7 @@ int run(GameModule& module, int argc, char** argv) {
     const std::string settings_path = save + "/settings.ini";
     ui::GameLines* opts = module.lines();   // the game's own lines in settings.ini
     settings.load(settings_path, opts);
+    if (!module.program_text().engine_help.empty()) settings.first_engine_volume();
     if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one
@@ -742,6 +743,7 @@ int run(GameModule& module, int argc, char** argv) {
     // the music and effects volumes (the master one is the stream's gain)
     auto apply_mix = [&]() {
         board.sfx_volume = float(settings.sfx_volume) / 100.0f;
+        board.engine_volume = settings.engine_volume < 0 ? -1.0f : float(settings.engine_volume) / 100.0f;
         board.dsb.volume = float(settings.music_volume) / 100.0f;
         board.dsbz.volume = board.dsb.volume;
     };

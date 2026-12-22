@@ -80,6 +80,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
         {"Music", "", SLIDER, MUSIC_VOLUME},
         {"Effects", "", SLIDER, SFX_VOLUME},
+        {"Engine", "", SLIDER, ENGINE_VOLUME},
         {"", "", SLOT, NONE, int(GameRows::Slot::Sound)},     // the game's
         {"Back", "Settings are saved as you change them.", BUTTON, BACK},
     };
@@ -205,6 +206,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
     out.clear();
     std::vector<GameRow> g;
     for (const Item& i : core) {
+        if (i.id == ENGINE_VOLUME && program.engine_help.empty()) continue;   // a game without one
         if (i.kind != SLOT) {
             out.push_back(i);
             switch (i.id) {   // the lines a game may word its own way
@@ -212,6 +214,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
             case BLOOM: out.back().hint = program.bloom_help; break;
             case MUSIC_VOLUME: out.back().hint = program.music_help; break;
             case SFX_VOLUME: out.back().hint = program.effects_help; break;
+            case ENGINE_VOLUME: out.back().hint = program.engine_help; break;
             default: break;
             }
             continue;
@@ -421,6 +424,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case VOLUME: return std::to_string(settings->volume);
     case MUSIC_VOLUME: return std::to_string(settings->music_volume);
     case SFX_VOLUME: return std::to_string(settings->sfx_volume);
+    case ENGINE_VOLUME: return std::to_string(std::max(settings->engine_volume, 0));
     case WHEEL_DEAD: return std::to_string(settings->wheel_dead_zone) + "%";
     case STICK_DEAD: return std::to_string(settings->dead_zone) + "%";
     case FORCE_STRENGTH: return settings->force_strength <= 0 ? "Off" : std::to_string(settings->force_strength) + "%";
@@ -628,8 +632,8 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->menu_colour = (settings->menu_colour + (dir ? dir : 1) + 3) % 3;
         return Request::SettingsChanged;
-    case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: {
-        int& v = it.id == VOLUME ? settings->volume : it.id == MUSIC_VOLUME ? settings->music_volume : settings->sfx_volume;
+    case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: case ENGINE_VOLUME: {
+        int& v = it.id == VOLUME ? settings->volume : it.id == MUSIC_VOLUME ? settings->music_volume : it.id == ENGINE_VOLUME ? settings->engine_volume : settings->sfx_volume;
         if (mx >= 0 && slider_w > 0 && mx >= slider_x - 12 && mx <= slider_x + slider_w + 12)
             v = std::clamp(int(std::lround((mx - slider_x) / slider_w * 20.0f)) * 5, 0, 100);
         else if (dir) v = std::clamp(v + dir * 5, 0, 100);
@@ -1050,7 +1054,7 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
             break;
         }
         case SLIDER: {
-            int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : settings->volume;
+            int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
             float target = float(v) / 100.0f;
             if (k < 0) k = target;
             k = approach(k, target, 18.0f, dt);
@@ -1507,7 +1511,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         }
         case SLIDER: {
-            const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : settings->volume;
+            const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
             const int cells = (v + 5) / 10;
             c.game_text(GAME_ROW, vx, ty, "[", GREY.alpha(alpha));
             for (int n = 0; n < 10; n++) c.game_text(GAME_ROW, vx + float(n + 1) * cw, ty, "=", n < cells ? body : DIM.alpha(alpha));

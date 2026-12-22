@@ -8,6 +8,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace m3 {
@@ -21,6 +22,9 @@ struct BoardHooks {
     // after load() read the ROMs: the program ROM (in memory) patched
     // (not called with M3_NO_PATCH)
     virtual void patch_program(const Config&, std::vector<uint8_t>& crom) { (void)crom; }
+    // after load(): where the player's engine lies in the sample ROM (first,
+    // end), for its own volume; none = it goes with the effects
+    virtual std::vector<std::pair<uint32_t, uint32_t>> engine_samples(const Config&) { return {}; }
     // Model3::single_if_new: whether the game has written its settings, and
     // those settings made a single cabinet's
     virtual bool settings_written(const Eeprom93C46&) { return true; }

@@ -187,7 +187,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     bool log_io = false, sound = true;
     int bloom_opt = -1;   // --bloom / --no-bloom (-1: RenderSettings' default)
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
-    int music_vol = 100, sfx_vol = 100;   // --music-volume / --sfx-volume N: the window's sliders (0..200)
+    int music_vol = 100, sfx_vol = 100, engine_vol = -1;   // --music-volume / --sfx-volume / --engine-volume N: the window's sliders (0..200)
     int dsb_track = -1;              // --dsb-track N: the music board alone plays music N (DSB2 AE 10 N, DSBZ80 AF 6F N) for --seconds
     double seconds = 60;
     std::vector<int16_t> wav;
@@ -223,6 +223,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--wav") wav_path = next();
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
         else if (a == "--sfx-volume") sfx_vol = atoi(next().c_str());
+        else if (a == "--engine-volume") engine_vol = atoi(next().c_str());
         else if (a == "--dsb-track") dsb_track = int(strtol(next().c_str(), nullptr, 0));
         else if (a == "--seconds") seconds = atof(next().c_str());
         else if (a == "--pc-hist") pc_hist_from = strtoull(next().c_str(), nullptr, 0);
@@ -283,6 +284,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     board->sound_enabled = sound;
     board->dsb.volume = board->dsbz.volume = float(music_vol) / 100.0f;
     board->sfx_volume = float(sfx_vol) / 100.0f;
+    board->engine_volume = engine_vol < 0 ? -1.0f : float(engine_vol) / 100.0f;
     if (!hg->before_power(*board)) return 1;   // the game's settings poked, a link gathered
     board->power_on();
     if (!getenv("M3_NO_JIT")) {

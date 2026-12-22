@@ -112,6 +112,7 @@ struct ProgramText {
     std::string bloom_help = "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.";
     std::string music_help = "The music board: the races' music and the menu's.";
     std::string effects_help = "The sound board: engines, crashes, the announcer.";
+    std::string engine_help;   // the Engine slider's line; empty: the game has none (BoardHooks::engine_samples)
     std::string zips = "your game's zips (MAME's sets)";                  // "Pick the zips ...: <zips>."
     std::string zip_names;    // "... for zips named <zip_names>." (empty: the sentence left out)
     std::string app_id;       // Android: Android/data/<app_id>/files/
@@ -248,7 +249,7 @@ private:
     using Kind = GameRow::Kind;
     using enum GameRow::Kind;
     enum Id { PLAY, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, HDR, HDR_WHITE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, HDR, HDR_WHITE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
     struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; };   // lit: GameRow::lit
