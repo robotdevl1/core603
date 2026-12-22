@@ -296,11 +296,13 @@ void main() {
     } else {
         c = vec4(i_color.rgb * shade, translucent ? i_color.a : 1.0);
     }
+    if (translucent && c.a < 1.0 / 32.0) discard;   // (before the highlight: none where the texture is clear)
     if (spec > 0.0) {
         c.rgb += spec;
-        if (translucent) c.a = max(c.a, min(spec, 1.0));   // a highlight shows on glass
+        // a highlight shows on glass: a polygon see-through by its own colour,
+        // not by its texture's alpha (words on a clear card; TECHNICAL 5c)
+        if (translucent && i_color.a < 0.998) c.a = max(c.a, min(spec, 1.0));
     }
-    if (translucent && c.a < 1.0 / 32.0) discard;
     if (translucent && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;   // (layer 0's depth-only pipeline)
     // fog: by the distance along the view axis, scaled by the polygon's light modifier
     float lm = float((i_flags >> 8) & 31u) / 16.0;

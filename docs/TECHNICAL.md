@@ -1114,13 +1114,26 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   0) to the power 8/16/32/64 times 1.6/1.6/2.4/3.2 by shininess;
   flat: the sun reflected about the face, its z (towards the eye); times
   the coefficient and the sun's intensity, added to the colour (on
-  translucent polygons it raises the alpha too: glass shows the shine).
+  polygons see-through by their own colour it raises the alpha too: glass
+  shows the shine; see "The highlight on a clear texture").
   Flags bits 15-25 in `SceneVertex` (specular, shininess, coefficient,
   lit by the sun, smooth). The diffuse light keeps our clamps (N.L >= 0;
   light at most 1). Seen: the cars' roofs, sides and headlights and the
   windscreens catch the sun (car select, rolling start, race, attract);
   track and scenery unchanged (no specular asked). Not compared with the
   real cabinet.
+
+#### The highlight on a clear texture
+
+- **The highlight on a clear texture** (2026-12-22). A game's words, white
+  cards in format 7 (4444) with alpha 0 round the letters, stood in white
+  boxes. The cards ask for the highlight and are flat, so it is even over the
+  whole card, and `model.frag` let it raise every translucent pixel's alpha.
+  Now, as Supermodel reads the board (read only): a pixel clear by its texture
+  (alpha under 1/32) is dropped before the highlight is added, and the
+  highlight raises the alpha only on a polygon see-through by its own colour
+  (glass), not by its texture's alpha alone; its light is still added to the
+  colour. Arcade lighting has no highlight, so no boxes there before either.
 
 #### Textures: Smooth
 
