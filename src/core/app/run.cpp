@@ -35,9 +35,7 @@
 #include "core/app/slow_log.h"
 #include "core/app/ui_script.h"
 #include "core/app/window.h"
-#ifdef __ANDROID__
-#include <unistd.h>
-#endif
+#include <unistd.h>   // chdir (MinGW has it too)
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -77,23 +75,51 @@ void usage_own_keys(const ui::ActionSet& set) {
            "    F12 picture. Pads: as the Controls page lists them; Start held = pause menu\n");
 }
 
+// the game's sets by name, as --game takes them
+std::string set_names(const app::GameModule& game) {
+    std::string v;
+    for (const app::GameSet& g : game.sets()) v += (v.empty() ? "" : ", ") + g.set;
+    return v;
+}
+
+#ifndef __ANDROID__
+// Started from another folder (a front end's): work in the program's own when
+// the games are there and not here. A made game is looked for, not just a
+// data/ folder: a front end can have a "Data" of its own.
+void go_to_own_folder(const app::GameModule& game) {
+    const char* b = SDL_GetBasePath();   // ends in a separator
+    if (!b) return;
+    const std::string base = b;
+    auto made_in = [&](const std::string& dir) {
+        for (const app::GameSet& g : game.sets()) if (m3::roms::made(dir + "data", g.set)) return true;
+        return false;
+    };
+    auto is_dir = [](const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR; };
+    if (made_in("")) return;
+    if (!made_in(base) && (is_dir("roms") || !is_dir(base + "roms"))) return;   // (nothing made yet: the package's roms/)
+    if (chdir(base.c_str()) != 0) fprintf(stderr, "could not work in %s\n", b);
+}
+#endif
+
 void usage(const app::GameModule& game, const ui::ActionSet* own) {
     if (own) {
-        printf("%s [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--no-menu] [--frames N]\n"
+        printf("%s [--game SET] [--no-menu] [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--frames N]\n"
                "   [--press SCRIPT] [--press-menu SCRIPT] [--shot-at F,F..] [--shot-dir DIR] [--unthrottled] [--controllers]\n"
                "   [--mame-tint]  (textures take their polygon's colour by MAME's rule, not Supermodel's: every textured polygon)\n"
-               "   (--size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
+               "   (--game: that game for this run (%s); --no-menu: straight into it, Esc quits;\n"
+               "    --size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
                "    without the menu, inputs as %s, frames as fast as they run;\n"
                "    --controllers: list the pads and joysticks connected)\n",
-               game.program_text().program.c_str(), game.program_text().headless.c_str());
+               game.program_text().program.c_str(), set_names(game).c_str(), game.program_text().headless.c_str());
         usage_own_keys(*own);
         printf("%s", game.usage().c_str());
         return;
     }
-    printf("%s [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--no-menu] [--frames N]\n"
+    printf("%s [--game SET] [--no-menu] [--data DIR] [--save DIR] [--size WxH] [--fullscreen] [--4:3] [--frames N]\n"
            "   [--press SCRIPT] [--press-menu SCRIPT] [--shot-at F,F..] [--shot-dir DIR] [--unthrottled] [--controllers]\n"
            "   [--mame-tint]  (textures take their polygon's colour by MAME's rule, not Supermodel's: every textured polygon)\n"
-           "   (--size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
+           "   (--game: that game for this run (%s); --no-menu: straight into it, Esc quits;\n"
+           "    --size: a window of that size; tests: --frames, --press and --shot-at start the game\n"
            "    without the menu, inputs as %s, frames as fast as they run;\n"
            "    --controllers: list the pads and wheels connected)\n"
            "  keys (change them in the menu's Controls, kept in SAVE/settings.ini): Left/Right steer,\n"
@@ -102,7 +128,7 @@ void usage(const app::GameModule& game, const ui::ActionSet* own) {
            "        F9 widescreen on/off, F10 state dump (SAVE/dumps/), F11 fullscreen, F12 picture. Pads: left stick, triggers,\n"
            "        shoulders shift, Y view, X special (START in a race), Back coin, both sticks pressed in\n"
            "        held 1 s state dump, Start tapped =\n"
-           "        START, held = pause menu (in a race: at once)\n%s", game.program_text().program.c_str(), game.program_text().headless.c_str(), game.usage().c_str());
+           "        START, held = pause menu (in a race: at once)\n%s", game.program_text().program.c_str(), set_names(game).c_str(), game.program_text().headless.c_str(), game.usage().c_str());
 }
 
 // the pad's Start: a tap is the cabinet's START, held this long the pause menu
@@ -131,6 +157,8 @@ int run(GameModule& module, int argc, char** argv) {
     }
 #endif
     std::string data = "data/" + module.sets().at(0).set, save = "save";   // (the game's first set until the settings name one)
+    std::string game_arg;      // --game: that set for this run, from the usual data folder
+    bool paths_given = false;  // --data, --save, --shot-dir: from the folder it was started in
     bool data_given = false;   // --data: that set for this run (the menu's Game not used)
     bool force_window = false, force_full = false, force_43 = false, no_menu = false;
     int win_w = 1280, win_h = 720;
@@ -144,8 +172,9 @@ int run(GameModule& module, int argc, char** argv) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
         if (a == "--version") { printf("%s %s\n", module.name().c_str(), module.version().c_str()); return 0; }
-        else if (a == "--data") { data = next(); data_given = true; }
-        else if (a == "--save") save = next();
+        else if (a == "--data") { data = next(); data_given = paths_given = true; }
+        else if (a == "--game") game_arg = next();
+        else if (a == "--save") { save = next(); paths_given = true; }
         else if (a == "--size") { sscanf(next().c_str(), "%dx%d", &win_w, &win_h); force_window = true; }
         else if (a == "--fullscreen") force_full = true;
         else if (a == "--4:3") force_43 = true;
@@ -160,7 +189,7 @@ int run(GameModule& module, int argc, char** argv) {
         else if (a == "--press-menu") { auto more = m3::parse_presses(next()); script.insert(script.end(), more.begin(), more.end()); }   // tests: with the menus
         else if (a == "--press") { auto more = m3::parse_presses(next()); script.insert(script.end(), more.begin(), more.end()); no_menu = true; }
         else if (a == "--shot-at") { std::string v = next(); for (char* p = v.data(); *p;) { shot_at.insert(strtoull(p, &p, 0)); if (*p == ',') p++; } }
-        else if (a == "--shot-dir") shot_dir = next();
+        else if (a == "--shot-dir") { shot_dir = next(); paths_given = true; }
         else if (a == "--controllers") list_pads = true;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule, not Supermodel's (TECHNICAL.md 5 "Decals")
         else if (a == "--help" || a == "-h") { usage(module, module.actions()); return 0; }
@@ -175,6 +204,15 @@ int run(GameModule& module, int argc, char** argv) {
         SDL_Quit();
         return 0;
     }
+    if (!game_arg.empty()) {
+        bool known = false;
+        for (const GameSet& g : module.sets()) known = known || g.set == game_arg;
+        if (!known) { fprintf(stderr, "--game %s: not one of %s\n", game_arg.c_str(), set_names(module).c_str()); return 2; }
+        if (data_given) { fprintf(stderr, "--game or --data, not both\n"); return 2; }
+    }
+#ifndef __ANDROID__
+    if (!paths_given) go_to_own_folder(module);
+#endif
     plat::make_dir(save);
     // the player's settings; options on the command line are for this run only
     ui::Settings settings;
@@ -193,6 +231,14 @@ int run(GameModule& module, int argc, char** argv) {
             if (have_set(g.set)) games.push_back({g.set, g.title});
     };
     games_made();
+    if (!game_arg.empty()) {
+        if (have_set(game_arg)) { data = data_root + "/" + game_arg; data_given = true; }
+        else {   // its zips are asked for in the menus, --no-menu or not (tests' runs end below instead)
+            printf("--game %s: not made yet, the menus first\n", game_arg.c_str());
+            if (max_frames < 0 && script.empty()) no_menu = false;
+            else { fprintf(stderr, "no %s made in %s/\n", game_arg.c_str(), data_root.c_str()); return 1; }
+        }
+    }
     if (!data_given && have_set(settings.game_set)) data = data_root + "/" + settings.game_set;
     std::string err;
     // no game made yet: the ROMs screen first (the zips into data/, TECHNICAL 16)
@@ -1235,7 +1281,7 @@ int run(GameModule& module, int argc, char** argv) {
                 }
                 if (!menu) {
                     if (k == SDLK_ESCAPE && !e.key.repeat) {
-                        if (no_menu) running = false;   // tests: no menu to go to
+                        if (no_menu) running = false;   // no menu to go to: back to the front end
                         else open_pause();
                     }
                     break;
