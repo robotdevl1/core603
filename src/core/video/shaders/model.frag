@@ -19,9 +19,7 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
-// z, w the spotlight's start and extent (depth); spot: its ellipse's centre
-// (output pixels) and 1 / radii; spotc: its colour, w 1 when on, + 2 * its
-// colour on fog (0-7: 4 red, 2 green, 1 blue) + 16 * its level there (0-255)
+// z, w free
 // lights: x the viewport's first point light, y the eye's height in an off-centre frustum (model.vert),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
 // the texture filter fixed when the pipelines are made: only
@@ -32,7 +30,13 @@ layout(constant_id = 0) const int FILTER = 0;
 // drawn; layer 0's nearest: its nearly solid texels, TECHNICAL 5
 // "Translucency layers: layer 0 too")
 layout(constant_id = 1) const float DEPTH_ALPHA = 1.0 / 32.0;
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 lights; } pc;
+// the viewport's numbers beyond the push constants (128 bytes are all Vulkan
+// promises; vk_renderer.cpp ViewData, one a viewport by a dynamic offset).
+// spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
+// spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
+// 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; } vw;
 // point lights: per light its view-space place and radius, its colour
 layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
 layout(location = 0) out vec4 o;
@@ -52,22 +56,22 @@ layout(location = 1) out vec4 o_glow;
 // the start depth on, full to start + extent, then falling as
 // 1 / (1 + beyond / (1 + extent))^2. Added to a lit polygon's light.
 vec3 spotlight() {
-    if ((uint(pc.spotc.w + 0.5) & 1u) == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
-    vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
+    if ((uint(vw.spotc.w + 0.5) & 1u) == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
+    vec2 e = (gl_FragCoord.xy - vw.spot.xy) * vw.spot.zw;
     float lobe = max(1.0 - dot(e, e), 0.0);
-    if (lobe <= 0.0 || i_depth < pc.opt.z || pc.opt.w == 0.0) return vec3(0.0);
-    float ext = abs(pc.opt.w);
-    float beyond = max(i_depth - pc.opt.z - ext, 0.0);
+    if (lobe <= 0.0 || i_depth < vw.spotd.x || vw.spotd.y == 0.0) return vec3(0.0);
+    float ext = abs(vw.spotd.y);
+    float beyond = max(i_depth - vw.spotd.x - ext, 0.0);
     float r = 1.0 + beyond / (1.0 + ext);
-    return pc.spotc.rgb * (lobe / (r * r));
+    return vw.spotc.rgb * (lobe / (r * r));
 }
 
 // The spotlight on fog: the fog brighter inside the same ellipse, from the
 // start depth on, at any distance (times the fog's own colour)
 vec3 spot_on_fog() {
-    uint word = uint(pc.spotc.w + 0.5), rgb = (word >> 1) & 7u;
-    if (rgb == 0u || i_depth < pc.opt.z) return vec3(0.0);
-    vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
+    uint word = uint(vw.spotc.w + 0.5), rgb = (word >> 1) & 7u;
+    if (rgb == 0u || i_depth < vw.spotd.x) return vec3(0.0);
+    vec2 e = (gl_FragCoord.xy - vw.spot.xy) * vw.spot.zw;
     return vec3(float((rgb >> 2) & 1u), float((rgb >> 1) & 1u), float(rgb & 1u)) * (float(word >> 4) / 255.0 * max(1.0 - dot(e, e), 0.0));
 }
 

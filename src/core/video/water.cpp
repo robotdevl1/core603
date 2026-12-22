@@ -33,7 +33,7 @@ bool VkRenderer::create_water(std::string& err) {
     da.descriptorPool = water_dpool; da.descriptorSetCount = 1; da.pSetLayouts = &water_dsl;
     if (vkAllocateDescriptorSets(dev, &da, &water_dset) != VK_SUCCESS) { err = "Vulkan: the water's descriptor set"; return false; }
     // set 0 and the push constants as the model pipelines have them: both stay bound
-    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 128};
+    VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, MODEL_PC_BYTES};
     const VkDescriptorSetLayout sets[2] = {dsl, water_dsl};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount = 2; pl.pSetLayouts = sets; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;

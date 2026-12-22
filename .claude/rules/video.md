@@ -40,4 +40,7 @@ Every other command and `M3_*` debug switch: Cab603's skill `video-debug`.
 - Vulkan is not linked: every `vk*` is volk's pointer, loaded in
   `VkRenderer::init` (or from `use_loader`'s custom driver). Look a function
   up through our `vkGetInstanceProcAddr`, never SDL's (TECHNICAL 17 "volk").
+- A new per-viewport number: `ViewData` (a uniform buffer), not the push
+  constants. An effect that reads the depth goes at "opaque done"
+  (`mark_opaque_done`, `pass_break`), its time in a `GpuMark` (TECHNICAL 5h).
 - Never `getenv` in per-frame / per-polygon paths (slow on Windows): read once.

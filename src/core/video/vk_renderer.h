@@ -113,7 +113,12 @@ public:
     std::string driver_info;      // the driver's name and version as it gives them (VkPhysicalDeviceDriverProperties), or its version number
     bool vulkan11() const { return rp_path; }
     // M3_LOG_GPU_TIME: the GPU's mean time on draw()'s work since the last call (0: not measured); restarts the mean
-    double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; return m; }
+    double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
+    // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
+    // before gpu_draw_mean, which restarts both
+    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_3D, GT_BLOOM, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "rest of the 3D", "bloom", "HUD and menus"};
+    double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
 private:
@@ -171,8 +176,10 @@ private:
         double period_ns = 1;
         bool draw_q = false, blit_q = false;   // queries written in the pending submit
         double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0;
+        double gpu_pass[GT_MARKS - 1] = {};    // draw()'s, between its marks
         uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0;
     } gt;
+    void gt_mark(GpuMark m);    // in draw(), each once and in order
     void gt_collect();          // after the fence: the finished submit's timestamps
     void gt_report();
 
@@ -247,6 +254,13 @@ private:
     Buffer staging, vertices, readback;
     Buffer lights;                       // point lights (flame light, TECHNICAL 5d), binding 2
     static constexpr uint32_t MAX_LIGHTS = 256;
+    // what a viewport's shaders read beyond the push constants (ViewData in
+    // vk_renderer.cpp, model.frag's View): binding 3, a dynamic offset a viewport
+    static constexpr uint32_t MODEL_PC_BYTES = 96;
+    Buffer views;
+    VkDeviceSize view_stride = 0;
+    void ensure_views(size_t n);         // room for n viewports (no frame in work)
+    bool split_3d = false;               // M3_SPLIT_3D (debug): the 3D's pass ended and taken up again at "opaque done"
     bool sheets_ready = false;
     std::vector<uint32_t> pending_below, pending_above;
     std::vector<uint8_t> pending_moving;

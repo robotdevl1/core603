@@ -106,7 +106,7 @@ void VkRenderer::create_bloom_targets() {
     const uint32_t W = uint32_t(settings.width), H = uint32_t(settings.height);
     glow = make_image(W, H, 1, GLOW_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
-        glow_ms = make_image(W, H, 1, GLOW_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+        glow_ms = make_image(W, H, 1, GLOW_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (water_made || split_3d ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
                              VK_IMAGE_ASPECT_COLOR_BIT, samples);
     // level 0 a quarter of the picture's size (the prefilter's 4 taps cover
     // its 4x4 pixels), then each halved

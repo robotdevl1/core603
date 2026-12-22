@@ -1236,7 +1236,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   `WATER_UNDER` (bit 31): under the water, not part of the reflection. The
   first opaque vertex of a viewport decides for the viewport's pipeline, so
   flag whole viewports. One viewport a frame may hold water (one buffer).
-- `VkRenderer::draw` ends the 3D's pass before the water, copies the resolved
+- `VkRenderer::draw` ends the 3D's pass before the water (`pass_break`, 5h), copies the resolved
   picture, makes the depth a read-only texture that is still tested against,
   draws the water without blending, and takes the pass up again. Targets are
   stored between the passes only in a frame that has water.
@@ -1303,6 +1303,53 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   such a hole on an eighth of its lines. The area cards are as before; so are 53
   wide pictures of Cab603 (attract to race, the colour offsets off).
   `M3_PRINT_SIDES=1` prints the numbers.
+
+### 5h. The renderer's groundwork for effects (2026-12-22; `VkRenderer::draw`)
+
+#### Numbers beyond the push constants
+
+- The model shaders' push constants were full (128 bytes, the least Vulkan
+  promises). A uniform buffer stands beside them: set 0, binding 3, one
+  `ViewData` a viewport (`model.frag`'s `View`), reached by a dynamic offset,
+  written as the viewport is drawn (one frame in work, so one buffer).
+- The spotlight's 10 numbers moved there; the push constants are 96 bytes
+  (`MODEL_PC_BYTES`). A new per-viewport number goes into `ViewData`.
+- Every bind of the set needs the offset (`view_at`; `view0` for the layers).
+
+#### The 3D's pass in parts
+
+- `pass_break(read_depth, copy)` in `draw` ends the 3D's pass and takes it up
+  again, the depth a read-only texture or an attachment to write; `copy` is
+  the water's (5e). The targets are stored only in a frame that breaks.
+- **"Opaque done"** (`mark_opaque_done`): the first priority's opaque polygons
+  of every viewport drawn, nothing translucent yet. Nothing is drawn there yet.
+- `M3_SPLIT_3D=1` (debug): the pass is broken there all the same (depth
+  readable, then back). It must change no byte of the picture.
+- **The resolve was the break's cost.** At 4x MSAA with bloom each part
+  averaged both multisampled targets at its end, and two breaks cost
+  3.2-3.5 ms (HD 620, 1920x1080 wide, three race frames). Averaged only by
+  the parts that need it (the last, and the one before the water's copy): the
+  split is within 0.2 ms of the unbroken pass, on both Vulkan paths. So an
+  effect that reads the picture so far, not only the depth, pays for a resolve.
+
+#### The GPU's time by pass
+
+- `M3_LOG_GPU_TIME=1` gives, beside the whole, each part's: uploads (and the
+  menus' background), opaque, the rest of the 3D, bloom, HUD and menus
+  (`GpuMark`, `gt_mark`: a new pass gets its own). A window's second line
+  every 5 s; `draw: by pass:` with `M3_DRAW_REPEAT`.
+- On a tile-based GPU (phones) the marks inside one pass are not to be
+  trusted: the driver may put them at the pass's end.
+- The same machine and size, defaults (4x MSAA, smooth, bloom), ms:
+
+  | Frame | Uploads | Opaque | Rest of the 3D | Bloom | HUD, menus | Whole |
+  |---|---|---|---|---|---|---|
+  | Daytona 2 PE, BEGINNER | 0.51 | 14.7 | 4.6 | 2.6 | 0.45 | 22.8 |
+  | Battle on the Edge, BEGINNER | 0.51 | 16.5 | 6.5 | 2.9 | 0.45 | 26.8 |
+  | a Scud MEDIUM pack | 0.51 | 12.8 | 9.0 | 2.7 | 0.45 | 25.5 |
+
+  The opaque polygons are half to two thirds. The groundwork itself costs
+  nothing (within 1% of the build before).
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

@@ -29,7 +29,7 @@ layout(location = 4) flat in uint i_flags;
 layout(location = 5) in float i_depth;
 layout(location = 7) in vec2 i_lake;      // the place on the lake (x, z), in the probe's slot
 layout(location = 8) in vec3 i_vpos;
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 lights; } pc;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 o_glow;
 #include "texel.glsl"
