@@ -22,6 +22,9 @@ Cab603's `build/cab603_headless` (the core's `app::headless`), its sets
 - After a change to the CPU, the board's timing or a device's reads: the
   exactness checks (Cab603's skill `check-exact`: poll-skip and recompiler).
   A device read with side effects must not be taken back from `io_reads`.
+- `Model3::tile_wait` (the tile chip's slow writes) and `real3d_pingpong` (the
+  true ping-pong bit) are off unless a game sets them (TECHNICAL 5): turning
+  one on moves every frame number after the boot.
 - Debug hooks (`--trace`, `--break`, `--insn-hist`) turn translated code off.
   Quote `--break`/`--watch` with a condition: `'14a44:r6>1000'`; `:r15=506080` one
   value (one car), `@3860` from that frame: `'2e0c8:r15=506080@3860'`.

@@ -542,6 +542,39 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   RANKING tables. Ours draws the smoke and some billboards MAME shows as
   grey squares or blank.
 
+#### The tile generator's slow writes (2026-12-22; `Model3::tile_wait`, `tile_write_wait`)
+
+- **On the real board a write to the tile generator takes time**; ours took
+  none (~1600 words a line in a copy loop). With `tile_wait` set by the game,
+  the next write waits for the one before it: ~104 words a line, ~55 for the
+  character and tile RAM while a line is being drawn (the chip fetches from
+  them then; the palette it does not). The figures are what others measured
+  on hardware for copies from the program ROM, read in Supermodel's notes
+  (`TileGen.cpp`; read only, our own simpler model: one rate per line, no
+  fetch slots). A clear, which reads nothing between its writes, would go ~2.5
+  times faster on the board: not modelled, so clears are too slow with it on.
+- The wait moves the CPU's clock inside the device write (`Cpu::tick`), exact
+  with translated code because a block ends at every device access.
+- **Off by default**: Cab603's games are as before. Supermodel's notes say Scud
+  Race's broken palettes and its "corrupted frames" need it: worth a try there.
+- Found with Emergency Call Ambulance, which loads the next still picture
+  into the buffer on the screen a frame before the map changes: with free
+  writes the whole picture was spoilt for a frame, with slow ones the map
+  changes before most of it is overwritten (Siren603's TECHNICAL 4).
+
+#### The Real3D's ping-pong bit (2026-12-22; `Model3::real3d_pingpong`)
+
+- Status register 0 (Step 2.x: command `0x80000000` at `0xC2000010`, the answer
+  at `+0x14`) is all ones but **bit 25, which changes once a frame**, at the line
+  the tile generator's register `0x08` (`0xF1180008`, little-endian) holds:
+  Emergency Call Ambulance writes 239 itself. (Supermodel's reading, read only;
+  the bit's place agrees with MAME's `0x84000000` handler.) The other status
+  registers read all ones; 20-32 are the line-of-sight results, not made yet.
+- MAME, and so our board, inverts every bit at every read (a stand-in that
+  gets games past their waits). With `real3d_pingpong` set by the game the bit
+  is as above. Off by default, and Step 1.x's `0x84000000` keeps the stand-in.
+- Why it matters: a game may time its frames by it (Siren603's TECHNICAL 4).
+
 #### The tile generator's stencil (per-line column mask at `0xF7000`)
 
 - **The tile generator's stencil (per-line column mask at `0xF7000`):
