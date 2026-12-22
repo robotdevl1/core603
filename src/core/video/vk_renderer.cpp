@@ -923,7 +923,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                      p_alpha_depth0 = bloom_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
     VkPipeline p_layer = bloom_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
-    static const float glow_self = getenv("M3_BLOOM_SELF") ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
+    static const bool glow_env = getenv("M3_BLOOM_SELF") != nullptr;   // (over the game's own, SceneViewport::glow_self)
+    static const float glow_self = glow_env ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
     static const float glow_lit = getenv("M3_BLOOM_LIT") ? float(atof(getenv("M3_BLOOM_LIT"))) : 0.05f;
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -1098,10 +1099,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                         v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, desat, samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, v.spot_start, v.spot_extent,
                         spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky),
                         v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], spot_on ? 1.0f : 0.0f,
-                        float(l_first), float(l_count), glow_self, glow_lit};
+                        float(l_first), float(l_count), glow_env || v.glow_self <= 0 ? glow_self : v.glow_self, glow_lit};
         // only the race picture glows: a viewport not covering the 4:3 picture's
         // width (the 3D speedometer, the mirror, select pieces) never does
-        if (v.x > 1.0f || v.x + v.w < 495.0f) pc[30] = pc[31] = 100.0f;
+        // (nor one the game says does not)
+        if (v.x > 1.0f || v.x + v.w < 495.0f || v.glow_self < 0) pc[30] = pc[31] = 100.0f;
         // (flipped: the world about the viewport's middle, the map about its own)
         if (flip) { pc[0] = -sx; pc[3] = shift_ndc + 2.0f * map_mid + (v.priority >= 3 ? cx : -cx); }
         static const bool no_fog = getenv("M3_NO_FOG") != nullptr;   // debug

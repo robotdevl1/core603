@@ -1047,6 +1047,18 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
 
+#### A game's own bloom (2026-12-22)
+
+- `SceneViewport::glow_self`: the luma from which self-lit colours glow in
+  that viewport (0, the default: the renderer's 0.75; negative: nothing in
+  it glows), set by a game in `SceneExtras::built`. Why: a game whose world
+  holds a large, pale, self-lit surface (a lake) is whitened whole at 0.75,
+  and a 3D HUD in a full-size viewport escapes the "only the 4:3 picture's
+  width" rule. `M3_BLOOM_SELF` goes over a game's value, not over "nothing".
+- The lines under Settings' Lighting, Bloom, Music and Effects are the
+  game's to word: `ui::ProgramText::lighting_help`, `bloom_help`,
+  `music_help`, `effects_help` (the defaults: the racing words of before).
+
 ### 5e. The water pass (2026-12-22; `video/water.cpp`, `shaders/water.frag`, `Scene::water`)
 - For a game whose reflection is the world drawn mirrored below a translucent
   surface: **the picture just before the surface is the reflection**, so a

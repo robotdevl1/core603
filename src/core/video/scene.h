@@ -47,6 +47,10 @@ struct SceneViewport {
     uint32_t first_opaque, opaque_count; // ranges in Scene::opaque (triangles: 3 vertices each)
     uint32_t first_alpha, alpha_count;   // ranges in Scene::alpha (drawn last to first)
     uint32_t first_light, light_count;   // point lights (Scene::point_lights) lighting this viewport
+    // bloom: from which luma self-lit colours glow here (0: the renderer's
+    // own threshold; negative: nothing in this viewport glows, a HUD's); a
+    // game's, set in SceneExtras::built (TECHNICAL 5d "A game's own bloom")
+    float glow_self = 0;
     bool course_map = false;             // PE's HUD map (or a Scud course's in its place) is drawn in it
 };
 

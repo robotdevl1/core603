@@ -62,19 +62,19 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
 #endif
         {"Widescreen", WIDE_HELP, TOGGLE, WIDESCREEN},
         {"Picture width", "With widescreen: as wide as the screen, or no wider than 16:9 or 21:9 (bars beyond) on very wide screens.", CHOICE, MAX_ASPECT},
-        {"Lighting", "Enhanced: light worked out for every pixel, and the Real3D's own shine on cars and glass. Arcade: as MAME draws it.", CHOICE, LIGHTING},
+        {"Lighting", "", CHOICE, LIGHTING},   // ProgramText::lighting_help (Bloom, Music and Effects: theirs)
         {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
         {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
         {"Resolution", "The picture drawn at fewer lines and scaled up to the screen: much faster on a phone or a small graphics chip, a little softer. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
         {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
-        {"Bloom", "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.", TOGGLE, BLOOM},
+        {"Bloom", "", TOGGLE, BLOOM},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
         {"Sound", "", SECTION, NONE},
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
-        {"Music", "The music board: the races' music and the menu's.", SLIDER, MUSIC_VOLUME},
-        {"Effects", "The sound board: engines, crashes, the announcer.", SLIDER, SFX_VOLUME},
+        {"Music", "", SLIDER, MUSIC_VOLUME},
+        {"Effects", "", SLIDER, SFX_VOLUME},
         {"", "", SLOT, NONE, int(GameRows::Slot::Sound)},     // the game's
         {"Back", "Settings are saved as you change them.", BUTTON, BACK},
     };
@@ -199,7 +199,17 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
     out.clear();
     std::vector<GameRow> g;
     for (const Item& i : core) {
-        if (i.kind != SLOT) { out.push_back(i); continue; }
+        if (i.kind != SLOT) {
+            out.push_back(i);
+            switch (i.id) {   // the lines a game may word its own way
+            case LIGHTING: out.back().hint = program.lighting_help; break;
+            case BLOOM: out.back().hint = program.bloom_help; break;
+            case MUSIC_VOLUME: out.back().hint = program.music_help; break;
+            case SFX_VOLUME: out.back().hint = program.effects_help; break;
+            default: break;
+            }
+            continue;
+        }
         if (!rows) continue;
         g.clear();
         rows->rows(GameRows::Slot(i.action), set, games, g);
