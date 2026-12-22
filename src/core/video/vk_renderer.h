@@ -48,6 +48,7 @@ struct RenderSettings {
     int msaa = 4;                     // anti-aliasing samples: 1 (off), 2, 4, 8 (as the GPU allows)
     bool bloom = true;                // a glow round the brightest things: lamps, flames, glints (TECHNICAL 5d "Bloom")
     float bloom_strength = 1.0f;      // how much of the glow is added
+    float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
     float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
                                       // viewports filling all of it (captures: the whole logo)
 };
@@ -71,6 +72,8 @@ public:
 
     void set_output(const RenderSettings& s);
     const RenderSettings& output() const { return settings; }
+    int width_3d() const { return w3; }     // the 3D's own size (scale_3d, as far as the GPU allows)
+    int height_3d() const { return h3; }
     // the game's widescreen layout (wide_layout.h), used while game_layout is on; null: plain widescreen
     void set_layout(std::unique_ptr<WideLayout> l) { layout = std::move(l); }
     // the 2D layers' width for this output (496: 4:3; wider for widescreen)
@@ -78,7 +81,7 @@ public:
     // the 4:3 area the arcade picture (its 496x384 layers' middle) fills in
     // the output, in output pixels (our course select draws at the game's
     // pixels there: TECHNICAL 15 "Our course select in the window")
-    void game_area(float& x, float& y, float& w, float& h) const;
+    void game_area(float& x, float& y, float& w, float& h) const { game_area(float(settings.width), float(settings.height), x, y, w, h); }
 
     // the 2D layers below and above the 3D: RGBA8 (0xAABBGGRR), layer_w x 384;
     // layer_w > 496 for widescreen (centred, the extra on both sides)
@@ -116,12 +119,13 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_3D, GT_BLOOM, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "rest of the 3D", "bloom", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
 private:
+    void game_area(float W, float H, float& x, float& y, float& w, float& h) const;   // in a picture of W x H
     struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
     struct Buffer { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
 
@@ -211,6 +215,22 @@ private:
     void destroy_bloom_targets();
     void destroy_bloom();                                       // shutdown
     void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    // the 3D's own resolution (TECHNICAL 5i; scale.cpp): color_ms, depth, the
+    // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
+    // color's place in the 3D's pass
+    int w3 = 992, h3 = 768;
+    bool scaled() const { return w3 != settings.width || h3 != settings.height; }
+    void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
+    Image color_3d;
+    Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
+    VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
+    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
+    bool create_scale_pipelines(std::string& err);
+    void create_scale_targets();
+    void destroy_scale_targets();
+    void destroy_scale();                                       // shutdown
+    uint32_t fb_w = 0, fb_h = 0;   // the 1.1 path: the framebuffer's size while a pass draws a part of it (0: the pass's area)
     // the water pass (TECHNICAL 5e; water.cpp): made with the first scene that has Scene::water
     bool water_made = false, water_tried = false;
     Image water_copy;              // the picture before the water, one sample

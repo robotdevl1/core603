@@ -1351,6 +1351,63 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   The opaque polygons are half to two thirds. The groundwork itself costs
   nothing (within 1% of the build before).
 
+### 5i. The 3D's own resolution (2026-12-22; `video/scale.cpp`, `shaders/scale.frag`, `VkRenderer::draw`)
+
+Settings > 3D resolution (`scale_3d` in settings.ini, percent: 50, 67, 75, 85,
+100, 125, 150, 200; `RenderSettings::scale_3d`; `M3_SCALE_3D=P`, debug). 100, the
+default, draws exactly as before (none of this exists then). "Resolution"
+(`render_height`) is the whole picture's lines; this is the 3D's within it.
+
+#### What is drawn where
+
+- **The world** (the layer below, priorities 0-2, the glow mask, the depth, the
+  water's copy) into `color_3d`, `w3` x `h3`. `size_3d` holds it to what the GPU's
+  images may be and, above 100%, to a quarter of its largest memory heap.
+- **Brought to the output's size** by `scale.frag`, bloom's glow added in the
+  same step: enlarged by Catmull-Rom in 5 bilinear taps held between the
+  taps' least and most (no bright lines beside edges); reduced by 4 bilinear taps
+  over the output pixel's area (at 200% the mean of its 2x2 pixels).
+- **The HUD's 3D** (priority 3: dials, the course map) after it at the output's
+  size, with the player's anti-aliasing. The HUD's viewports are often the whole
+  screen with a dial in a corner, so each one's box is measured from its
+  polygons (`covered`), boxes that touch are joined, and each lot is a pass over
+  its own box: the enlarged picture again, multisampled, then the polygons.
+  `M3_PRINT_HUD_LOTS=1` prints them. Judged by the viewport's size alone, the
+  map stayed in the world's pass and was jagged at 50%.
+- **The layer above and the menus** last, at the output's size, one sample.
+- With no polygon below the HUD (a screen of tiles) the layer below is drawn
+  straight at the output's size. With some, it has the 3D's resolution.
+- Bloom's levels keep the output's size, so the glow is as wide on the
+  screen at every resolution. The HUD's 3D takes no glow when scaled.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's ms, one
+race frame each (a noisier laptop than 5h's: compare within the table):
+
+| 3D | PE BEGINNER | BotE BEGINNER | of it "3D to full size" |
+|---|---|---|---|
+| 100% | 27.0 | 25.6 | 0 |
+| 67% | 16.9 | 18.5 | 3.4, 4.5 |
+| 50% | 13.1 | 14.3 | 4.5, 4.5 (before the last saving below) |
+
+- The way back to full size costs about 3.5-4.5 ms here, so 85% gains little (24.6
+  and 24.5 ms, measured with the first filter); 67% and 50% are the useful ones.
+- About 1.9 ms of it is there without MSAA (PE, 67%: 12.2 ms in all against 20.2).
+- BotE's leaves are drawn at the HUD's priority all over the screen: its box
+  is the whole picture.
+- A new layout (UNDEFINED) for the HUD's targets once a picture, not once a lot:
+  0.9 ms less in PE.
+- 150%: 55 and 52 ms. Not measured on the SER8 or a phone.
+
+#### Checked
+
+100% byte-equal to the build before: PE and BotE with and without MSAA and bloom,
+both Vulkan paths, and four Get Bass pictures (its water too). 50, 125, 200%: the
+two paths equal to the byte, the validation layer silent. A Scud capture drawn
+with Daytona's ROMs is not the same from run to run (the old build neither): not
+used.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

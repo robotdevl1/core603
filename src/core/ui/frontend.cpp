@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace ui {
 
@@ -66,6 +67,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
         {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
         {"Resolution", "The picture drawn at fewer lines and scaled up to the screen: much faster on a phone or a small graphics chip, a little softer. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
+        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture.", CHOICE, SCALE_3D},
         {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
@@ -430,6 +432,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
+    case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
         for (auto& d : drivers.drivers) if (d.first == settings->gpu_driver) return d.second;
         return "System";
@@ -593,6 +596,13 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         int i = settings->render_height <= 0 ? 0 : settings->render_height >= 1080 ? 1 : settings->render_height >= 720 ? 2 : 3;
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->render_height = steps[(i + (dir ? dir : 1) + 4) % 4];
+        return Request::SettingsChanged;
+    }
+    case SCALE_3D: {
+        const int n = int(std::size(Settings::SCALES_3D));
+        const int i = int(std::find(std::begin(Settings::SCALES_3D), std::end(Settings::SCALES_3D), settings->scale_3d) - std::begin(Settings::SCALES_3D));
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        settings->scale_3d = Settings::SCALES_3D[(i + (dir ? dir : 1) + n) % n];
         return Request::SettingsChanged;
     }
     case MENU_COLOUR:

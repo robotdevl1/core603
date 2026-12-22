@@ -30,6 +30,9 @@ struct Settings {
     int texture_filter = 1;    // 0 the arcade's bilinear, 1 smooth (less shimmer far away), 2 sharp (smooth + close textures upscaled, bicubic)
     int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
     int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (0: the window's own; 540, 720, 1080)
+    int scale_3d = 100;        // the 3D's resolution, percent of the picture's each way (SCALES_3D); the HUD and the menus always whole (RenderSettings::scale_3d, TECHNICAL 5i)
+    static constexpr int SCALES_3D[] = {50, 67, 75, 85, 100, 125, 150, 200};
+    static int nearest_scale_3d(int percent);
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
     bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
     int volume = 80;           // 0..100: everything
