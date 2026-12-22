@@ -772,11 +772,14 @@ yet (stage 7).
 
 - (2026-12-22, found with Get Bass: at the end of its attract's catch the 3D
   went white and the sky and words did not.) Registers `0xF1180040` (layers 0
-  and 1) and `0xF1180044` (2 and 3): bytes 00 RR GG BB, each **signed**, added
+  and 1) and `0xF1180044` (2 and 3): bytes RR GG BB 00, each **signed**, added
   to every drawn pixel's colour. 0x7C takes black to white (31 of the
   palette's 5 bits, x 4), 0x80 white to black. MAME stores them and does not
   use them; Supermodel applies them (read only; which pair is which layers is
   its notes' "best guess": the games here set both alike nearly always).
+- **Red is the word's top byte** (corrected 2026-12-22; we had red and blue the
+  other way round, unseen while every fade checked was grey): Emergency Call
+  Ambulance's lost patient, red then red to black in Supermodel, faded in blue.
 - The fades: Get Bass 0 -> 0x7C -> 0 (frames 1620-1900, 4340-4490, headless);
   Daytona USA 2 from white into GENTLEMEN START YOUR ENGINES and to black
   (0x80) after it.

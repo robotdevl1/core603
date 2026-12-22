@@ -526,7 +526,7 @@ static void test_tile_layers() {
         CHECK(pixel(width) == 0xffffffffu);
         m.colour_offset[0] = m.colour_offset[1] = 0x80808000u;   // black, still drawn
         CHECK(pixel(width) == 0xff000000u);
-        m.colour_offset[0] = m.colour_offset[1] = 0x00007c00u;   // red alone: the lowest byte but one
+        m.colour_offset[0] = m.colour_offset[1] = 0x7c000000u;   // red alone: the top byte
         CHECK(pixel(width) == 0xff8484ffu);
     }
 }
