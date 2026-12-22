@@ -19,6 +19,10 @@ plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
 - **Players see no change** from a core change unless meant: after one, in
   each game on it: its build against this checkout (`-DCORE_DIR=../core603`),
   its tests, its `tools/dev/regress.sh` (Cab603: `REGRESS_BUILD=<dir>`).
+- **Keep the context small**: every request re-reads all of it. Independent
+  commands together in one reply; find lines with `grep -n`, then read that range
+  once (about 150 lines at most). The usage check is the games' skill
+  `token-check` (core work is done from a game's folder, so it is counted there).
 - A change touching a game and the core: committed here first, then the
   game's submodule bumped, in one session.
 - Commits as `robotdevl1 <360178232+robotdevl1@users.noreply.github.com>`;
