@@ -1080,6 +1080,26 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 - GPU time, HD 620, 1920x1080, one frame: 1 sample 22.1 ms without, 21.8 with
   (noise); 4 samples 28.3 and 32.8.
 
+### 5f. Cards of words over a photograph, wide (2026-12-22; `picture_sides` in `video/tilegen.cpp`)
+
+- Get Bass's area cards (AREA 1 LODGE, CLEAR WEIGHT) are one tile layer:
+  photograph, bars and words. `picture_sides` made their sides by mirroring,
+  so words came out backwards at the edges, and took pale clouds for a
+  chequered band (torn white strips).
+- **No chequer** when no repeat agrees (>= 0.5; a true one >= 0.79) or no
+  true chequer fits half the votes: Daytona 2's GENTLEMEN fits 24287 of
+  24541, the three cards 10-17% (CAPE's repeat agrees 0.84 by chance, so
+  both tests are needed).
+- **A card**: no chequer, at least `CARD_COLOURS` (700) colours (the cards
+  871-1070), and a bar at an edge (`extend_bars`: 16 or more lines whose 12
+  edge pixels are near one strong colour; the bars are dithered from two
+  blues). Its bars go on out to the sides, the photograph is mirrored to and
+  fro over its outer 88 columns only (the bars end 89 from the edge), no
+  light fills.
+- Checked: the three cards at 16:9 and 21:9; 26 of Cab603's saved pictures
+  redrawn byte-equal, GENTLEMEN with its chequer among them. Cab603's own
+  `regress` not run.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound
