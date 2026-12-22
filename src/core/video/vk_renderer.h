@@ -120,8 +120,8 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
@@ -237,6 +237,19 @@ private:
     void destroy_ao_targets();
     void destroy_ao();                                          // shutdown
     void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
+    // live shadows (TECHNICAL 5k; shadow.cpp): the casters' depth from the sun, read by model.frag
+    int shadow_level = 0;          // the map and the pipelines are made for (Scene::shadow's, the last asked for)
+    uint32_t shadow_size = 0;
+    bool shadow_ready = false;     // the map is readable
+    Image shadow_map;
+    VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_shadow = VK_NULL_HANDLE;
+    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, range; uint32_t cells[128]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    void create_shadow_map();
+    bool create_shadow_pipeline(std::string& err);
+    void destroy_shadow();                                      // shutdown
+    bool fit_shadow(const Scene& scene, ShadowView& out) const;
+    void draw_shadow_map(VkCommandBuffer cb, const Scene& scene, const ShadowView* fit);
     // the 3D's own resolution (TECHNICAL 5i; scale.cpp): color_ms, depth, the
     // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
     // color's place in the 3D's pass

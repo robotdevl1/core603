@@ -1479,6 +1479,63 @@ select (nothing is drawn there). `M3_AO_SHOW=1` draws the occlusion alone;
 `M3_AO_RADIUS`, `M3_AO_POWER` try others. Known weak spot: fences (thin things
 from the depth alone) shade themselves a little.
 
+### 5k. Live shadows (2026-12-22; `video/shadow.cpp`, `shaders/shadow.vert`, `model.frag` `sun_shadow`)
+
+A game may have some of its models (its cars) cast a shadow from the sun on the
+lit polygons round them. In `SceneExtras::built` it fills `Scene::shadow`
+(`SceneShadow`: level 1 or 2, the sun and the world -> view matrix, strength,
+range) and marks the casters (`Scene::mark_caster`: `SceneInstance::caster`, vertex flag
+7). No game asks: `SHADOW`, a constant of `model.frag`, is 0, a map of one texel
+stands in the descriptor, and the picture is the old one to the byte.
+
+#### How it is drawn
+
+- **The map**: the casters' opaque polygons once more, depth only, before the 3D's
+  pass (`draw_shadow_map`); 2048 texels wide at level 1, 4096 at 2. Polygons are
+  taken as solid (no alpha test), glass casts nothing.
+- **Read as each polygon is drawn** (not at "opaque done" as 5j): so edges are
+  right under MSAA, translucent lane lines take the shadow with the road, and the 3D's
+  pass is not broken. The light and the highlight are multiplied, before the fog.
+- **Its place** (`fit_shadow`): round this picture's casters, at least 24 units
+  wide, in steps of a quarter. Its axes are the world's and its texels stay on a grid from the
+  world's origin, so that a still car's edge should not crawl as the camera moves.
+- **The filter**: every texel within 3 (level 2: 4) weighed by a tent, by
+  `textureGather`. No compare sampler, no noise. A caster more than 5-8 units above a
+  place does not shade it (a bridge over this road).
+- **Not shaded**: casters themselves, self-lit polygons, faces turned from the sun,
+  viewports that are not full width or are the HUD's. Less where the vertices'
+  baked sun (`probe`) is low, to 0.4 of it.
+- **A strength, not the sun's term**: with the ambient at 0.92 on Daytona's ovals
+  the sun's term alone would make a shadow 8% dark, and 90% in a tunnel.
+- Smooth motion: `scene_between` puts the matrix between the two pictures', as the models'.
+- The level is kept when a scene asks for none (the pipelines are not made again);
+  its viewports then have strength 0.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:
+
+| Level | PE BEGINNER | BotE BEGINNER |
+|---|---|---|
+| none | 25.4 | 30.4 |
+| 1 | 27.3 | 31.1 |
+| 2 | 26.8 | 31.7 |
+
+- One run each, so 1 and 2 differ by less than the noise. The map itself is
+  0.2 ms at level 1, 0.7 at 2; the CPU's part grows by 0.4-0.6 ms.
+- **The filter over empty road was nearly all of the first version's cost** (7 ms at level
+  1, 15 at 2, in PE). `fit_shadow` marks a 64 x 64 grid of where casters
+  are (each triangle's box, wider by the filter's reach), and the shader looks there
+  first: the same picture to the byte in three frames.
+
+#### Checked
+
+Off byte-equal to the build before (PE and BotE frames). On: both Vulkan paths equal
+to the byte (three frames), the validation layer silent but for the known unused glow
+output. Not measured on the SER8 or a phone; the edges' steadiness in motion not judged
+by eye in the window.
+`M3_PRINT_SHADOW_MAP=1` prints the map's fit; `M3_SHADOW_STRENGTH=S` tries a strength.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

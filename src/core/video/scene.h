@@ -20,7 +20,8 @@ struct SceneVertex {
     uint32_t color;    // polygon colour RGB (bits 0-23: R low), alpha byte = translucency 0..255
     uint32_t tex0;     // texture: x/32 (0-5), y/32 (6-10), log2 w/32 (11-13), log2 h/32 (14-16), format (17-19), page (20-21: 2-3 = a graft's sheets)
     uint32_t flags;    // bit 0 textured, 1 mirror U, 2 mirror V, 3 contour (alpha test), 4 colour modulation,
-                       // 5 translucent, 6 texture alpha used, 8-12 light modifier (fog taken, 16 = all),
+                       // 5 translucent, 6 texture alpha used,
+                       // 7 of a caster of live shadows (takes none itself: Scene::shadow), 8-12 light modifier (fog taken, 16 = all),
                        // 13/14 the filter blends across the texture's U/V edge,
                        // 15 specular, 16-17 shininess, 18-23 specular coefficient (0..63),
                        // 24 lit by the sun (not fixed shading, lighting on), 25 smooth shading,
@@ -85,6 +86,20 @@ struct SceneInstance {
     float m[4][3];          // model -> view space (row vectors: p = v * m, row 3 the translation)
     uint32_t viewport;      // index in Scene::viewports
     uint32_t first_opaque, opaque_count, first_alpha, alpha_count;   // vertices
+    bool caster = false;    // drawn into the live shadows' map (Scene::shadow)
+};
+
+// Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)
+// and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
+// eye space the full-width viewports below the HUD's share.
+constexpr uint32_t SHADOW_CASTER = 1u << 7;
+struct SceneShadow {
+    int level = 0;           // 0 none, 1 on, 2 high (the map's size, the filter); kept from picture to picture
+    bool on = false;         // this picture has casters
+    float world[4][3] = {};  // world -> view space (row vectors: p = v * m, row 3 the translation)
+    float sun[3] = {};       // towards the sun, world space
+    float strength = 0;      // how much of the light it takes (0..1)
+    float range = 0;         // gone at this depth from the eye (units)
 };
 
 
@@ -167,6 +182,8 @@ struct Scene {
     // position, radius, colour (intensity in it), 0; per viewport ranges
     std::vector<float> point_lights;
     SceneWater water;
+    SceneShadow shadow;
+    void mark_caster(SceneInstance& in);   // it casts and takes no live shadow (after the walk)
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)
     static void record(const Real3D& r, SectionRecord& rec);

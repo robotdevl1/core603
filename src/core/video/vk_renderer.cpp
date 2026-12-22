@@ -263,7 +263,7 @@ VkShaderModule shader(VkDevice dev, const uint32_t* code, size_t bytes) {
 }
 
 namespace {
-struct ViewData { float spot[4], spotc[4], spotd[4]; };   // model.frag's View (std140)
+struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; };   // model.frag's View (std140)
 }
 
 void VkRenderer::ensure_views(size_t n) {
@@ -284,15 +284,16 @@ void VkRenderer::ensure_views(size_t n) {
 
 bool VkRenderer::create_pipelines(std::string& err) {
   if (!model_layout) {   // layouts and descriptors once; the pipelines again when the sample count changes
-    VkDescriptorSetLayoutBinding b[4]{};
+    VkDescriptorSetLayoutBinding b[5]{};
+    b[4].binding = 4; b[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;   // the live shadows' map
     b[3].binding = 3; b[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;   // ViewData
     b[2].binding = 2; b[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;   // point lights (flame light)
     b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[1].descriptorCount = 2; b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount = 4; dl.pBindings = b;
+    dl.bindingCount = 5; dl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dl, nullptr, &dsl);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 1; dp.poolSizeCount = 3; dp.pPoolSizes = ps;
     vkCreateDescriptorPool(dev, &dp, nullptr, &dpool);
@@ -307,6 +308,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     lw.dstSet = dset; lw.dstBinding = 2; lw.descriptorCount = 1; lw.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; lw.pBufferInfo = &bi;
     vkUpdateDescriptorSets(dev, 1, &lw, 0, nullptr);
     ensure_views(16);
+    create_shadow_map();
 
     VkPushConstantRange mpc{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, MODEL_PC_BYTES};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -320,10 +322,10 @@ bool VkRenderer::create_pipelines(std::string& err) {
     VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
     pipe_filter = filter_now();
     // model.frag's constants: 0 FILTER, 1 DEPTH_ALPHA (a depth-only pass's
-    // least alpha: layer 0's nearest are its nearly solid texels only)
-    const VkSpecializationMapEntry spec_entry[2] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}};
-    struct { int32_t filter; float depth_alpha; } spec_data{pipe_filter, 1.0f / 32.0f};
-    const VkSpecializationInfo spec{2, spec_entry, sizeof spec_data, &spec_data};
+    // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW
+    const VkSpecializationMapEntry spec_entry[3] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}};
+    struct { int32_t filter; float depth_alpha; int32_t shadow; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level};
+    const VkSpecializationInfo spec{3, spec_entry, sizeof spec_data, &spec_data};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
@@ -410,7 +412,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
-    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err) && create_ao_pipelines(err);
+    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err) && create_ao_pipelines(err) && create_shadow_pipeline(err);
 }
 
 bool VkRenderer::create_ui_pipeline(std::string& err) {
@@ -585,7 +587,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want) const {
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
-                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3]}) {
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_shadow}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -711,8 +713,15 @@ void VkRenderer::draw(const Scene* scene_p, Real3D* r_p, const UiFrame* ui) {
 void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16_t* sheet1, bool tex_changed, const UiFrame* ui) {
     const double gt0 = gt.on ? gt_now() : 0;
     if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
-    if (filter_now() != pipe_filter) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
+    // (live shadows: made for the level last asked for, and kept while a scene has none: its viewports then read no map)
+    const bool shadow_new = scene_p && scene_p->shadow.level && std::clamp(scene_p->shadow.level, 1, 2) != shadow_level;
+    if (filter_now() != pipe_filter || shadow_new) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
         vkDeviceWaitIdle(dev);
+        if (shadow_new) {
+            shadow_level = std::clamp(scene_p->shadow.level, 1, 2);
+            destroy_framebuffers();   // (the 1.1 path's: one names the old map)
+            create_shadow_map();
+        }
         destroy_pass_pipelines();
         std::string err;
         if (!create_pipelines(err) || !create_ui_pipeline(err)) fprintf(stderr, "%s\n", err.c_str());
@@ -1053,6 +1062,10 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     ri.layerCount = 1;
     ri.colorAttachmentCount = mask_on ? 2 : 1; ri.pColorAttachments = cas; ri.pDepthAttachment = &da;
     gt_mark(GT_UPLOADS);   // (and the menus' background)
+    ShadowView sun_map{};
+    const bool shadows = game && world && fit_shadow(scene, sun_map);   // TECHNICAL 5k
+    draw_shadow_map(cmd, scene, shadows ? &sun_map : nullptr);
+    gt_mark(GT_SHADOW);
     // multisampled targets are averaged at the end of the parts that need it
     // only: the last, and the one before the water's copy (TECHNICAL 5h)
     auto resolve = [&](bool on) {
@@ -1342,9 +1355,15 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         float pc[MODEL_PC_BYTES / 4] = {sx, sy, near_z, shift_ndc + cx, v.fog[0], v.fog[1], v.fog[2], v.fog_ambient, v.fog_density, v.fog_start, v.ambient, float(lighting),
                         v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, desat, samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, 0, 0,
                         float(l_first), cy, glow_env || v.glow_self <= 0 ? glow_self : v.glow_self, glow_lit};
-        const ViewData vd{{spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky)},
+        ViewData vd{{spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky)},
                           {v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], (spot_on ? 1.0f : 0.0f) + 2.0f * float(v.fog_spot) + 16.0f * std::floor(v.fog_spot_level * 255.0f + 0.5f)},
-                          {v.spot_start, v.spot_extent, 0, 0}};
+                          {v.spot_start, v.spot_extent, 0, 0}, {}, {}, {}, {}};
+        if (shadows && v.priority < 3 && v.x <= 1.0f && v.x + v.w >= 495.0f) {   // (the eye space the casters are in)
+            memcpy(vd.shadow, sun_map.m, sizeof vd.shadow);
+            memcpy(vd.shadow_sun, sun_map.sun, sizeof sun_map.sun);
+            memcpy(vd.shadow_cells, sun_map.cells, sizeof vd.shadow_cells);
+            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span; vd.shadow_how[2] = sun_map.range;
+        }
         const uint32_t view_at = uint32_t(vi * view_stride);
         memcpy(static_cast<uint8_t*>(views.map) + view_at, &vd, sizeof vd);   // (the same in each pass)
         // only the race picture glows: a viewport not covering the 4:3 picture's
@@ -1754,7 +1773,7 @@ void VkRenderer::shutdown() {
     destroy_pass_pipelines();
     destroy_bloom();
     destroy_scale();
-    destroy_ao();
+    destroy_ao(); destroy_shadow();
     destroy_water();
     destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);

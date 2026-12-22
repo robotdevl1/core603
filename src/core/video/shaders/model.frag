@@ -36,7 +36,14 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
 // spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
 // 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
-layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; } vw;
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; } vw;
+// live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
+// the map's place and depth; shsun: towards the sun; shhow: x strength (0: none in
+// this viewport), y the units its depth spans, z gone at this depth from the eye;
+// shcells: 64 x 64 bits, where the map holds anything within the filter's reach.
+// SHADOW: 0 not compiled in, 1 on, 2 high
+layout(set = 0, binding = 4) uniform sampler2D sunmap;
+layout(constant_id = 2) const int SHADOW = 0;
 // point lights: per light its view-space place and radius, its colour
 layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
 layout(location = 0) out vec4 o;
@@ -167,6 +174,40 @@ vec4 bicubic(vec2 uv, ivec2 base, ivec2 size, uint page, uint fmt) {
     return clamp(c, lo, hi);
 }
 
+// The light a live shadow leaves here (1: none). Every texel within the
+// filter's reach weighed by its distance (a tent), so an edge is soft and
+// moves smoothly; one hidden from the sun by a caster far above it (a bridge
+// over this road) does not count.
+float sun_shadow() {
+    if (vw.shhow.x <= 0.0 || (i_flags & (1u << 28)) == 0u || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
+    vec4 p = vec4(i_vpos, 1.0);
+    vec3 q = vec3(dot(vw.sh[0], p), dot(vw.sh[1], p), dot(vw.sh[2], p));
+    if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0;
+    uvec2 cell = min(uvec2(q.xy * 64.0), uvec2(63u));   // most of the map is empty road
+    uint word = cell.y * 2u + (cell.x >> 5);
+    if ((vw.shcells[word >> 2][word & 3u] >> (cell.x & 31u) & 1u) == 0u) return 1.0;
+    float facing = smoothstep(0.0, 0.25, dot(normalize(i_normal), vw.shsun.xyz));   // what faces away has no sun to lose
+    if (facing <= 0.0) return 1.0;
+    const int N = SHADOW == 2 ? 4 : 3;   // gathers each way: 2N texels
+    float size = float(textureSize(sunmap, 0).x), reach = float(N);
+    vec2 st = q.xy * size, c0 = floor(st + 0.5);   // the texel corner nearest: gathers stand on corners
+    float sum = 0.0, all = 0.0;
+    for (int j = 0; j < N; j++)
+        for (int i = 0; i < N; i++) {
+            vec2 corner = c0 + vec2(float(2 * i - N + 1), float(2 * j - N + 1));
+            vec4 d = textureGather(sunmap, corner / size);   // (-,+) (+,+) (+,-) (-,-)
+            vec2 a = max(reach - abs(corner - 0.5 - st), 0.0), b = max(reach - abs(corner + 0.5 - st), 0.0);
+            vec4 w = vec4(a.x * b.y, b.x * b.y, b.x * a.y, a.x * a.y);
+            vec4 over = (q.z - d) * vw.shhow.y;   // units it stands over this place
+            vec4 hit = step(d, vec4(0.99999)) * step(vec4(0.01), over) * (1.0 - smoothstep(vec4(5.0), vec4(8.0), over));
+            sum += dot(w, hit);
+            all += w.x + w.y + w.z + w.w;
+        }
+    // less where the baked light says there is little sun (Scud's tunnels), and towards its end
+    float k = vw.shhow.x * mix(0.4, 1.0, clamp(i_probe.x, 0.0, 1.0)) * facing * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
+    return 1.0 - k * sum / all;
+}
+
 void main() {
     vec4 c;
     bool translucent = (i_flags & 32u) != 0u;
@@ -176,6 +217,11 @@ void main() {
     if (sp != vec3(0.0)) {
         shade += sp;
         if ((i_flags & (1u << 27)) == 0u) shade = min(shade, vec3(1.0));   // Step 1.0 / Daytona's: capped
+    }
+    if (SHADOW > 0) {
+        float s = sun_shadow();
+        shade *= s;
+        spec *= s;
     }
     if ((i_flags & 1u) != 0u) {
         ivec2 base = ivec2(int(i_tex0 & 63u) * 32, int((i_tex0 >> 6) & 31u) * 32);

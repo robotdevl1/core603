@@ -1044,6 +1044,8 @@ void Scene::build(const Real3D& r, int dump) {
     instances.clear();
     point_lights.clear();
     water.on = false;
+    shadow.on = false;
+    shadow.level = 0;
     models = polygons = nodes = 0;
     Walker w{&r, *this};
     w.own_rp = &r;
@@ -1052,6 +1054,12 @@ void Scene::build(const Real3D& r, int dump) {
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
     if (extras) extras->built(*this);
+}
+
+void Scene::mark_caster(SceneInstance& in) {
+    in.caster = true;
+    for (uint32_t i = in.first_opaque; i < in.first_opaque + in.opaque_count; i++) opaque[i].flags |= SHADOW_CASTER;
+    for (uint32_t i = in.first_alpha; i < in.first_alpha + in.alpha_count; i++) alpha[i].flags |= SHADOW_CASTER;
 }
 
 // Which viewport's scroll fog a picture shows, and whether it shows (what
@@ -1440,8 +1448,18 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.scroll_fog = cur.scroll_fog;
     out.mirror = cur.mirror;
     out.water = cur.water;
+    out.shadow = cur.shadow;   // (its matrix goes between below, unless the camera cut)
     if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
         out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
+    if (cur.shadow.on && prev.shadow.on) {
+        // cut: a viewport of casters stays as cur (as its models do, below)
+        bool cut = false;
+        for (const SceneInstance& c : cur.instances)
+            cut = cut || (c.caster && c.viewport < cur.viewports.size() && vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]);
+        if (!cut)
+            for (int a = 0; a < 4; a++)
+                for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;
+    }
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
