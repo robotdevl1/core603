@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 
 namespace m3 {
@@ -33,7 +34,7 @@ const uint32_t ui_frag_spv[] = {
 };
 #define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "vulkan: %s = %d\n", #x, int(r_)); } } while (0)
 
-struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; };
+struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; float pad[2]; float fog[4], spot[4], spotc[4]; };
 struct UiPC { float screen[2]; float time; float pad; };
 PFN_vkGetInstanceProcAddr custom_gipa = nullptr;
 }
@@ -931,7 +932,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         // the layer image is layer_w wide around the 496 centre columns
         float lw = float(layer_w) * kx;
         float x0 = ax + area_w * 0.5f - lw * 0.5f, x1 = x0 + lw;
-        LayerPC pc{{x0 / W * 2 - 1, ay / H * 2 - 1, x1 / W * 2 - 1, (ay + area_h) / H * 2 - 1}, {0, 0, 1, 1}, uint32_t(index), desat};
+        LayerPC pc{{x0 / W * 2 - 1, ay / H * 2 - 1, x1 / W * 2 - 1, (ay + area_h) / H * 2 - 1}, {0, 0, 1, 1}, uint32_t(index), desat, {}, {}, {}, {}};
         if (zoomed && index == 0) { pc.rect[0] = pc.rect[1] = -1; pc.rect[2] = pc.rect[3] = 1; }   // a capture's backdrop: all of it
         if (index == 0 && scene.mirror) std::swap(pc.uv[0], pc.uv[2]);   // a mirrored race: the sky below the 3D turns with it
         // above layers stay 4:3 (HUD and text): only their 496 centre columns
@@ -945,7 +946,27 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdPushConstants(cmd, layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdDraw(cmd, 4, 1, 0, 0);
     };
+    // scroll fog (docs/TECHNICAL 5 "Scroll fog"): over the layers below, under the 3D
+    auto draw_scroll_fog = [&](const ScrollFog& f) {
+        const bool mirrored = scene.mirror;
+        float x0 = ax + f.x * kx, x1 = x0 + f.w * kx, y0 = ay + f.y * ky, y1 = y0 + f.h * ky;
+        // a full-width one covers the whole wide picture, as such a viewport does
+        if ((settings.widescreen || zoomed) && f.x <= 1.0f && f.x + f.w >= 495.0f) { x0 = bx; x1 = bx + bw; }
+        if (zoomed && f.y <= 1.0f && f.y + f.h >= 383.0f) { y0 = 0; y1 = H; }
+        float cx = ax + f.spot_x * kx;
+        if (mirrored) { const float m = 2.0f * ax + area_w; std::swap(x0, x1); x0 = m - x0; x1 = m - x1; cx = m - cx; }
+        LayerPC pc{{x0 / W * 2 - 1, y0 / H * 2 - 1, x1 / W * 2 - 1, y1 / H * 2 - 1}, {0, 0, 1, 1}, 2, desat, {},
+                   {f.rgb[0], f.rgb[1], f.rgb[2], f.alpha},
+                   {cx, ay + f.spot_y * ky, 1.0f / std::max(1.0f, f.spot_rx * kx), 1.0f / std::max(1.0f, f.spot_ry * ky)},
+                   {f.spot_rgb[0], f.spot_rgb[1], f.spot_rgb[2], 0}};
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_layer);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layer_layout, 0, 1, &dset, 0, nullptr);
+        vkCmdPushConstants(cmd, layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+    };
+    static const bool no_scroll_fog = getenv("M3_NO_SCROLL_FOG") != nullptr;   // debug
     if (game) draw_layer(0);
+    if (game && scene.scroll_fog.alpha > 0 && !no_scroll_fog) draw_scroll_fog(scene.scroll_fog);
 
     VkDeviceSize zero = 0;
     if (game) vkCmdBindVertexBuffers(cmd, 0, 1, &vertices.buf, &zero);
@@ -1004,6 +1025,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         // but for the course map, flipped about its own middle
         const bool flip = scene.mirror && (v.priority < 3 || v.course_map);
         const float cx = v.sx != 0.0f ? v.cx * sx / v.sx : 0.0f;   // an off-centre frustum, scaled with the viewport's x
+        const float cy = v.sy != 0.0f ? v.cy * sy / v.sy : 0.0f;
         float map_mid = 0;   // the map's middle in the viewport's NDC (before any shift)
         if (flip && v.priority >= 3) {
             float lo = 1e9f, hi = -1e9f;
@@ -1036,12 +1058,12 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const bool spot_on = v.spot_rgb[0] + v.spot_rgb[1] + v.spot_rgb[2] > 0.0f;
         const float spx = vx + vw * 0.5f * (1.0f + shift_ndc) + (v.spot_x - (v.x + v.w * 0.5f)) * kx * (flip ? -1.0f : 1.0f);
         const float spy = vy + vh * 0.5f + (v.spot_y - (v.y + v.h * 0.5f)) * ky;
-        const uint32_t l_first = std::min<uint32_t>(v.first_light, MAX_LIGHTS), l_count = std::min<uint32_t>(v.light_count, MAX_LIGHTS - l_first);
+        const uint32_t l_first = std::min<uint32_t>(v.first_light, MAX_LIGHTS);
         float pc[32] = {sx, sy, near_z, shift_ndc + cx, v.fog[0], v.fog[1], v.fog[2], v.fog_ambient, v.fog_density, v.fog_start, v.ambient, float(lighting),
                         v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, desat, samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, v.spot_start, v.spot_extent,
                         spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky),
-                        v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], spot_on ? 1.0f : 0.0f,
-                        float(l_first), float(l_count), glow_self, glow_lit};
+                        v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], (spot_on ? 1.0f : 0.0f) + 2.0f * float(v.fog_spot) + 16.0f * std::floor(v.fog_spot_level * 255.0f + 0.5f),
+                        float(l_first), cy, glow_self, glow_lit};
         // only the race picture glows: a viewport not covering the 4:3 picture's
         // width (the 3D speedometer, the mirror, select pieces) never does
         if (v.x > 1.0f || v.x + v.w < 495.0f) pc[30] = pc[31] = 100.0f;

@@ -12,6 +12,7 @@
 #include "core/platform/fs.h"
 #include "core/platform/gpu_driver.h"
 #include "core/sound/sound_board.h"
+#include "core/video/scene.h"
 #include "miniz.h"
 #include "core/ui/settings.h"
 #include "core/ui/logo.h"
@@ -455,6 +456,36 @@ static void test_arcade_look() {
     CHECK(ui::logo_frame("dayto2pe") == 0 && !ui::has_game_font("dayto2pe"));
 }
 
+// ---------------------------------------------------------------- the picture
+
+// which viewport's scroll fog is shown (TECHNICAL 5 "Scroll fog")
+static void test_scroll_fog() {
+    using namespace m3;
+    auto vp = [](int pri, float red, float scroll) {
+        FogViewport f{};
+        f.v.priority = pri; f.v.fog[0] = red; f.v.fog_ambient = 0.5f; f.v.w = 496; f.v.h = 384;
+        f.scroll = scroll;
+        return f;
+    };
+    CHECK(scroll_fog_of({}).alpha == 0);
+    // no fog of its colour on: not shown
+    FogViewport a = vp(1, 1.0f, 0.25f);
+    CHECK(scroll_fog_of({a}).alpha == 0);
+    // depth fog on: shown, by its ambient, with no spotlight even if one is set
+    a.v.fog_density = 0.001f; a.v.fog_spot = 4; a.v.fog_spot_level = 1;
+    ScrollFog s = scroll_fog_of({a});
+    CHECK(s.alpha == 0.25f && s.rgb[0] == 0.5f && s.spot_rgb[0] == 0 && s.w == 496);
+    // only the spotlight on fog: shown, with it, in its colour's bits
+    a.v.fog_density = 0;
+    s = scroll_fog_of({a});
+    CHECK(s.alpha == 0.25f && s.spot_rgb[0] == 1.0f && s.spot_rgb[1] == 0);
+    // the lowest priority first, there the thickest; switched on by another viewport of its colour
+    FogViewport b = vp(0, 0.5f, 0.1f), c = vp(0, 0.5f, 0.2f), d = vp(3, 0.5f, 0);
+    CHECK(scroll_fog_of({a, b, c}).alpha == 0);
+    d.scroll_attenuation = 1;
+    CHECK(scroll_fog_of({a, b, c, d}).alpha == 0.2f);
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
@@ -462,6 +493,7 @@ int main(int argc, char** argv) {
         {"fuzz", [&] { if (only == "fuzz" && argc > 2) test_fuzz(atoi(argv[2]), argc > 3 ? uint32_t(strtoul(argv[3], nullptr, 0)) : 1); else test_fuzz(); }},
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
+        {"scroll_fog", test_scroll_fog},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},

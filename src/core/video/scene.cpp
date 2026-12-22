@@ -88,6 +88,7 @@ struct Walker {
     Mat coord{};                 // the viewport's coordinate system (matrix 0)
     float light[3] = {0, 0, 0};
     float light_intensity = 0, ambient = 0;
+    std::vector<FogViewport> fog_vps;   // every viewport's fog, for the scroll fog
     SceneViewport cur_vp{};      // the viewport being walked (its fog, for Scene::record)
     SceneViewport* live_vp = nullptr;   // the same, being filled (a substitute's lighting put in by draw_substitute)
     uint32_t vp_addr = 0, vp_pri = 0, node_addr = 0;   // for the instances' keys
@@ -864,8 +865,8 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     // the selects' sub-rectangle viewports (word 11 = left / (left + right),
     // the eye's place across the viewport, 0.383 for AT/MT's plates): the
     // picture's centre sits there, not in the middle (TECHNICAL 5c
-    // "Off-centre frustums"). Top and bottom have been equal (word 10 0.5):
-    // taken as centred.
+    // "Off-centre frustums"). Top and bottom likewise (word 10 = top / (top +
+    // bottom)): equal in most games, 0.8 where the horizon is set low.
     float l = f32(node[12]) / f32(node[13]), rr = f32(node[16]) / -f32(node[17]);
     float t = f32(node[14]) / f32(node[15]), b = f32(node[18]) / -f32(node[19]);
     if (!(l + rr > 1e-6f) || !std::isfinite(l + rr)) l = rr = 1.0f;
@@ -874,6 +875,7 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     v.sx = 4.0f / (l + rr);
     v.sy = 4.0f / (t + b);
     v.cx = (l - rr) / (l + rr);
+    v.cy = (t - b) / (t + b);
     if (getenv("M3_PRINT_FRUSTUM"))   // debug
         fprintf(stderr, "frustum pri %d %gx%g at %g,%g: tangents l %g r %g t %g b %g; w8-11 %g %g %g %g\n", pri, v.w, v.h, v.x, v.y, l, rr, t, b,
                 f32(node[8]), f32(node[9]), f32(node[10]), f32(node[11]));
@@ -916,8 +918,11 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
         const float inv_start = f32(node[0x21]);
         v.spot_start = (std::isfinite(inv_start) && inv_start != 0.0f) ? 1.0f / inv_start : 0.0f;
         v.spot_extent = f32(node[0x1f]);
-        if (!std::isfinite(v.spot_start) || !std::isfinite(v.spot_extent)) v.spot_rgb[0] = v.spot_rgb[1] = v.spot_rgb[2] = 0;
+        v.fog_spot = no_spot ? 0 : (node[0x20] >> 8) & 7;
+        v.fog_spot_level = float((node[0x24] >> 16) & 0xff) / 255.0f;
+        if (!std::isfinite(v.spot_start) || !std::isfinite(v.spot_extent)) { v.spot_rgb[0] = v.spot_rgb[1] = v.spot_rgb[2] = 0; v.fog_spot = 0; }
     }
+    fog_vps.push_back({v, float(node[0x20] & 0xff) / 255.0f, float(node[0x24] & 0xff) / 255.0f});
     static const bool print_vpl = getenv("M3_PRINT_VPL") != nullptr;   // debug: every viewport's light and spotlight words (0x1D-0x21)
     if (print_vpl)
         fprintf(stderr, "vpl %06x pri %d %gx%g sun %.3f %.3f %.3f x%.3f amb %.3f fog %.3f %.3f %.3f d %g s %.3f a %.3f spot %08x %08x %08x %08x %08x\n",
@@ -1007,6 +1012,38 @@ void Scene::build(const Real3D& r, int dump) {
     w.extras = extras.get();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
+    scroll_fog = scroll_fog_of(w.fog_vps);
+}
+
+// Which viewport's scroll fog a picture shows, and whether it shows (what
+// Supermodel's pictures do; docs/TECHNICAL 5 "Scroll fog"). The lowest
+// priority that has any gives it, the thickest there. It needs a viewport of
+// the same fog colour whose fog is on in some way: by depth, by scroll
+// attenuation, or by a spotlight on fog; that one gives the brightness and
+// the spotlight, which shows only where there is no depth fog.
+ScrollFog scroll_fog_of(const std::vector<FogViewport>& vps) {
+    const FogViewport* from = nullptr;
+    for (const FogViewport& f : vps) {
+        if (f.scroll <= 0) continue;
+        if (!from || f.v.priority < from->v.priority || (f.v.priority == from->v.priority && f.scroll > from->scroll)) from = &f;
+    }
+    ScrollFog out;
+    if (!from) return out;
+    for (const FogViewport& f : vps) {
+        if (!std::equal(f.v.fog, f.v.fog + 3, from->v.fog)) continue;
+        const bool depth_fog = f.v.fog_density > 0 || f.v.fog_start > 0 || f.scroll_attenuation > 0;
+        const bool spot = f.v.fog_spot && f.v.fog_spot_level > 0;
+        if (!depth_fog && !spot) continue;
+        out.alpha = from->scroll;
+        out.x = from->v.x; out.y = from->v.y; out.w = from->v.w; out.h = from->v.h;
+        out.spot_x = f.v.spot_x; out.spot_y = f.v.spot_y; out.spot_rx = f.v.spot_rx; out.spot_ry = f.v.spot_ry;
+        for (int j = 0; j < 3; j++) {
+            out.rgb[j] = from->v.fog[j] * f.v.fog_ambient;
+            if (!depth_fog && (f.v.fog_spot & (4u >> j))) out.spot_rgb[j] = from->v.fog[j] * f.v.fog_spot_level;
+        }
+        break;
+    }
+    return out;
 }
 
 namespace {
@@ -1361,6 +1398,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.alpha = cur.alpha;
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
+    out.scroll_fog = cur.scroll_fog;
     out.mirror = cur.mirror;
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {

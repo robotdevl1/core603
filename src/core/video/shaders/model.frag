@@ -19,8 +19,9 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
 // z, w the spotlight's start and extent (depth); spot: its ellipse's centre
-// (output pixels) and 1 / radii; spotc: its colour, w 1 when on
-// lights: x the viewport's first point light, y how many (flame light, TECHNICAL 5d),
+// (output pixels) and 1 / radii; spotc: its colour, w 1 when on, + 2 * its
+// colour on fog (0-7: 4 red, 2 green, 1 blue) + 16 * its level there (0-255)
+// lights: x the viewport's first point light, y the eye's height in an off-centre frustum (model.vert),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
 // the texture filter fixed when the pipelines are made: only
 // that filter's code is compiled in (the smooth and sharp filters' code made
@@ -94,7 +95,7 @@ void edge(inout int i0, out int i1, inout float f, int size, bool across) {
 // the start depth on, full to start + extent, then falling as
 // 1 / (1 + beyond / (1 + extent))^2. Added to a lit polygon's light.
 vec3 spotlight() {
-    if (pc.spotc.w < 0.5 || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
+    if ((uint(pc.spotc.w + 0.5) & 1u) == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
     vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
     float lobe = max(1.0 - dot(e, e), 0.0);
     if (lobe <= 0.0 || i_depth < pc.opt.z || pc.opt.w == 0.0) return vec3(0.0);
@@ -102,6 +103,15 @@ vec3 spotlight() {
     float beyond = max(i_depth - pc.opt.z - ext, 0.0);
     float r = 1.0 + beyond / (1.0 + ext);
     return pc.spotc.rgb * (lobe / (r * r));
+}
+
+// The spotlight on fog: the fog brighter inside the same ellipse, from the
+// start depth on, at any distance (times the fog's own colour)
+vec3 spot_on_fog() {
+    uint word = uint(pc.spotc.w + 0.5), rgb = (word >> 1) & 7u;
+    if (rgb == 0u || i_depth < pc.opt.z) return vec3(0.0);
+    vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
+    return vec3(float((rgb >> 2) & 1u), float((rgb >> 1) & 1u), float(rgb & 1u)) * (float(word >> 4) / 255.0 * max(1.0 - dot(e, e), 0.0));
 }
 
 // point lights (flame light, TECHNICAL 5d): warm light fading to nothing at
@@ -289,7 +299,7 @@ void main() {
         g = smoothstep(1.0 + pc.lights.w, 1.0 + pc.lights.w + 0.5, m);
     }
     o_glow = vec4(g * (1.0 - f), 0.0, 0.0, c.a);
-    c.rgb = mix(c.rgb, pc.fog.rgb * pc.fog.a, f);
+    c.rgb = mix(c.rgb, pc.fog.rgb * (pc.fog.a + spot_on_fog()), f);
     c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);   // the pause menu: towards grey
     o = c;
 }

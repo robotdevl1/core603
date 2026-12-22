@@ -37,12 +37,17 @@ struct SceneViewport {
     float x, y, w, h;               // on the 496x384 screen
     float sx, sy;                   // projection scales (x and y over w)
     float cx = 0;                   // NDC x straight ahead of the eye: an off-centre frustum (AT/MT's plates; TECHNICAL 5c "Off-centre frustums")
+    float cy = 0;                   // the same up and down: NDC y (down) of straight ahead
     float fog[3], fog_density, fog_start, fog_ambient; // fog = clamp(start + depth * density, 0, 1)
     float sun[3], sun_intensity, ambient;              // (for test printouts)
     // the spotlight (words 0x1D-0x21; TECHNICAL 5d "The spotlight drawn"): an
     // ellipse on the 496x384 screen (centre, radii), lighting lit polygons from
     // spot_start deep, full to start + extent, then falling; colour 0 = off
     float spot_x, spot_y, spot_rx, spot_ry, spot_start, spot_extent, spot_rgb[3];
+    // the spotlight's colour on fog (word 0x20 bits 8-10, one bit each: 4 red,
+    // 2 green, 1 blue; 0 = off) and how strongly (word 0x24 bits 16-23)
+    uint32_t fog_spot = 0;
+    float fog_spot_level = 0;
     uint32_t first_opaque, opaque_count; // ranges in Scene::opaque (triangles: 3 vertices each)
     uint32_t first_alpha, alpha_count;   // ranges in Scene::alpha (drawn last to first)
     uint32_t first_light, light_count;   // point lights (Scene::point_lights) lighting this viewport
@@ -93,7 +98,24 @@ struct SectionRecord {
     std::vector<float> obj_rel, obj_at;
 };
 
+// Scroll fog (docs/TECHNICAL 5 "Scroll fog"): a fog colour laid over the tile
+// layers below the 3D, inside one viewport's rectangle: fades, flashes, and
+// the fog a spotlight shows in. alpha 0: none this picture
+struct ScrollFog {
+    float alpha = 0;
+    float x = 0, y = 0, w = 0, h = 0;                       // on the 496x384 screen
+    float rgb[3] = {}, spot_rgb[3] = {};                    // the fog's colour; added at the spotlight's centre
+    float spot_x = 0, spot_y = 0, spot_rx = 1, spot_ry = 1; // its ellipse (as SceneViewport's)
+};
+// One picture's from every viewport walked, drawn or empty
+struct FogViewport {
+    SceneViewport v;
+    float scroll, scroll_attenuation;   // words 0x20 and 0x24, bits 0-7
+};
+ScrollFog scroll_fog_of(const std::vector<FogViewport>& vps);
+
 struct Scene {
+    ScrollFog scroll_fog;
     std::vector<SceneVertex> opaque, alpha;
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;

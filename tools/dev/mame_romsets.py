@@ -37,6 +37,8 @@ BOARDS = {
                  "music": "dsbz80", "rombank2": False},
     "getbassur": {"step": "1.0", "cpu_mhz": 66, "security": None,
                   "music": None, "rombank2": False},
+    "eca": {"step": "2.1", "cpu_mhz": 166, "security": "315-5881",
+            "music": None, "rombank2": False},
 }
 
 

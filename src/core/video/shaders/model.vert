@@ -13,7 +13,7 @@ layout(location = 7) in vec2 probe;    // the sun's and ambient's scales (light 
 layout(location = 8) in uint lights;   // the viewport's point lights that reach this polygon (bits)
 // proj: sx, sy, near, x shift; fog: rgb, ambient; fogp: density, start, the
 // sun's ambient, lighting (0 arcade, 1 enhanced); sun: direction, intensity
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
 layout(location = 0) out vec2 o_uv;
 layout(location = 1) out float o_shade;
 layout(location = 2) flat out vec4 o_color;
@@ -27,8 +27,9 @@ layout(location = 9) flat out uint o_lights;
 invariant gl_Position;   // (layer 1's depth pass and its colour pass meet exactly)
 void main() {
     float w = -pos.z;
-    // proj.w: a sideways shift in clip space (the widescreen HUD spread)
-    gl_Position = vec4(pos.x * pc.proj.x * 0.5 + pc.proj.w * w, pos.y * pc.proj.y * 0.5, pc.proj.z, w);
+    // proj.w: a sideways shift in clip space (the widescreen HUD spread);
+    // lights.y: the eye's height in an off-centre frustum
+    gl_Position = vec4(pos.x * pc.proj.x * 0.5 + pc.proj.w * w, pos.y * pc.proj.y * 0.5 + pc.lights.y * w, pc.proj.z, w);
     o_uv = uv;
     o_shade = shade;
     o_color = unpackUnorm4x8(color);

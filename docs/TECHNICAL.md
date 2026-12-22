@@ -511,6 +511,42 @@ yet (stage 7).
   286) now in front of a cliff (viewport 6, depth 367) that was painted
   over them before. The attract's cockpit frame 3000 is pixel-identical.
 
+#### Off-centre frustums, up and down
+
+- (2026-12-22, Emergency Call Ambulance.) Words 14, 15 and 18, 19 (the top and
+  bottom planes) are not always equal: that game's attract mode has top 1.024,
+  bottom 0.256 (word 10, top / (top + bottom), 0.8), the horizon 80% down the
+  picture. Taken as centred, its 3D stood 30% of the picture's height too high while its
+  spotlight (screen coordinates) stayed in place, which gave it away.
+- Ours: `SceneViewport::cy` = (top - bottom) / (top + bottom), NDC y downwards,
+  added as `cx` is (`model.vert`, `pc.lights.y`). 0 where they are equal.
+
+#### Scroll fog
+
+- (2026-12-22, found with Emergency Call Ambulance, `M3_PRINT_VPL`.) A viewport's
+  word 0x20 bits 0-7: a fog colour (word 0x22) laid over the tile layers
+  **below** the 3D, inside that viewport's rectangle, with that opacity. That
+  game's fades and flashes (the title comes out of white over 120 frames),
+  coloured backgrounds, and the lettering its spotlight wipes in.
+- Rule (Supermodel's behaviour, read only; our code, `scroll_fog_of`): the
+  lowest priority with any gives it, the thickest there. It shows only if some
+  viewport of the same fog colour has its fog on: density or start (0x23,
+  0x25), scroll attenuation (0x24 bits 0-7), or a spotlight on fog with a level.
+  That viewport's fog ambient (0x25 bits 16-23) dims the colour. Viewports with
+  nothing to draw count, so all are collected in the walk.
+- **The spotlight on fog**: colour 0x20 bits 8-10, level 0x24 bits 16-23, the
+  same ellipse as the spotlight's ("The spotlight drawn", Cab603's TECHNICAL
+  5d). Fog colour x level x lobe is added to the scroll fog when no depth fog is
+  on, and to the depth fog on polygons (`model.frag` `spot_on_fog`, from the
+  start depth on, no falling off with distance).
+- `M3_NO_SCROLL_FOG=1` not drawn, `M3_NO_SPOT=1` neither spotlight (debug).
+- Daytona USA 2 sets it too (Battle on the Edge, white, thin): Cab603's
+  `regress.sh`, 6 of 7 runs unchanged, `bote` 0.20-0.37% of the pixels: the sky
+  between the dome's roof bars hazed as the sky beside it, and the picture's last
+  column. Not compared with Supermodel's picture there.
+- Not done: Supermodel also darkens the tile layers by the fog ambient when depth
+  fog is on without scroll fog (its own notes call that unsure).
+
 #### Translucency layers
 
 - **Translucency layers** (2026-12-08; the maintainer's report after bug 9: the
