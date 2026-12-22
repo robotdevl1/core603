@@ -872,7 +872,7 @@ void FrontEnd::rebuild_live() {
     knob_anim.resize(v.size(), -1.0f);
 }
 AskText FrontEnd::ask_words() const {
-    if (ask_quit) return {"Quit?", {"Leave " + program.name + "?"}};
+    if (ask_quit) return {"Quit?", {}};
     return rows ? rows->ask_text(ask_choice) : AskText{};
 }
 
@@ -913,12 +913,12 @@ void FrontEnd::draw_ask(Canvas& c) {
     if (arcade_menu(c) || (screen == TITLE && c.game_font_ok())) { draw_game_ask(c); return; }
     const float s = c.s(), a = ease_out(ask_t / 0.25f);
     c.rect(0, 0, c.W(), c.H(), Color(0.0f, 0.0f, 0.02f, 0.6f * a));
-    const float w = std::min(1000 * s, c.W() - 80 * s), h = 400 * s;
+    const AskText at = ask_words();
+    const float w = std::min(1000 * s, c.W() - 80 * s), h = (at.lines.empty() ? 260 : 400) * s;
     const float x = (c.W() - w) * 0.5f, y = (c.H() - h) * 0.5f + (1 - a) * 20 * s;
     c.shadow(x, y + 14 * s, w, h, 26 * s, 46 * s, Color(0, 0, 0, 0.5f * a));
     c.rect(x, y, w, h, Color::hex(0x0B1222, 0.96f * a), 26 * s);
     c.rect(x, y, w, h, Color(1, 1, 1, 0.1f * a), 26 * s, 1.2f * s);
-    const AskText at = ask_words();
     c.text(HEADING, x + 48 * s, y + 40 * s, at.heading, INK.alpha(a));
     const std::vector<std::string>& lines = at.lines;
     float ty = y + 40 * s + c.line_h(HEADING) + 24 * s;
@@ -1634,7 +1634,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const float enter = alpha;   // no fade on a new page: the menus stay put (only the title's way in fades)
     // PREPARE and the first start's ROMs: a page with no menu beside it
     const bool alone = alone_page();
-    const Screen base = screen == PAUSE || screen == MAIN || alone ? screen : stack[0];
+    const Screen base = screen == PAUSE || screen == MAIN || alone || stack.empty() ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
     if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
@@ -1809,7 +1809,7 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     for (const std::string& l : at.lines) text += (text.empty() ? "" : " ") + l;
     const std::vector<std::string> lines = wrap_g(c, GAME_HINT, text, int((w - 4 * cw) / hw));
     const float row_h = std::round(gh * 1.5f), pad = std::round(gh * 1.25f);
-    const float h = pad + gh + pad * 0.75f + float(lines.size()) * hl + pad * 0.75f + row_h + pad;
+    const float h = pad + gh + pad * 0.75f + float(lines.size()) * hl + (lines.empty() ? 0.0f : pad * 0.75f) + row_h + pad;
     const float x = std::round((W - w) * 0.5f), y = std::round((H - h) * 0.5f);
     c.rect(x, y, w, h, Color(0, 0, 0, 0.7f * a));   // over the panel's own: the menu behind does not show through
     game_panel(c, x, y, w, h, a);
@@ -1817,7 +1817,7 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     c.game_text(GAME_ROW, W * 0.5f, yy, upper(at.heading), WHITE.alpha(a), CENTER);
     yy += gh + pad * 0.75f;
     for (const std::string& l : lines) { c.game_text(GAME_HINT, x + 2 * cw, yy, l, AMBER.alpha(a)); yy += hl; }
-    yy += pad * 0.75f;
+    if (!lines.empty()) yy += pad * 0.75f;
     ask_hits.clear();
     const char* labels[2] = {"OK", "CANCEL"};
     const float bw = std::round((w - 6 * cw) * 0.5f);
@@ -1910,7 +1910,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         if (on) c.game_text(GAME_BIG, W * 0.5f, band + 2 * sq + 24 * s, "PRESS START BUTTON", Color(1, 1, 1, ta), CENTER);
         c.game_text(GAME_HINT, W * 0.5f, H - c.game_line_h(GAME_HINT) - 18 * s,
                     upper(program.name) + " " + program.version + (program.arcade_tag.empty() ? "" : "  " + program.arcade_tag + " ") + (rows ? rows->names(game).years : std::string()), Color(0.75f, 0.75f, 0.75f, ta), CENTER);
-        if (arcade) {
+        if (arcade && screen == MAIN) {   // (going back to the title: no menu, and no page under it to ask for)
             draw_arcade_menu(c, ease_out((title_out - 0.35f) / 0.55f), false);
         } else if (screen == MAIN) {
             float a = ease_out((title_out - 0.35f) / 0.55f);

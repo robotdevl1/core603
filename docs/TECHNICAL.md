@@ -1716,13 +1716,18 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   (`FrontEnd::custom`, `keep_quality`): it is one more step after Highest.
 - **Chosen, not measured, as whole levels**: from the costs in 5d-5n; High is near what a 780M held at 60
   pictures a second (Cab603's TECHNICAL 5d); Highest is not expected to hold 60 there at 1080p.
+- **The same levels on a phone** (the maintainer, 2026-12-22: a name means the same everywhere). A Pixel 3
+  (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3;
+  an old phone, and it starts at Low.
 - **Back on the main menu** goes to the title (the logo and the picture move back, the music goes on);
-  Back on the title asks "Quit?" (`ask_quit`, on Cancel at first). Quit in the menus quits at once, as before.
+  Back on the title asks "Quit?" (`ask_quit`, on Cancel at first).
+  Fault met: on the way back the main menu's panel was still drawn, with `stack[0]` of an empty stack: a crash unless a page had
+  been opened before (the vector's old memory). `draw_arcade_menu` is for MAIN only there; a menu test should go title, menu, Back with nothing between. Quit in the menus quits at once, as before.
 - **A list that must not scroll** (PREPARE, the first start's ROMs) and is still too long with its rows
   closed up: every label at the hints' size (`dense` in `draw_game_rows`). Cab603's PREPARE with nine jobs lost
   its first rows before.
 - **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
-  (was the keyboard's); on the first start's ROMs no Back, which does nothing there.
+  (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 
