@@ -1408,6 +1408,77 @@ two paths equal to the byte, the validation layer silent. A Scud capture drawn
 with Daytona's ROMs is not the same from run to run (the old build neither): not
 used.
 
+### 5j. Ambient occlusion (2026-12-22; `video/ao.cpp`, `shaders/ao.frag`, `VkRenderer::draw`)
+
+Settings > Ambient occlusion: Off (the default), Low, Medium, High (`ambient_occlusion`
+in settings.ini, 0-3; `RenderSettings::ao`; `M3_AO=N`, debug). Off, nothing of it
+exists and the picture is the old one to the byte. On a GPU that cannot read
+multisampled targets of the player's sample count it stays off.
+
+#### How it is drawn
+
+- At "opaque done" (5h): the first priority's opaque polygons are drawn, nothing
+  translucent yet. So glass, smoke, lane lines, painted shadows and decals that
+  are translucent lie over it untouched; the HUD never gets any.
+- Four passes of `ao.frag` over one triangle: the depth as distance (one sample);
+  the occlusion; its noise averaged over 4x4 pixels (not over edges); multiplied
+  onto the picture, multisampled as it is. Fragment shaders, so both Vulkan paths.
+- The occlusion is horizon-based (Jimenez and others, 2016; our own GLSL): the
+  highest thing to each side along a few lines through the pixel, and the light
+  between. The normal comes from the depth.
+
+  | Level | Size | Lines | Steps each way |
+  |---|---|---|---|
+  | Low | half | 2 | 3 |
+  | Medium | half | 3 | 4 |
+  | High | full | 2 | 4 |
+
+- Radius 2.5 units (`AO_RADIUS`; tuned on Daytona 2, another game's world may have another
+  scale), at most a tenth of the picture's height; power 2 (`AO_POWER`).
+  Under 4 pixels of radius it fades out.
+- **The mask**: the glow target gets a second channel while it is on (`glow_fmt`,
+  R8 to R8G8): 1 for lit polygons, 0 for self-lit ones (flag 28 clear), less in
+  fog by the polygon's own fog. So the glow target is drawn with bloom off too.
+- One projection for the pass: the full-width viewport of the first priority
+  with the most opaque polygons (Daytona 2's race viewports share one).
+
+#### Faults met, and their cures
+
+- **The whole road a few percent grey**, two causes. The steps are rounded to
+  pixels, so a sample of the same plane stood a little over the horizon: what
+  hardly rises over the surface's plane does not count. And each pixel's few
+  lines were held to 1 before they were averaged: now divided by what the same
+  lines give with nothing in the way, so open ground is exactly 1.
+- **A halo round the cars' lettering** seen close: some decals are polygons a
+  little off the body. An occluder counts from 0.02 units off the surface
+  (`PROUD`), whole at 0.06; 0.04 lost the cars' own creases.
+- **Low cost 8 ms**, most of it not the occlusion: a blend over every sample of
+  every pixel, and 25 reads to average. Open pixels are now left out (`discard`) and
+  the averaging is 8 gathers.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's ms, the
+"ambient occlusion" pass alone (`M3_LOG_GPU_TIME`):
+
+| Level | PE BEGINNER | BotE BEGINNER | Scud MEDIUM pack | PE, 3D at 67% |
+|---|---|---|---|---|
+| Low | 6.2 | 6.6 | 6.8 | 2.6 |
+| Medium | 8.1 | 9.4 | 9.4 | 3.5 |
+| High | 18.0 | 19.9 | 19.7 | 7.1 |
+
+The whole picture without it: 23.8, 27.9, 27.0 ms. Not measured on the SER8 or a phone.
+
+#### Checked
+
+Off byte-equal to the build before (PE and BotE, both Vulkan paths). On: the two
+paths equal to the byte (4x MSAA; 67%; no MSAA and no bloom), the validation layer
+silent but for the known unused glow output. Looked at: PE BEGINNER and EXPERT, BotE
+BEGINNER and EXPERT, a Scud pack plain and mirrored, three of PE's views, the car
+select (nothing is drawn there). `M3_AO_SHOW=1` draws the occlusion alone;
+`M3_AO_RADIUS`, `M3_AO_POWER` try others. Known weak spot: fences (thin things
+from the depth alone) shade themselves a little.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

@@ -64,6 +64,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     if (!create_device(err)) return false;
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa);
     size_3d(settings, samples, w3, h3);
+    ao_level = ao_for(settings, samples);
     if (!create_pipelines(err)) return false;
     if (!create_ui_pipeline(err)) return false;
     sheets = make_image(2048, 1024, 4, VK_FORMAT_R16_UINT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -378,7 +379,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dys{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
         dys.dynamicStateCount = 2; dys.pDynamicStates = dyn;
-        VkFormat cf[2] = {COLOR_FMT, GLOW_FMT};
+        VkFormat cf[2] = {COLOR_FMT, glow_fmt()};
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         ri.colorAttachmentCount = uint32_t(ncol); ri.pColorAttachmentFormats = cf;
         ri.depthAttachmentFormat = single ? VK_FORMAT_UNDEFINED : DEPTH_FMT;
@@ -409,7 +410,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
-    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err);
+    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err) && create_ao_pipelines(err);
 }
 
 bool VkRenderer::create_ui_pipeline(std::string& err) {
@@ -539,11 +540,12 @@ void VkRenderer::create_targets() {
     create_bloom_targets();
     create_scale_targets();
     depth = make_image(uint32_t(w3), uint32_t(h3), 1, DEPTH_FMT,
-                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (water_made || split_3d ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, samples);
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (water_made || split_3d || ao_level ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
         color_ms = make_image(uint32_t(w3), uint32_t(h3), 1, COLOR_FMT,
-                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (water_made || split_3d ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT), VK_IMAGE_ASPECT_COLOR_BIT, samples);
+                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (water_made || split_3d || ao_level ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT), VK_IMAGE_ASPECT_COLOR_BIT, samples);
     create_water_targets();
+    create_ao_targets();
     // the menu's background: full resolution up to 1440 lines (beyond, it is
     // soft enough to scale; its noise is the menu's main GPU cost)
     float k = std::min(1.0f, 1440.0f / float(settings.height));
@@ -566,6 +568,7 @@ void VkRenderer::destroy_targets() {
     destroy_bloom_targets();
     destroy_scale_targets();
     destroy_water_targets();
+    destroy_ao_targets();
 }
 
 // anti-aliasing (TECHNICAL.md 5c): the most samples up to want that the GPU
@@ -582,7 +585,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want) const {
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
-                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud}) {
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3]}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -598,14 +601,16 @@ void VkRenderer::set_output(const RenderSettings& s) {
     const VkSampleCountFlagBits want = samples_for(msaa_env >= 0 ? msaa_env : s.msaa);
     int nw3, nh3;
     size_3d(s, want, nw3, nh3);
-    if (s.width == settings.width && s.height == settings.height && want == samples && nw3 == w3 && nh3 == h3) { settings = s; return; }
+    const int ao = ao_for(s, want);
+    if (s.width == settings.width && s.height == settings.height && want == samples && nw3 == w3 && nh3 == h3 && ao == ao_level) { settings = s; return; }
     if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
     vkDeviceWaitIdle(dev);
     destroy_targets();
     settings = s;
     w3 = nw3; h3 = nh3;
-    if (want != samples) {
+    if (want != samples || ao != ao_level) {   // (the glow mask's format too: glow_fmt)
         samples = want;
+        ao_level = ao;
         destroy_pass_pipelines();
         std::string err;
         if (!create_pipelines(err) || !create_ui_pipeline(err)) fprintf(stderr, "%s\n", err.c_str());
@@ -983,7 +988,17 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, 0, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
 
-    const bool breaks = any_water || (game && split_3d);   // the 3D's pass ended and taken up again: its targets kept
+    // ambient occlusion (TECHNICAL 5j; ao.cpp): the first priority's, by the
+    // projection of its full-width viewport with the most opaque polygons (a
+    // game's own share one)
+    size_t ao_vp = scene.viewports.size();
+    if (game && world && ao_level && pipe_ao[3] && ao_img[0].img)
+        for (size_t i = 0; i < scene.viewports.size() && scene.viewports[i].priority == scene.viewports[0].priority && scene.viewports[i].priority < 3; i++) {
+            const SceneViewport& v = scene.viewports[i];
+            if (v.opaque_count && v.x <= 1.0f && v.x + v.w >= 495.0f && (ao_vp == scene.viewports.size() || v.opaque_count > scene.viewports[ao_vp].opaque_count)) ao_vp = i;
+        }
+    const bool ao_on = ao_vp < scene.viewports.size();
+    const bool breaks = any_water || ao_on || (game && split_3d);   // the 3D's pass ended and taken up again: its targets kept
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     ca.imageView = pic.view; ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1002,7 +1017,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     const float bloom_k = bloom_env >= 0 ? bloom_env : settings.bloom_strength;
     const bool bloom_on = game && settings.bloom && bloom_k > 0 && glow.img && world;
     VkRenderingAttachmentInfo cas[2] = {ca, {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}};
-    if (bloom_on) {
+    const bool mask_on = bloom_on || ao_on;   // the glow mask's target is drawn
+    if (mask_on) {
         VkRenderingAttachmentInfo& ga = cas[1];
         barrier(cmd, glow.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
@@ -1019,11 +1035,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             ga.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         }
     }
-    bool glows = bloom_on;   // the pass being drawn has the glow mask
-    VkPipeline p_opaque = bloom_on ? pipe_opaque_g : pipe_opaque, p_alpha = bloom_on ? pipe_alpha_g : pipe_alpha,
-                     p_alpha_z = bloom_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = bloom_on ? pipe_alpha_depth_g : pipe_alpha_depth,
-                     p_alpha_depth0 = bloom_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
-    VkPipeline p_layer = bloom_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
+    bool glows = mask_on;   // the pass being drawn has the glow mask
+    VkPipeline p_opaque = mask_on ? pipe_opaque_g : pipe_opaque, p_alpha = mask_on ? pipe_alpha_g : pipe_alpha,
+                     p_alpha_z = mask_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = mask_on ? pipe_alpha_depth_g : pipe_alpha_depth,
+                     p_alpha_depth0 = mask_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
+    VkPipeline p_layer = mask_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
     static const bool glow_env = getenv("M3_BLOOM_SELF") != nullptr;   // (over the game's own, SceneViewport::glow_self)
     static const float glow_self = glow_env ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
@@ -1035,7 +1051,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {uint32_t(w3), uint32_t(h3)}};
     ri.layerCount = 1;
-    ri.colorAttachmentCount = bloom_on ? 2 : 1; ri.pColorAttachments = cas; ri.pDepthAttachment = &da;
+    ri.colorAttachmentCount = mask_on ? 2 : 1; ri.pColorAttachments = cas; ri.pDepthAttachment = &da;
     gt_mark(GT_UPLOADS);   // (and the menus' background)
     // multisampled targets are averaged at the end of the parts that need it
     // only: the last, and the one before the water's copy (TECHNICAL 5h)
@@ -1047,7 +1063,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             cas[i].resolveImageView = on ? to[i] : VK_NULL_HANDLE;
         }
     };
-    if (game && split_3d) resolve(false);   // (up to "opaque done", and what is drawn there)
+    if (ao_on || (game && split_3d)) resolve(false);   // (up to "opaque done", and what is drawn there)
     if (world) begin_rendering(cmd, ri);
 
     // the 3D's pass ended and taken up again (TECHNICAL 5 "The 3D's pass in
@@ -1075,8 +1091,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (read_depth) barrier(cmd, depth.img, ZATT, ZRO, VK_IMAGE_ASPECT_DEPTH_BIT, Z, ZW, Z | FRAG, ZR | VK_ACCESS_SHADER_READ_BIT);
         else barrier(cmd, depth.img, ZRO, ZATT, VK_IMAGE_ASPECT_DEPTH_BIT, Z | FRAG, ZW, Z, ZR | ZW);
         if (color_ms.img) barrier(cmd, color_ms.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
-        if (bloom_on) barrier(cmd, glow.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
-        if (bloom_on && glow_ms.img) barrier(cmd, glow_ms.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+        if (mask_on) barrier(cmd, glow.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+        if (mask_on && glow_ms.img) barrier(cmd, glow_ms.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
         cas[0].loadOp = cas[1].loadOp = da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         da.imageLayout = read_depth ? ZRO : ZATT;
         begin_rendering(cmd, ri);
@@ -1161,19 +1177,6 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     // driver and cabin are a viewport after the body's, and drawn after its
     // glass they showed through it unveiled (TECHNICAL 5 "Translucent
     // polygons after every viewport's opaque ones")
-    // "opaque done": the first priority's opaque polygons are drawn, of every
-    // viewport, nothing translucent yet: where an effect that reads the depth
-    // goes. None yet: with M3_SPLIT_3D the pass is only ended and taken up again
-    bool opaque_done = false;
-    auto mark_opaque_done = [&] {
-        opaque_done = true;
-        gt_mark(GT_OPAQUE);
-        if (game && split_3d) {
-            pass_break(true, false);
-            resolve(true);
-            pass_break(false, false);
-        }
-    };
     // where a viewport is drawn, and its projection's scale there
     struct Place { float vx, vy, vw, vh, sx, sy, shift_ndc; };
     auto place = [&](size_t vi) -> Place {
@@ -1206,6 +1209,48 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const int sx0 = std::max({l, int(bx), int(vx)}), sy0 = std::max(t, int(vy));
         return {{sx0, sy0}, {uint32_t(std::max(0, std::min({r, int(bx + bw + 0.5f), int(vx + vw + 0.5f)}) - sx0)),
                              uint32_t(std::max(0, std::min(b, int(vy + vh + 0.5f)) - sy0))}};
+    };
+    // the near plane: Daytona 2's cockpit is within 0.4 units of the eye
+    // (MAME's software clip lets it through); the reversed float depth
+    // keeps the precision. M3_NEAR: debug.
+    static const float near_z = getenv("M3_NEAR") ? float(atof(getenv("M3_NEAR"))) : 0.001f;
+    // "opaque done": the first priority's opaque polygons are drawn, of every
+    // viewport, nothing translucent yet: where an effect that reads the depth
+    // goes (ambient occlusion). With M3_SPLIT_3D the pass is ended and taken
+    // up again there all the same
+    bool opaque_done = false;
+    auto mark_opaque_done = [&] {
+        opaque_done = true;
+        gt_mark(GT_OPAQUE);
+        if (ao_on) {
+            const VkPipelineStageFlags ATT = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, FRAG = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                       Z = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            const VkAccessFlags AW = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, ARW = AW | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, SR = VK_ACCESS_SHADER_READ_BIT,
+                                ZR = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, ZW = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            const VkImageLayout COL = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                ZATT = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, ZRO = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+            const Image &onto = color_ms.img ? color_ms : pic, &mask = glow_ms.img ? glow_ms : glow;
+            end_rendering(cmd);
+            barrier(cmd, onto.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+            barrier(cmd, mask.img, COL, RO, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, FRAG, SR);
+            barrier(cmd, depth.img, ZATT, ZRO, VK_IMAGE_ASPECT_DEPTH_BIT, Z, ZW, FRAG, SR);
+            const SceneViewport& v = scene.viewports[ao_vp];
+            const Place p = place(ao_vp);
+            const float cx = v.sx != 0.0f ? v.cx * p.sx / v.sx : 0.0f, cy = v.sy != 0.0f ? v.cy * p.sy / v.sy : 0.0f;
+            // (mirrored: as the viewport's push constants)
+            draw_ao(cmd, {p.vx, p.vy, p.vw, p.vh, scene.mirror ? -p.sx : p.sx, p.sy, p.shift_ndc + (scene.mirror ? -cx : cx), cy, near_z, clip(p.vx, p.vy, p.vw, p.vh)}, onto.view);
+            barrier(cmd, onto.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+            barrier(cmd, mask.img, RO, COL, VK_IMAGE_ASPECT_COLOR_BIT, FRAG, 0, ATT, ARW);
+            barrier(cmd, depth.img, ZRO, ZATT, VK_IMAGE_ASPECT_DEPTH_BIT, FRAG, 0, Z, ZR | ZW);
+            cas[0].loadOp = cas[1].loadOp = da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            resolve(true);
+            begin_rendering(cmd, ri);
+        } else if (game && split_3d) {
+            pass_break(true, false);
+            resolve(true);
+            pass_break(false, false);
+        }
+        gt_mark(GT_AO);
     };
     // the box a viewport's polygons cover in it (a HUD viewport is often the
     // whole screen with a dial in a corner); all of it where that is not
@@ -1286,10 +1331,6 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdSetViewport(cmd, 0, 1, &vpt);
         const VkRect2D sc = clip(vx, vy, vw, vh);
         vkCmdSetScissor(cmd, 0, 1, &sc);
-        // the near plane: Daytona 2's cockpit is within 0.4 units of the eye
-        // (MAME's software clip lets it through); the reversed float depth
-        // keeps the precision. M3_NEAR: debug.
-        static const float near_z = getenv("M3_NEAR") ? float(atof(getenv("M3_NEAR"))) : 0.001f;
         static const int light_env = getenv("M3_LIGHTING") ? atoi(getenv("M3_LIGHTING")) : -1;   // debug: RenderSettings::lighting
         const int lighting = light_env >= 0 ? light_env : settings.lighting;
         // the spotlight's ellipse in output pixels: the viewport keeps the
@@ -1349,7 +1390,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (pass == 3 && n1 > nw) {
             pass_break(true, true);
             fill_water(scene.water, vw, vh);   // (one viewport has the water: the buffer is the frame's)
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on ? pipe_water_g : pipe_water);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mask_on ? pipe_water_g : pipe_water);
             const VkDescriptorSet sets[2] = {dset, water_dset};
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout, 0, 2, sets, 1, &view_at);
             vkCmdPushConstants(cmd, water_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
@@ -1370,6 +1411,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     } else {
         opaque_done = true;
         gt_mark(GT_OPAQUE);
+        gt_mark(GT_AO);
     }
     gt_mark(GT_3D);
     if (scale) {
@@ -1380,7 +1422,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const VkImageLayout COL = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         if (world) {
             end_rendering(cmd);
-            for (VkImage im : {pic.img, bloom_on ? glow.img : VkImage(VK_NULL_HANDLE)})
+            for (VkImage im : {pic.img, mask_on ? glow.img : VkImage(VK_NULL_HANDLE)})
                 if (im) barrier(cmd, im, COL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, FRAG, VK_ACCESS_SHADER_READ_BIT);
             if (bloom_on) draw_bloom(cmd);
         }
@@ -1468,13 +1510,13 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
         p_layer = pipe_layer_1x;
     } else
-    if (bloom_on) {
+    if (mask_on) {
         // pass A ends; the chain; pass B: the glow added, then the HUD and the UI
         end_rendering(cmd);
         for (VkImage im : {color.img, glow.img})
             barrier(cmd, im, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-        draw_bloom(cmd);
+        if (bloom_on) draw_bloom(cmd);
         barrier(cmd, color.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
@@ -1487,11 +1529,13 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         begin_rendering(cmd, rb);
         vkCmdSetViewport(cmd, 0, 1, &full);
         vkCmdSetScissor(cmd, 0, 1, &full_sc);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_bloom_comp);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout, 0, 1, &bloom_read[0], 0, nullptr);
-        struct { float texel[2]; float strength; uint32_t mode; } bpc{{1.0f / float(bloom_w[0]), 1.0f / float(bloom_h[0])}, bloom_k / float(BLOOM_LEVELS), 3};   // (the levels summed: their mean)
-        vkCmdPushConstants(cmd, bloom_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bpc, &bpc);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        if (bloom_on) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_bloom_comp);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout, 0, 1, &bloom_read[0], 0, nullptr);
+            struct { float texel[2]; float strength; uint32_t mode; } bpc{{1.0f / float(bloom_w[0]), 1.0f / float(bloom_h[0])}, bloom_k / float(BLOOM_LEVELS), 3};   // (the levels summed: their mean)
+            vkCmdPushConstants(cmd, bloom_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bpc, &bpc);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
         p_layer = pipe_layer_1x;
     }
     if (!scale) gt_mark(GT_BLOOM);
@@ -1500,7 +1544,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     vkCmdSetScissor(cmd, 0, 1, &full_sc);
     if (game) draw_layer(1);
     if (ui_n) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on || scale ? pipe_ui_1x : pipe_ui);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mask_on || scale ? pipe_ui_1x : pipe_ui);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
         UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0, ui->water};   // the menus laid out at the window's size
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
@@ -1710,6 +1754,7 @@ void VkRenderer::shutdown() {
     destroy_pass_pipelines();
     destroy_bloom();
     destroy_scale();
+    destroy_ao();
     destroy_water();
     destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);

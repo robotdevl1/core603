@@ -37,6 +37,7 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "msaa")) msaa = v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 1;
         else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
         else if (!strcmp(key, "scale_3d")) scale_3d = nearest_scale_3d(v);
+        else if (!strcmp(key, "ambient_occlusion")) ao = std::clamp(v, 0, 3);
         else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
@@ -73,6 +74,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 540, 720, 1080\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
     fprintf(f, "# the 3D's own resolution, percent of the picture's (50, 67, 75, 85, 100, 125, 150, 200); the HUD and the menus always at 100\nscale_3d = %d\n", scale_3d);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
+    fprintf(f, "# soft shade where little light gets in (under the cars, along the walls): 0 off (the arcade's), 1 low, 2 medium, 3 high\nambient_occlusion = %d\n", ao);
 #ifdef __ANDROID__
     fprintf(f, "# a Vulkan driver installed in the app's drivers/ folder (its folder's name; Adreno only), empty the phone's own\ngpu_driver = %s\n", gpu_driver.c_str());
 #endif

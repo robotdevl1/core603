@@ -49,6 +49,7 @@ struct RenderSettings {
     bool bloom = true;                // a glow round the brightest things: lamps, flames, glints (TECHNICAL 5d "Bloom")
     float bloom_strength = 1.0f;      // how much of the glow is added
     float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
+    int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
     float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
                                       // viewports filling all of it (captures: the whole logo)
 };
@@ -119,8 +120,8 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
@@ -197,7 +198,8 @@ private:
     // in two passes: A the background layer and the 3D with a glow mask (a
     // second colour target), the chain below, then B the glow added, the HUD
     // layer and the UI. Off: one pass, as before (the pipelines above).
-    static constexpr VkFormat GLOW_FMT = VK_FORMAT_R8_UNORM, BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    static constexpr VkFormat BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    VkFormat glow_fmt() const { return ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask
     static constexpr int BLOOM_LEVELS = 5;   // a quarter of the size, then 4 times halved
     Image glow, glow_ms;           // the glow mask (glow_ms when msaa > 1, resolved into glow)
     Image bloom_lv[BLOOM_LEVELS];
@@ -215,6 +217,26 @@ private:
     void destroy_bloom_targets();
     void destroy_bloom();                                       // shutdown
     void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    // ambient occlusion (TECHNICAL 5j; ao.cpp): drawn at "opaque done"
+    static constexpr VkFormat AO_DIST_FMT = VK_FORMAT_R32_SFLOAT, AO_FMT = VK_FORMAT_R16G16_SFLOAT;
+    static constexpr float AO_RADIUS = 2.5f, AO_POWER = 2.0f;   // units of the game's world; > 1: darker
+    int ao_level = 0;              // the level the targets and pipelines are made for
+    int ao_for(const RenderSettings& s, VkSampleCountFlagBits smp) const;
+    int ao_w = 0, ao_h = 0;
+    Image ao_img[3];               // the distance, the occlusion, the same smoothed
+    VkDescriptorSetLayout ao_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool ao_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet ao_dset = VK_NULL_HANDLE;
+    VkPipelineLayout ao_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_ao[4] = {};
+    // the viewport it is worked out for: its place (3D pixels), its projection
+    // (as model.vert's: scale, shift) and what of the picture it covers
+    struct AoView { float x, y, w, h, sx, sy, ox, oy, near_z; VkRect2D clip; };
+    bool create_ao_pipelines(std::string& err);
+    void create_ao_targets();
+    void destroy_ao_targets();
+    void destroy_ao();                                          // shutdown
+    void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
     // the 3D's own resolution (TECHNICAL 5i; scale.cpp): color_ms, depth, the
     // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
     // color's place in the 3D's pass

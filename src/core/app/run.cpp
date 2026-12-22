@@ -294,6 +294,7 @@ int run(GameModule& module, int argc, char** argv) {
         rs.texture_filter = settings.texture_filter;
         rs.msaa = settings.msaa;
         rs.bloom = settings.bloom;
+        rs.ao = settings.ao;
         rs.scale_3d = float(settings.scale_3d) / 100.0f;
         rs.game_layout = true;   // the game's WideLayout (set at init)
         gpu.set_output(rs);
@@ -1039,8 +1040,8 @@ int run(GameModule& module, int argc, char** argv) {
             fprintf(f, "state dump %s; the program built %s %s\n", ui::StateDump::stamp().c_str(), __DATE__, __TIME__);
             fprintf(f, "set %s, window mode %d (0 menu 1 game 2 paused 3 courses), %.1f s since start, board frame %llu, %llu frames run, %llu pictures\n",
                     cur_set.c_str(), int(mode), clock_s(), (unsigned long long)g_frame.load(), (unsigned long long)frames_run.load(), (unsigned long long)presents);
-            fprintf(f, "GPU %s; window %dx%d (%dx%d pixels), drawn %dx%d, the 3D %dx%d, msaa %d, bloom %d, widescreen %d, fullscreen %d, smoothing %d, unthrottled %d\n",
-                    gpu.device_name.c_str(), ww, wh, pw2, ph2, o.width, o.height, gpu.width_3d(), gpu.height_3d(), o.msaa, int(o.bloom), int(o.widescreen),
+            fprintf(f, "GPU %s; window %dx%d (%dx%d pixels), drawn %dx%d, the 3D %dx%d, msaa %d, bloom %d, ambient occlusion %d, widescreen %d, fullscreen %d, smoothing %d, unthrottled %d\n",
+                    gpu.device_name.c_str(), ww, wh, pw2, ph2, o.width, o.height, gpu.width_3d(), gpu.height_3d(), o.msaa, int(o.bloom), o.ao, int(o.widescreen),
                     int(settings.fullscreen), int(settings.smooth), int(unthrottled));
             fprintf(f, "time so far: game thread board %.1f s, scene %.1f s; picture thread tile layers %.1f s, renderer %.1f s; dropped for running slow %.1f s, frames late %llu\n",
                     t_board, t_scene, t_tiles, t_gpu, dropped_s, (unsigned long long)behind_frames);

@@ -108,7 +108,7 @@ void VkRenderer::begin_rendering(VkCommandBuffer cb, const VkRenderingInfo& ri) 
         k.fmt[i] = view_format(a.imageView);
         k.load[i] = a.loadOp; k.store[i] = a.storeOp; k.layout[i] = a.imageLayout;
         k.resolve_layout[i] = k.resolve ? a.resolveImageLayout : VK_IMAGE_LAYOUT_UNDEFINED;
-        if (k.resolve) k.samples = samples;   // only the main pass is multisampled
+        if (k.resolve || a.imageView == color_ms.view) k.samples = samples;   // only the main pass is multisampled (and what is drawn onto its picture)
         clears[n] = a.clearValue;
         views[n++] = a.imageView;
     }
@@ -153,7 +153,9 @@ void VkRenderer::end_rendering(VkCommandBuffer cb) {
 // the format of one of our attachment views (they are few: looked up by view)
 VkFormat VkRenderer::view_format(VkImageView v) const {
     if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == hud_ms.view) return COLOR_FMT;
-    if (v == glow.view || v == glow_ms.view) return GLOW_FMT;
+    if (v == glow.view || v == glow_ms.view) return glow_fmt();
+    if (v == ao_img[0].view) return AO_DIST_FMT;
+    if (v == ao_img[1].view || v == ao_img[2].view) return AO_FMT;
     return BLOOM_FMT;   // the bloom levels
 }
 

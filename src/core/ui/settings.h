@@ -35,6 +35,7 @@ struct Settings {
     static int nearest_scale_3d(int percent);
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
     bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
+    int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
     int volume = 80;           // 0..100: everything
     int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
     int sfx_volume = 80;       // 0..100: the sound board (engines, voices, effects); 80 by default (the maintainer, 2026-12-16)

@@ -42,7 +42,8 @@ layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
 layout(location = 0) out vec4 o;
 // bloom's glow mask (TECHNICAL 5d "Bloom"): how much this pixel glows, in r;
 // a the same as o's (translucent polygons blend their glow as their colour).
-// Written always; kept only when the frame is drawn with bloom.
+// g: how much of the ambient occlusion it takes (TECHNICAL 5j): lit polygons, less in fog.
+// Written always; kept only when the frame is drawn with bloom or ambient occlusion.
 layout(location = 1) out vec4 o_glow;
 
 #include "texel.glsl"
@@ -243,7 +244,7 @@ void main() {
         float m = max(c.r, max(c.g, c.b));
         g = smoothstep(1.0 + pc.lights.w, 1.0 + pc.lights.w + 0.5, m);
     }
-    o_glow = vec4(g * (1.0 - f), 0.0, 0.0, c.a);
+    o_glow = vec4(g * (1.0 - f), (i_flags & (1u << 28)) != 0u ? 1.0 - f : 0.0, 0.0, c.a);
     c.rgb = mix(c.rgb, pc.fog.rgb * (pc.fog.a + spot_on_fog()), f);
     c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);   // the pause menu: towards grey
     if ((i_flags & (1u << 31)) != 0u) c.a = 0.25;   // under the water: marked for water.frag (its pipeline has no alpha to coverage)

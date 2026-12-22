@@ -71,6 +71,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
+        {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
         {"Sound", "", SECTION, NONE},
@@ -432,6 +433,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
+    case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
         for (auto& d : drivers.drivers) if (d.first == settings->gpu_driver) return d.second;
@@ -605,6 +607,10 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->scale_3d = Settings::SCALES_3D[(i + (dir ? dir : 1) + n) % n];
         return Request::SettingsChanged;
     }
+    case AMBIENT_OCCLUSION:
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        settings->ao = (settings->ao + (dir ? dir : 1) + 4) % 4;
+        return Request::SettingsChanged;
     case MENU_COLOUR:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->menu_colour = (settings->menu_colour + (dir ? dir : 1) + 3) % 3;
