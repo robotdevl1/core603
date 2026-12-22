@@ -1111,7 +1111,8 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   v0.1.16's recording was byte-equal to v0.1.18's: not the core split.
 - **Others**: Scud Race Plus never set bit 4 in a 4000-frame race (its
   recording byte-equal with either map); Daytona 2 (Battle on the Edge)
-  neither. Test: `core603_tests sample_bank`. Not checked: by ear.
+  neither. Test: `core603_tests sample_bank`. By ear: better (the maintainer,
+  2026-12-22).
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 
