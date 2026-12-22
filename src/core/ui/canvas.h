@@ -44,7 +44,9 @@ public:
     std::vector<Image> pictures;
     // the title picture (title_picture.h), drawn for this window's size (a
     // bigger one is scaled down to what the atlas holds); empty: none. Lay out after.
-    void set_title(std::vector<uint32_t> rgba, int w, int h);
+    // With a light pattern: a split picture over moving water (ArcadeLook::title_split)
+    void set_title(std::vector<uint32_t> rgba, int w, int h, TitleLight light = {}, const TitleWater& water = {});
+    void title_image(float alpha = 1.0f);   // over the whole window, its water at this frame's time
     Image title;
     Image strip;   // the game font's strip (GameFont::strip), at its own pixels
     int title_w() const { return title_sw; }
@@ -149,6 +151,9 @@ private:
     std::vector<Picture> picture_src;
     std::vector<uint32_t> title_src;
     int title_sw = 0, title_sh = 0;
+    TitleLight title_light;    // empty: the title is a whole picture
+    TitleWater title_water;
+    int light_x = -1, light_y = 0;   // the pattern in the atlas, inside its border (texels); -1: not there
     GameFont game_src;   // an 8x16 font with our row added (game_sheet_with_own)
     static constexpr int GAME_SIZES = 3;
     Image game_sheet[GAME_SIZES];

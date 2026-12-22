@@ -40,7 +40,8 @@ const uint32_t ui_frag_spv[] = {
 #define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "vulkan: %s = %d\n", #x, int(r_)); } } while (0)
 
 struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; };
-struct UiPC { float screen[2]; float time; float pad; };
+struct UiPC { float screen[2]; float time; float pad; UiFrame::Water water; };
+static_assert(sizeof(UiPC) == 96 && sizeof(UiPC) <= 128);   // (128: what every device has)
 PFN_vkGetInstanceProcAddr custom_gipa = nullptr;
 }
 
@@ -865,7 +866,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdSetScissor(cmd, 0, 1, &bsc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_ui_bg);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
-        UiPC bpc{{float(settings.width), float(settings.height)}, ui->time, 0};
+        UiPC bpc{{float(settings.width), float(settings.height)}, ui->time, 0, ui->water};
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bpc, &bpc);
         VkDeviceSize bz = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &bz);
@@ -1188,7 +1189,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (ui_n) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on ? pipe_ui_1x : pipe_ui);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
-        UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0};   // the menus laid out at the window's size
+        UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0, ui->water};   // the menus laid out at the window's size
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &zero);
         uint32_t first = 0;

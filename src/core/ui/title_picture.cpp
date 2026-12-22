@@ -98,7 +98,8 @@ bool title_scene_current(const std::string& path) {
 }
 
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba) {
+                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba, TitleLight& light) {
+    light = {};
     if (w < 16 || h < 16 || sheet0.size() != SHEET || sheet1.size() != SHEET) return false;
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
@@ -126,7 +127,9 @@ bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::
         if (look.title_mirror) std::reverse(rgba.begin() + ptrdiff_t(y) * w, rgba.begin() + ptrdiff_t(y + 1) * w);
     }
     for (auto& p : rgba) p |= 0xff000000u;
-    if (look.title_finish) {
+    if (look.title_split) {
+        if (!look.title_split(rgba, w, h, sheet0, sheet1, light)) light = {};
+    } else if (look.title_finish) {
         look.title_finish(rgba, w, h, sheet0, sheet1);
         for (auto& p : rgba) p |= 0xff000000u;
     }

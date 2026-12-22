@@ -358,7 +358,39 @@ is the last polygon's of the model stored just before in VROM, their own
 lower detail level. `Walker::model` now looks for it among the other levels
 of the node's table (`lod`): one that ends exactly where the model starts.
 None: dropped as before, so other games change only where such a level
-exists (Cab603's regress not yet run with it).
+exists (Cab603's regress passes with it, 2026-12-22).
+
+### 2p. Moving water behind a title picture (2026-12-22; `ui/arcade_look.h`, `ui/title_picture.cpp`, `ui/canvas.*`, `video/shaders/ui.frag`)
+
+`ArcadeLook::title_split`, instead of `title_finish`: the game takes a plain
+backdrop out of the drawn title picture. Each pixel's share of it goes in the
+alpha, its colour is left without that share, and a light pattern (a square
+tile that repeats) is cut from the title's sheets. `Canvas::title_image`
+(the one way the title is drawn: title, main menu, `background`) then draws
+mode 4 of `ui.frag`: colour + share x water, the water made each frame from
+`ArcadeLook::title_water` (`TitleWater`: colours, horizon, repeats, squash,
+motion; 0 still) and the menus' clock: a depth gradient, light shafts that
+sway, the pattern overhead in perspective, bent by two slow swells while it
+drifts, and two layers of motes. The pattern and motes go by the share
+cubed, so what is only fogged towards the backdrop does not show them.
+- The parameters are push constants (`UiPC`, 96 of the 128 bytes every
+  device has); the tile lies in the atlas above the title with a texel of
+  itself round it, so it repeats without a seam.
+- Rows near the horizon pass several texels a pixel: four taps along the
+  row's own depth, else they sparkle once they move.
+- `resample` weights colours by alpha: a split picture's colours and shares
+  are scaled apart (windows wider than the atlas's 2048).
+- False from `title_split`, or no hook: the picture as before, mode 0.
+- `--arcade-pieces`' title.png is then the split picture (no water in it):
+  look at the water in the window (`M3_UI_SHOTS`).
+- Cost, an HD 620 at full clock, 1920x1080, MSAA 4: 9.8 ms of GPU a picture
+  against 6.3 still (11.5 before the motes' numbers came of one hash, the
+  powers of multiplications, and near rows of one tap); 60 a second held.
+Checked: core603_tests; Cab603 on this core (no `title_split`): its tests
+and `regress.sh`'s seven races pass (2b-2p with them; the recompiler and
+poll-loop exactness runs not made), its title.png and font.png for the first
+set byte-equal with its build before. Its title.scene is made again once: an
+earlier change (`SceneViewport` bigger), which the header notices.
 
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 

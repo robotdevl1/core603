@@ -24,13 +24,16 @@ struct UiVertex {
     uint32_t color;         // RGBA8 (R in the low byte), interpolated
     float hw, hh, radius, feather; // mode 1: half size, corner radius, edge softness (px)
     float border;           // mode 1: > 0 draws an outline this thick
-    uint32_t mode;          // 0 texture, 1 rounded rectangle, 2 the background
+    uint32_t mode;          // 0 texture, 1 rounded rectangle, 2 the background, 4 the title picture over moving water (u, v: 0..1 on screen; hw..feather: its atlas rectangle)
 };
 struct UiFrame {
     std::vector<UiVertex> verts; // triangles
     float time = 0;
     float background = 0;        // > 0: the animated background under everything, this opaque
     float game_desat = 0;        // the game's picture this much towards grey (0..1: the pause menu)
+    // mode 4's water (ui/arcade_look.h TitleWater, colours 0..1; the fourth:
+    // horizon, tiles, squash, motion); light: the pattern's place and size in the atlas, texels
+    struct Water { float top[4] = {}, deep[4] = {}, shaft[4] = {}, line[4] = {}, light[4] = {}; } water;
     float width = 0, height = 0; // the menus' own size (their pixels mapped onto the picture); 0: the picture's
 };
 

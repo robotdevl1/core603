@@ -15,6 +15,22 @@ namespace ui {
 
 struct GameFont;   // game_font.h
 
+// Moving water behind the title picture (ArcadeLook::title_split): drawn by
+// ui.frag (mode 4) wherever the split picture lets it through. Colours 0..255
+// a channel; seen from below: a light pattern on the surface overhead, in
+// perspective from the picture's top to `horizon` (a fraction of its height).
+struct TitleWater {
+    float top[3] = {}, deep[3] = {};   // the water's own colour at the top and at the bottom
+    float shaft[3] = {};               // added in the light shafts
+    float line[3] = {};                // added on the pattern's bright lines
+    float horizon = 0.45f;
+    float tiles = 2.2f;                // the pattern's repeats across the picture's top
+    float squash = 0.8f;               // its depth against its width
+    float motion = 1.0f;               // how much it moves (0: still)
+};
+// the light pattern: a square tile that repeats (0xAABBGGRR), from the player's own sheets
+struct TitleLight { std::vector<uint32_t> px; int size = 0; };
+
 struct ArcadeLook {
     uint64_t logo_frame = 0;      // the frame after power on (no inputs) its title screen shows the whole logo; 0: none known
     int logo_version = 1;         // how its logo is made: raised when that changes (logo.version; logo.h)
@@ -42,6 +58,13 @@ struct ArcadeLook {
     // 16-bit texels each); empty: none
     std::function<void(std::vector<uint32_t>& rgba, int w, int h, const std::vector<uint16_t>& sheet0,
                        const std::vector<uint16_t>& sheet1)> title_finish;
+    // instead of it, for moving water (title_water) behind the picture: each
+    // pixel's share of water put in its alpha, its colour left without that
+    // share (premultiplied: what is drawn is colour + share x water), and the
+    // light pattern cut from the sheets. False (nothing changed): drawn as it is
+    std::function<bool(std::vector<uint32_t>& rgba, int w, int h, const std::vector<uint16_t>& sheet0,
+                       const std::vector<uint16_t>& sheet1, TitleLight& light)> title_split;
+    TitleWater title_water;
     // a tile-layer logo made the game's own way from the board at logo_frame
     // (rgba 0xAABBGGRR, w x h; false: not on the screen); empty: the
     // core's make_tile_logo (logo.h)

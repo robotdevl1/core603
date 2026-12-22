@@ -1751,7 +1751,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         // renderer's game_desat); the main menu: the title's picture, darker
         // (none yet: the menus' own background)
         if (over_game) c.frame().game_desat = PAUSE_GREY;
-        if (!over_game && c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, 1));
+        if (!over_game && c.title.ok) c.title_image();
         else if (!over_game) c.background();
         c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, over_game ? 0.5f : MAIN_DARK));
         panel_black = over_game ? 0.88f : 0.72f;
@@ -1773,7 +1773,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         // menu, the picture fades and the logo moves to the menu's place
         float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
         const bool arcade = screen == MAIN && arcade_menu(c);   // the picture stays behind the menu, darker
-        if (c.title.ok) c.image(c.title, 0, 0, c.W(), c.H(), Color(1, 1, 1, arcade ? 1.0f : 1 - p));
+        if (c.title.ok) c.title_image(arcade ? 1.0f : 1 - p);
         if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));

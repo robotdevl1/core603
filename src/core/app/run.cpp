@@ -296,10 +296,11 @@ int run(GameModule& module, int argc, char** argv) {
         if (!title_scene || (title_drawn_w == pw && title_drawn_h == ph)) return;   // (the menus' size: the window's)
         title_drawn_w = pw; title_drawn_h = ph;
         std::vector<uint32_t> px;
+        ui::TitleLight light;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px)) return;
+        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px, light)) return;
         title_sheets_used = true;
-        canvas.set_title(std::move(px), pw, ph);
+        canvas.set_title(std::move(px), pw, ph, std::move(light), ui::arcade_look(title_set).title_water);
         layout();
         printf("title picture: %dx%d in %.0f ms\n", pw, ph, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     };
