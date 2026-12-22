@@ -1,5 +1,5 @@
 // The Model 3 sound board: a 68000 (Musashi) with two SCSPs, each with
-// 512 KB of its own RAM, the sound program and 8 MB of sample ROM. The
+// 512 KB of its own RAM, the sound program and 8 to 16 MB of sample ROM. The
 // main board talks to it over a MIDI-rate serial link into SCSP 1.
 // Our code; the board as MAME 0.289's sega/model3.cpp maps it
 // (BSD-3-Clause). TECHNICAL.md 6.
@@ -67,7 +67,7 @@ private:
     std::deque<std::pair<uint64_t, uint8_t>> timed;      // jukebox: bytes sent at a sample time
     int irq_level = 0;
     uint16_t ctrl = 0;
-    uint32_t bank4 = 0x200000, bank5 = 0x600000;   // sample windows (set_ctrl)
+    uint32_t bank = 0;   // the samples' half in the window at 0x800000 (set_ctrl)
     void set_ctrl(uint16_t v);
 };
 

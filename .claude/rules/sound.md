@@ -19,6 +19,8 @@ M3_AUDIO_WAV=out/ui/a.wav M3_UI_SCRIPT=... timeout 20 build/cab603 ...          
   `dsbz80_ports.lua` (the DSBZ80's port writes; compare with `M3_LOG_DSB=1`).
 - The mix (TECHNICAL 6 "The mix"): SCSP at its 18-bit level (DAC mode), the
   sound board halves it, DSB2 / DSBZ80 `MIX = 0.5`: effects 4:1 against MAME's balance.
+- The sample ROM's upper 8 MB: control word bit 4, the whole window (not MAME's bit 5; TECHNICAL 6
+  "The sample ROM's upper half").
 - Judge sound by numbers (rms, key-ons), not by listening through long WAVs.
 - The sound boards run on their own thread, one frame behind the main CPU (TECHNICAL 6 "The sound
   on its own thread"); idle between frames, so touch them only outside `run_frame`.

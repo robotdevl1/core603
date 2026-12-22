@@ -11,6 +11,7 @@
 #include "core/recomp/jit.h"
 #include "core/platform/fs.h"
 #include "core/platform/gpu_driver.h"
+#include "core/sound/sound_board.h"
 #include "miniz.h"
 #include "core/ui/settings.h"
 #include "core/ui/logo.h"
@@ -417,6 +418,34 @@ static void test_fs() {
     CHECK(got == "new");
 }
 
+// ---------------------------------------------------------------- the sound board's sample window
+
+// bit 4 of the control word shows the upper 8 MB of a big sample ROM in the
+// whole window; bit 5 (always set by the games) does nothing to it
+static void test_sample_bank() {
+    for (const int mb : {8, 12, 16}) {
+        const fs::path dir = temp_dir() / ("bank" + std::to_string(mb));
+        fs::create_directories(dir);
+        { std::ofstream f(dir / "snd_prog.bin", std::ios::binary); f << std::string(0x80000, '\0'); }
+        {   // each megabyte filled with its number + 1
+            std::ofstream f(dir / "snd_samples.bin", std::ios::binary);
+            for (int i = 0; i < mb; i++) f << std::string(0x100000, char(i + 1));
+        }
+        m3::SoundBoard s;
+        std::string err;
+        CHECK(s.load(dir.string(), err));
+        for (const uint16_t ctrl : {0x00, 0x20, 0x10, 0x3e}) {
+            s.write16(0x400000, ctrl);
+            const int first = (ctrl & 0x10) && mb > 8 ? 8 : 0;
+            for (int i = 0; i < 8; i++) {
+                const int n = first + i < mb ? first + i + 1 : 0;   // past the ROM: 0
+                CHECK_EQ(int(s.read16(0x800000 + uint32_t(i) * 0x100000)), n * 0x101);
+                CHECK_EQ(int(s.read16(0x8ffffe + uint32_t(i) * 0x100000)), n * 0x101);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- the arcade looks
 
 // no game registered: the core knows no set (core split step 5c1)
@@ -434,6 +463,7 @@ int main(int argc, char** argv) {
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
         {"fs", test_fs},
+        {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},
     });
 }
