@@ -682,6 +682,14 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             uint32_t ci = (h[4] >> 8) & 0x7ff;
             color = rp->polygon_ram[0x400 + ci] & 0xffffff;
         }
+        // word 4 bit 7 ("translator map"): the colour counts in sixteenths, 0x10 the
+        // texture as it is (Supermodel's reading, read only; TECHNICAL 5 "The
+        // translator map's colours"). Past 0x10 it would brighten: held at white here
+        if (h[4] & 0x80) {
+            uint32_t c16 = 0;
+            for (int sh = 0; sh < 24; sh += 8) c16 |= std::min<uint32_t>(255, ((color >> sh) & 0xff) * 16) << sh;
+            color = c16;
+        }
         for (const auto& [model, c] : s.recolour)
             if (addr == model && rp == own_rp) color = c;
         static const uint32_t blue_model = getenv("M3_BLUE_MODEL") ? uint32_t(strtoul(getenv("M3_BLUE_MODEL"), nullptr, 16)) : 0;   // debug: that VROM model drawn blue (untextured parts)

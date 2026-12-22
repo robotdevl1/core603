@@ -789,6 +789,19 @@ yet (stage 7).
   `regress.sh`: five of seven the same, `sb` and `scud_medium` differ in frame
   3000 alone, which is the fade to black (its recording has to be accepted).
 
+#### The translator map's colours
+
+- **Header word 4 bit 7 (the "translator map")**: the polygon's colour counts in
+  sixteenths, 0x10 being the texture as it is, so it is taken times 16 (2026-12-22;
+  `scene.cpp` `model_polys`). Supermodel's reading (read only; our own code); MAME
+  names the bit and leaves it. Without it the faces were drawn at 4% instead of 63%:
+  Emergency Call Ambulance's walls, pillars and bridges in shade were black.
+- One frame of that game: 1743 of 32977 polygons have the bit, all textured, every
+  colour 0x17 or less; no light-coloured polygon has it.
+- A guess left out: 21 of them pass 0x10 (to 0x17) and would brighten the texture; we
+  hold them at white, Supermodel lets them.
+- Cab603's seven races: no picture changed (scudplus the same to the pixel).
+
 #### Translucency layers
 
 - **Translucency layers** (2026-12-08; the maintainer's report after bug 9: the
