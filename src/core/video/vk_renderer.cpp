@@ -41,7 +41,7 @@ const uint32_t ui_frag_spv[] = {
 
 struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; };
 struct UiPC { float screen[2]; float time; float pad; UiFrame::Water water; };
-static_assert(sizeof(UiPC) == 96 && sizeof(UiPC) <= 128);   // (128: what every device has)
+static_assert(sizeof(UiPC) == 128 && sizeof(UiPC) <= 128);   // (128: what every device has)
 PFN_vkGetInstanceProcAddr custom_gipa = nullptr;
 }
 
@@ -390,12 +390,14 @@ bool VkRenderer::create_pipelines(std::string& err) {
 bool VkRenderer::create_ui_pipeline(std::string& err) {
   if (!ui_layout) {   // once; the pipelines again when the sample count changes
     ui_atlas = make_image(ATLAS_W, ATLAS_H, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    VkDescriptorSetLayoutBinding b{};
-    b.binding = 0; b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b.descriptorCount = 1; b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutBinding b[2]{};   // the atlas (or the background's picture), the title's layers
+    for (uint32_t i = 0; i < 2; i++) {
+        b[i].binding = i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount = 1; dl.pBindings = &b;
+    dl.bindingCount = 2; dl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dl, nullptr, &ui_dsl);
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 2; dp.poolSizeCount = 1; dp.pPoolSizes = &ps;
     vkCreateDescriptorPool(dev, &dp, nullptr, &ui_dpool);
@@ -407,6 +409,7 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = ui_dset; w.dstBinding = 0; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
     vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    set_ui_title({0}, 1, 1, 1);   // (one clear texel until a game has one: the sets are whole)
 
     VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(UiPC)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -482,6 +485,24 @@ void VkRenderer::set_ui_atlas(const uint32_t* rgba, int w, int h) {
     pending_atlas.assign(rgba, rgba + size_t(w) * h);
     atlas_w = w; atlas_h = h;
     atlas_dirty = true;
+}
+
+void VkRenderer::set_ui_title(std::vector<uint32_t> rgba, int w, int h, int layers) {
+    if (w <= 0 || h <= 0 || layers <= 0 || rgba.size() != size_t(w) * h * layers) return;
+    pending_title = std::move(rgba);
+    title_w = w; title_h = h; title_layers = layers;
+    title_dirty = true;
+}
+
+void VkRenderer::write_title_sets() {
+    VkDescriptorImageInfo ii{sampler_linear, ui_title.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet w[2]{};
+    for (int i = 0; i < 2; i++) {
+        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[i].dstSet = i ? bg_dset : ui_dset; w[i].dstBinding = 1; w[i].descriptorCount = 1;
+        w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii;
+    }
+    vkUpdateDescriptorSets(dev, 2, w, 0, nullptr);
 }
 
 void VkRenderer::create_targets() {
@@ -698,7 +719,14 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkDeviceSize sheet_bytes = game && (any_tex || !sheets_ready || graft) ? sheet_layers * 2048ull * 1024 * 2 : 0;
     VkDeviceSize layer_bytes = game && layers_dirty ? 2ull * layer_w * 384 * 4 : 0;
     VkDeviceSize atlas_bytes = atlas_dirty ? VkDeviceSize(atlas_w) * atlas_h * 4 : 0;
-    ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    VkDeviceSize title_bytes = title_dirty ? pending_title.size() * 4 : 0;   // (after the fence: nothing in flight uses the old one)
+    if (title_bytes) {
+        free_image(ui_title);
+        ui_title = make_image(uint32_t(title_w), uint32_t(title_h), uint32_t(std::max(title_layers, 2)), VK_FORMAT_R8G8B8A8_UNORM,
+                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        write_title_sets();
+    }
+    ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + title_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     uint8_t* sp = static_cast<uint8_t*>(staging.map);
     if (sheet_bytes) {
         gt.sheet_uploads++;
@@ -715,6 +743,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         memcpy(sp + sheet_bytes + size_t(layer_w) * 384 * 4, pending_above.data(), size_t(layer_w) * 384 * 4);
     }
     if (atlas_bytes) memcpy(sp + sheet_bytes + layer_bytes, pending_atlas.data(), size_t(atlas_bytes));
+    if (title_bytes) memcpy(sp + sheet_bytes + layer_bytes + atlas_bytes, pending_title.data(), size_t(title_bytes));
     // vertices: opaque then alpha (the alpha triangles reversed: drawn last to first, as MAME)
     size_t nv = scene.opaque.size() + scene.alpha.size();
     ensure_buffer(vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -835,6 +864,20 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         atlas_dirty = false;
         atlas_ready = true;
+    }
+    if (title_bytes) {
+        const uint32_t n = uint32_t(std::max(title_layers, 2));
+        barrier(cmd, ui_title.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, n);
+        VkBufferImageCopy c{};
+        c.bufferOffset = sheet_bytes + layer_bytes + atlas_bytes;
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, uint32_t(title_layers)};
+        c.imageExtent = {uint32_t(title_w), uint32_t(title_h), 1};
+        vkCmdCopyBufferToImage(cmd, staging.buf, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        barrier(cmd, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, n);
+        title_dirty = false;
+        pending_title = {};
     }
     if (!atlas_ready) {
         barrier(cmd, ui_atlas.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1392,6 +1435,7 @@ void VkRenderer::shutdown() {
     for (auto& im : layer_img) free_image(im);
     free_buffer(staging); free_buffer(vertices); free_buffer(lights); free_buffer(readback); free_buffer(ui_vertices);
     free_image(ui_atlas);
+    free_image(ui_title);
     destroy_pass_pipelines();
     destroy_bloom();
     destroy_water();

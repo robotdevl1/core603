@@ -132,12 +132,44 @@ void Canvas::set_pictures(std::vector<Picture> p) {
     atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
 }
 
-void Canvas::set_title(std::vector<uint32_t> rgba, int w, int h, TitleLight light, const TitleWater& water) {
+void Canvas::set_title(std::vector<uint32_t> rgba, int w, int h, TitleLight light, const TitleWater& water, int layers) {
     title_light = std::move(light); title_water = water;
-    if (title_light.size <= 0 || title_light.px.size() != size_t(title_light.size) * title_light.size) title_light = {};
-    title_src = std::move(rgba); title_sw = w; title_sh = h;
-    if (title_src.empty()) title_sw = title_sh = 0;
+    title_layers = std::clamp(layers, 1, TitleWater::LAYERS);
+    const size_t px = size_t(w) * h;
+    if (title_light.size <= 0 || title_light.px.size() != size_t(title_light.size) * title_light.size || rgba.size() != px * title_layers) title_light = {};
+    title_split = {}; title_split_new = false;
+    if (title_light.size > 0) {   // a texture of its own (take_title), at the window's size, up to SPLIT_W wide
+        const int dw = std::min(w, SPLIT_W), dh = std::max(1, int(std::lround(double(dw) * h / w)));
+        if (dw != w) {
+            // (its alpha is its water, not how opaque it is: scaled apart from the colours)
+            std::vector<uint32_t> all;
+            for (int l = 0; l < title_layers; l++) {
+                const uint32_t* src = &rgba[px * l];
+                std::vector<uint32_t> part(src, src + px);
+                for (auto& p : part) p |= 0xff000000u;
+                std::vector<uint32_t> img = resample(part, w, h, dw, dh);
+                for (size_t i = 0; i < px; i++) part[i] = 0xff000000u | src[i] >> 24;
+                part = resample(part, w, h, dw, dh);
+                for (size_t i = 0; i < img.size(); i++) img[i] = (img[i] & 0xffffffu) | part[i] << 24;
+                all.insert(all.end(), img.begin(), img.end());
+            }
+            rgba = std::move(all);
+        }
+        title_split = std::move(rgba); title_split_new = true;
+        title_sw = dw; title_sh = dh;
+        title_src = {};
+    } else {
+        title_src = std::move(rgba); title_sw = w; title_sh = h;
+        if (title_src.empty()) title_sw = title_sh = 0;
+    }
     atlas_stale = true;   // a new atlas at the next layout (the scale kept: what is laid out meanwhile keeps its size)
+}
+
+bool Canvas::take_title(std::vector<uint32_t>& rgba, int& w, int& h, int& layers) {
+    if (!title_split_new) return false;
+    rgba = std::move(title_split); title_split = {}; title_split_new = false;
+    w = title_sw; h = title_sh; layers = title_layers;
+    return true;
 }
 
 void Canvas::set_game_font(GameFont f) {
@@ -481,32 +513,23 @@ bool Canvas::layout(int w, int h) {
     // the title picture: made for this window's size; scaled down when wider than the atlas or than the rows left
     title = Image{};
     light_x = -1;
-    if (!title_src.empty()) {
-        // moving water's light pattern first, a texel of itself wrapped round it (it repeats)
-        const int n = title_light.size;
-        if (n > 0 && n + 2 <= AW && used + n + 3 <= ATLAS_H) {
+    if (const int n = title_light.size; n > 0) {
+        // split: its layers in a texture of their own; here the water's light
+        // pattern, a texel of itself wrapped round it (it repeats)
+        title = Image{0, 0, 1, 1, title_sw, title_sh, true};
+        if (n + 2 <= AW && used + n + 3 <= ATLAS_H) {
             for (int y = -1; y <= n; y++)
                 for (int x = -1; x <= n; x++)
                     atlas_px[size_t(used + 1 + y) * AW + size_t(1 + x)] = title_light.px[size_t((y + n) % n) * n + size_t((x + n) % n)];
             light_x = 1; light_y = used + 1;
             used += n + 3;
         }
+    } else if (!title_src.empty()) {
         int dw = std::min(title_sw, AW), dh = int(std::lround(double(dw) * title_sh / title_sw));
         const int left = ATLAS_H - used - 1;
         if (dh > left) { dh = left; dw = int(std::lround(double(dh) * title_sw / title_sh)); }
         if (dw >= 64 && dh >= 36) {
-            std::vector<uint32_t> img = title_src;
-            if (dw != title_sw || dh != title_sh) {
-                // (a split picture's alpha is its water, not how opaque it is: scaled apart from the colours)
-                std::vector<uint32_t> part = title_src;
-                for (auto& p : part) p |= 0xff000000u;
-                img = resample(part, title_sw, title_sh, dw, dh);
-                if (n > 0) {
-                    for (size_t i = 0; i < part.size(); i++) part[i] = 0xff000000u | title_src[i] >> 24;
-                    part = resample(part, title_sw, title_sh, dw, dh);
-                    for (size_t i = 0; i < img.size(); i++) img[i] = (img[i] & 0xffffffu) | part[i] << 24;
-                }
-            }
+            std::vector<uint32_t> img = dw == title_sw && dh == title_sh ? title_src : resample(title_src, title_sw, title_sh, dw, dh);
             for (int y = 0; y < dh; y++) memcpy(&atlas_px[size_t(used + y) * AW], &img[size_t(y) * dw], size_t(dw) * 4);
             // at the window's size: texel for pixel (whole edges); scaled: half a texel in, so no neighbour bleeds in
             const float in = dw == title_sw ? 0.0f : 0.5f;
@@ -591,8 +614,9 @@ void Canvas::title_image(float alpha) {
     for (int i = 0; i < 3; i++) { w.top[i] = t.top[i] / 255; w.deep[i] = t.deep[i] / 255; w.shaft[i] = t.shaft[i] / 255; w.line[i] = t.line[i] / 255; }
     w.top[3] = t.horizon; w.deep[3] = t.tiles; w.shaft[3] = t.squash; w.line[3] = t.motion;
     w.light[0] = float(light_x); w.light[1] = float(light_y); w.light[2] = light_x < 0 ? 0.0f : float(title_light.size);
-    // uv: the place in the window; the shape: the picture's place in the atlas
-    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, alpha), 4, title.u0, title.v0, title.u1, title.v1);
+    for (int i = 0; i < 4; i++) { w.ripple[i] = i < title_layers ? t.ripple[i] * 1e-3f : 0.0f; w.sway[i] = i < title_layers ? t.sway[i] * 1e-3f : 0.0f; }
+    // uv: the place in the window; the border: its layers
+    quad(0, 0, W(), H(), 0, 0, 1, 1, Color(1, 1, 1, alpha), 4, 0, 0, 0, 0, float(title_layers));
 }
 
 void Canvas::background(float alpha) {

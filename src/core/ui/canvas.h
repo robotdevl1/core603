@@ -44,8 +44,11 @@ public:
     std::vector<Image> pictures;
     // the title picture (title_picture.h), drawn for this window's size (a
     // bigger one is scaled down to what the atlas holds); empty: none. Lay out after.
+    // layers: that many pictures w x h, one under the other, front to back.
     // With a light pattern: a split picture over moving water (ArcadeLook::title_split)
-    void set_title(std::vector<uint32_t> rgba, int w, int h, TitleLight light = {}, const TitleWater& water = {});
+    void set_title(std::vector<uint32_t> rgba, int w, int h, TitleLight light = {}, const TitleWater& water = {}, int layers = 1);
+    // the split picture for the renderer (set_ui_title), once each time it is new
+    bool take_title(std::vector<uint32_t>& rgba, int& w, int& h, int& layers);
     void title_image(float alpha = 1.0f);   // over the whole window, its water at this frame's time
     Image title;
     Image strip;   // the game font's strip (GameFont::strip), at its own pixels
@@ -153,6 +156,10 @@ private:
     int title_sw = 0, title_sh = 0;
     TitleLight title_light;    // empty: the title is a whole picture
     TitleWater title_water;
+    int title_layers = 1;
+    static constexpr int SPLIT_W = 2560;   // (three layers: 44 MB at 16:9)
+    std::vector<uint32_t> title_split;
+    bool title_split_new = false;
     int light_x = -1, light_y = 0;   // the pattern in the atlas, inside its border (texels); -1: not there
     GameFont game_src;   // an 8x16 font with our row added (game_sheet_with_own)
     static constexpr int GAME_SIZES = 3;

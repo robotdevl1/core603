@@ -1,6 +1,6 @@
 #version 450
 // The front end's 2D: positions in pixels, converted to clip space here.
-layout(push_constant) uniform PC { vec2 screen; float time; float pad; vec4 w_top, w_deep, w_shaft, w_line, w_light; } pc;
+layout(push_constant) uniform PC { vec2 screen; float time; float pad; vec4 w_top, w_deep, w_shaft, w_line, w_light, w_ripple, w_sway; } pc;
 layout(location = 0) in vec2 in_pos;
 layout(location = 1) in vec2 in_uv;
 layout(location = 2) in vec4 in_color;

@@ -373,19 +373,32 @@ motion; 0 still) and the menus' clock: a depth gradient, light shafts that
 sway, the pattern overhead in perspective, bent by two slow swells while it
 drifts, and two layers of motes. The pattern and motes go by the share
 cubed, so what is only fogged towards the backdrop does not show them.
-- The parameters are push constants (`UiPC`, 96 of the 128 bytes every
-  device has); the tile lies in the atlas above the title with a texel of
-  itself round it, so it repeats without a seam.
+- **Layers** (`ArcadeLook::title_layer`, `title_layers` up to 4): the title's
+  frame is drawn once a layer, the back one first, and each is split; mode 4
+  lays them front to back over the water, each displaced by its own slow
+  waves (`TitleWater::ripple`, and `sway`, which grows with the square of the
+  height: what is rooted in the ground). Each layer runs at its own pace, so
+  they are never in step. In a layer's scene the models in front of it are
+  left out (what they hide is drawn: no hole when they move apart); those
+  behind it are painted in the backdrop's flat colour, unlit and unfogged, so
+  where they are nearer they still hide it (a reed behind a rock).
+- The layers have a texture of their own (`VkRenderer::set_ui_title`, a 2D
+  array at the window's size, up to 2560 wide; the UI sets' binding 1): in
+  the atlas three at 1080 lines did not fit beside the fonts and came out at
+  1175x661. The parameters are push constants (`UiPC`, all the 128 bytes
+  every device has: no room for more); the light's tile lies in the atlas
+  with a texel of itself round it, so it repeats without a seam.
 - Rows near the horizon pass several texels a pixel: four taps along the
   row's own depth, else they sparkle once they move.
 - `resample` weights colours by alpha: a split picture's colours and shares
-  are scaled apart (windows wider than the atlas's 2048).
+  are scaled apart (windows wider than 2560).
 - False from `title_split`, or no hook: the picture as before, mode 0.
 - `--arcade-pieces`' title.png is then the split picture (no water in it):
   look at the water in the window (`M3_UI_SHOTS`).
 - Cost, an HD 620 at full clock, 1920x1080, MSAA 4: 9.8 ms of GPU a picture
   against 6.3 still (11.5 before the motes' numbers came of one hash, the
   powers of multiplications, and near rows of one tap); 60 a second held.
+  Three layers: 9.4 ms; made again for a new window size in ~550 ms.
 Checked: core603_tests; Cab603 on this core (no `title_split`): its tests
 and `regress.sh`'s seven races pass (2b-2p with them; the recompiler and
 poll-loop exactness runs not made), its title.png and font.png for the first

@@ -2,8 +2,9 @@
 // The front end's 2D: textured quads (text, the logo), rounded rectangles
 // with soft edges (panels, shadows, outlines) and the animated background:
 // a speedway at dusk drawn from noise. Our own art, made here.
-layout(push_constant) uniform PC { vec2 screen; float time; float pad; vec4 w_top, w_deep, w_shaft, w_line, w_light; } pc;
+layout(push_constant) uniform PC { vec2 screen; float time; float pad; vec4 w_top, w_deep, w_shaft, w_line, w_light, w_ripple, w_sway; } pc;
 layout(set = 0, binding = 0) uniform sampler2D atlas;
+layout(set = 0, binding = 1) uniform sampler2DArray title;   // the title picture's layers, front to back
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 color;
 layout(location = 2) flat in vec4 shape;
@@ -196,6 +197,22 @@ vec3 title_water(vec2 p, float share) {   // p: 0..1 on the picture, y down
     return c + (hash12(gl_FragCoord.xy) - 0.5) / 255.0;   // (no bands in the gradient)
 }
 
+// one of the picture's layers, seen through moving water: each in its own time
+vec4 title_layer(vec2 p, int i) {
+    float ripple = pc.w_ripple[i] * pc.w_line.w, sway = pc.w_sway[i] * pc.w_line.w;
+    if (ripple + sway > 0.0) {
+        float aspect = pc.screen.x / pc.screen.y, k = float(i), t = pc.time * (1.0 + 0.17 * k);
+        vec2 h = vec2(p.x * aspect, p.y);
+        vec2 d = vec2(sin(h.y * 19.0 + h.x * 4.0 + 1.31 * t + 2.1 * k) + 0.5 * sin(h.y * 41.0 - h.x * 9.0 - 1.87 * t + 4.4 * k),
+                      0.7 * sin(h.x * 15.0 - h.y * 5.0 + 1.07 * t + 3.7 * k)) * ripple;
+        float up = clamp(1.0 - p.y, 0.0, 1.0);
+        d.x += sway * up * up * (sin(0.83 * t + h.x * 5.0 + 1.3 * k) + 0.4 * sin(1.57 * t - h.x * 11.0));
+        p += vec2(d.x / aspect, d.y);
+    }
+    vec2 e = 0.5 / vec2(textureSize(title, 0).xy);
+    return textureLod(title, vec3(clamp(p, e, 1.0 - e), float(i)), 0.0);
+}
+
 float round_box(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -214,9 +231,15 @@ void main() {
         float a = 1.0 - smoothstep(-f, f, d);
         out_color = vec4(color.rgb, color.a * a);
     } else if (mode == 4u) {   // a split picture: its own colour, and its share of water
-        vec4 pic = textureLod(atlas, mix(shape.xy, shape.zw, uv), 0.0);
-        vec3 c = pic.rgb;
-        if (pic.a > 0.0) c += pic.a * title_water(uv, pic.a);
+        const int layers = int(border + 0.5);
+        vec3 c = vec3(0.0);
+        float left = 1.0;   // the share still to be filled by what is behind
+        for (int i = 0; i < layers && left > 0.002; i++) {
+            vec4 pic = title_layer(uv, i);
+            c += left * pic.rgb;
+            left *= pic.a;
+        }
+        if (left > 0.002) c += left * title_water(uv, left);
         out_color = vec4(clamp(c, 0.0, 1.0), color.a);
     } else {
         out_color = vec4(background(uv), 1.0) * color;

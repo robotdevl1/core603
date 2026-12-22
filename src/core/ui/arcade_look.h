@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace m3 { class Model3; }
+namespace m3 { class Model3; struct SceneVertex; }
 
 namespace ui {
 
@@ -27,6 +27,12 @@ struct TitleWater {
     float tiles = 2.2f;                // the pattern's repeats across the picture's top
     float squash = 0.8f;               // its depth against its width
     float motion = 1.0f;               // how much it moves (0: still)
+    // the picture's own layers (ArcadeLook::title_layer; front to back) seen
+    // through moving water, each out of step with the others, in thousandths
+    // of the picture's height: ripple, a small wobble all over; sway, sideways,
+    // none at the bottom and all of it at the top (what grows from the ground)
+    static constexpr int LAYERS = 4;
+    float ripple[LAYERS] = {}, sway[LAYERS] = {};
 };
 // the light pattern: a square tile that repeats (0xAABBGGRR), from the player's own sheets
 struct TitleLight { std::vector<uint32_t> px; int size = 0; };
@@ -65,6 +71,12 @@ struct ArcadeLook {
     std::function<bool(std::vector<uint32_t>& rgba, int w, int h, const std::vector<uint16_t>& sheet0,
                        const std::vector<uint16_t>& sheet1, TitleLight& light)> title_split;
     TitleWater title_water;
+    // with title_split: the title drawn as title_layers pictures (2 to
+    // TitleWater::LAYERS) that move apart. Which one a model is in, by its
+    // first vertex (view space): 0 the front one, ... title_layers - 1 the
+    // back one; -1 the plain backdrop (in all of them). 0 layers: one picture
+    int title_layers = 0;
+    std::function<int(const m3::SceneVertex& first)> title_layer;
     // a tile-layer logo made the game's own way from the board at logo_frame
     // (rgba 0xAABBGGRR, w x h; false: not on the screen); empty: the
     // core's make_tile_logo (logo.h)

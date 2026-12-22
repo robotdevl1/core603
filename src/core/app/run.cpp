@@ -289,6 +289,9 @@ int run(GameModule& module, int argc, char** argv) {
     };
     auto layout = [&]() {
         if (canvas.layout(pw, ph)) gpu.set_ui_atlas(canvas.atlas().data(), canvas.atlas_w(), canvas.atlas_h());
+        std::vector<uint32_t> px;
+        int w = 0, h = 0, layers = 0;
+        if (canvas.take_title(px, w, h, layers)) gpu.set_ui_title(std::move(px), w, h, layers);
     };
     // the title picture drawn again for the window's size (the menus only:
     // ~60-150 ms on an HD 620); the game's sheets go again with its next frame
@@ -297,10 +300,11 @@ int run(GameModule& module, int argc, char** argv) {
         title_drawn_w = pw; title_drawn_h = ph;
         std::vector<uint32_t> px;
         ui::TitleLight light;
+        int layers = 1;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px, light)) return;
+        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px, light, layers)) return;
         title_sheets_used = true;
-        canvas.set_title(std::move(px), pw, ph, std::move(light), ui::arcade_look(title_set).title_water);
+        canvas.set_title(std::move(px), pw, ph, std::move(light), ui::arcade_look(title_set).title_water, layers);
         layout();
         printf("title picture: %dx%d in %.0f ms\n", pw, ph, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     };
