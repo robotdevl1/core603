@@ -152,10 +152,12 @@ void VkRenderer::end_rendering(VkCommandBuffer cb) {
 
 // the format of one of our attachment views (they are few: looked up by view)
 VkFormat VkRenderer::view_format(VkImageView v) const {
-    if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == hud_ms.view) return COLOR_FMT;
+    if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == hud_ms.view) return color_fmt();
     if (v == glow.view || v == glow_ms.view) return glow_fmt();
     if (v == ao_img[0].view) return AO_DIST_FMT;
     if (v == ao_img[1].view || v == ao_img[2].view) return AO_FMT;
+    for (VkImageView s : sc_views) if (v == s) return sc_format;
+    if (v == hdr_test_view) return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     return BLOOM_FMT;   // the bloom levels
 }
 

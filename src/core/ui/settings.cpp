@@ -38,6 +38,8 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
         else if (!strcmp(key, "scale_3d")) scale_3d = nearest_scale_3d(v);
         else if (!strcmp(key, "ambient_occlusion")) ao = std::clamp(v, 0, 3);
+        else if (!strcmp(key, "hdr")) hdr = v != 0;
+        else if (!strcmp(key, "hdr_white")) hdr_white = nearest_hdr_white(v);
         else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
@@ -66,6 +68,12 @@ int Settings::nearest_scale_3d(int percent) {
     return best;
 }
 
+int Settings::nearest_hdr_white(int nits) {
+    int best = HDR_WHITES[0];
+    for (int n : HDR_WHITES) if (std::abs(n - nits) < std::abs(best - nits)) best = n;
+    return best;
+}
+
 bool Settings::save(const std::string& path, const GameLines* game) const {
     FILE* f = fopen(path.c_str(), "w");
     if (!f) return false;
@@ -75,6 +83,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# the 3D's own resolution, percent of the picture's (50, 67, 75, 85, 100, 125, 150, 200); the HUD and the menus always at 100\nscale_3d = %d\n", scale_3d);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
     fprintf(f, "# soft shade where little light gets in (under the cars, along the walls): 0 off (the arcade's), 1 low, 2 medium, 3 high\nambient_occlusion = %d\n", ao);
+    fprintf(f, "# 1 HDR where the screen offers it (lamps and glints brighter than white), 0 none; the brightness of white then, in nits (100, 150, 200, 250, 300 or 400)\nhdr = %d\nhdr_white = %d\n", hdr, hdr_white);
 #ifdef __ANDROID__
     fprintf(f, "# a Vulkan driver installed in the app's drivers/ folder (its folder's name; Adreno only), empty the phone's own\ngpu_driver = %s\n", gpu_driver.c_str());
 #endif

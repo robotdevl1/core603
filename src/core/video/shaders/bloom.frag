@@ -27,7 +27,7 @@ void main() {
         c = vec3(0.0);
         for (int i = 0; i < 4; i++) {
             vec2 uv = i_uv + vec2((i & 1) != 0 ? 1.0 : -1.0, (i & 2) != 0 ? 1.0 : -1.0) * pc.texel;   // (texel: the picture's)
-            c += texture(src, uv).rgb * texture(glow, uv).r;
+            c += min(texture(src, uv).rgb, 1.0) * texture(glow, uv).r;   // (HDR's picture goes past 1: the glow as without it)
         }
         c *= 0.25;
     } else if (pc.mode == 1u) {

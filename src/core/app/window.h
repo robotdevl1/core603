@@ -37,6 +37,7 @@ public:
     bool have_native_window() const;
     // Android: drivers/trying removed once the new driver has drawn a while
     void driver_drew(double now);
+    bool screen_hdr() const;   // the screen is in HDR mode, as far as SDL can say
     void close();
 private:
     VkSurfaceKHR make_surface();

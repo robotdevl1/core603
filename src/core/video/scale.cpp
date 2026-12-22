@@ -90,7 +90,7 @@ bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: 
         VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dys{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
         dys.dynamicStateCount = 2; dys.pDynamicStates = dyn;
-        const VkFormat fmt = COLOR_FMT;
+        const VkFormat fmt = color_fmt();
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         ri.colorAttachmentCount = 1; ri.pColorAttachmentFormats = &fmt;
         ri.depthAttachmentFormat = hud ? DEPTH_FMT : VK_FORMAT_UNDEFINED;
@@ -116,7 +116,7 @@ void VkRenderer::create_scale_targets() {
     const uint32_t W = uint32_t(settings.width), H = uint32_t(settings.height);
     hud_depth = make_image(W, H, 1, DEPTH_FMT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
-        hud_ms = make_image(W, H, 1, COLOR_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
+        hud_ms = make_image(W, H, 1, color_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
     const VkDescriptorImageInfo pic{sampler_linear, color_3d.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                 glo{sampler_linear, bloom_lv[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet w[4]{};

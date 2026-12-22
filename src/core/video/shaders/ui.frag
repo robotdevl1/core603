@@ -244,4 +244,5 @@ void main() {
     } else {
         out_color = vec4(background(uv), 1.0) * color;
     }
+    out_color = clamp(out_color, 0.0, 1.0);   // never past white (HDR's target would hold it)
 }

@@ -22,7 +22,10 @@ struct BloomPC { float texel[2]; float strength; uint32_t mode; };
 }
 
 bool VkRenderer::create_bloom_pipelines(std::string& err) {
-    if (pipe_bloom) return true;   // the chain's pipelines do not depend on the sample count: once
+    // the chain's pipelines do not depend on the sample count: once; the last, onto
+    // the picture, again with its format (destroy_pass_pipelines)
+    if (pipe_bloom && pipe_bloom_comp) return true;
+  if (!bloom_layout) {
     VkDescriptorSetLayoutBinding b[2]{};
     for (int i = 0; i < 2; i++) {
         b[i].binding = uint32_t(i); b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -48,6 +51,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount = 1; pl.pSetLayouts = &bloom_dsl; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;
     vkCreatePipelineLayout(dev, &pl, nullptr, &bloom_layout);
+  }
 
     auto module = [&](const uint32_t* code, size_t bytes) {
         VkShaderModuleCreateInfo c{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -95,7 +99,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
         gp.layout = bloom_layout;
         return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
-    bool ok = build(BLOOM_FMT, false, pipe_bloom) && build(BLOOM_FMT, true, pipe_bloom_add) && build(COLOR_FMT, true, pipe_bloom_comp);
+    bool ok = (pipe_bloom || (build(BLOOM_FMT, false, pipe_bloom) && build(BLOOM_FMT, true, pipe_bloom_add))) && build(color_fmt(), true, pipe_bloom_comp);
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
     if (!ok) err = "Vulkan: bloom's pipelines could not be created";

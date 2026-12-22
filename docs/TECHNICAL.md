@@ -1617,6 +1617,47 @@ HD 620 laptop, a window of 960x540, 4x MSAA, bloom, smooth motion, Cab603's PE r
   write-after-write hazards, so it does look across frames.
 - Not checked: the water pass with two frames (no game here uses it), a phone, a lost surface.
 
+### 5m. HDR output (2026-12-22; `video/hdr.cpp`, `shaders/hdr.frag`, Settings > HDR)
+
+#### What it is
+
+Lamps, flames, bright skies and the sun's glints brighter than the HUD's white, on a screen that takes HDR10.
+Off by default; off, nothing changed (formats, pictures).
+
+- `hdr_on`: the picture's targets are 16-bit floats (`color_fmt()`, all that were `COLOR_FMT`), so what goes past 1 is kept.
+- `sc_hdr`: the swapchain is 10-bit `HDR10_ST2084` (`VK_EXT_swapchain_colorspace`, asked for with a window), and `present`
+  draws `hdr.frag` in place of the blit: gamma 2.2 to linear, 1.0 = `hdr_white` nits (200), from there a soft
+  shoulder to 1000 nits by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
+  is sent where there is one. `hdr10_code` is the same sum on the CPU.
+- `present` compares `sc_hdr` with what is asked and makes the swapchain again; a plain picture made on the way (the
+  title's, `rs.hdr = false`) does not.
+
+#### What goes past white
+
+- Self-lit polygons, by bloom's own glow measure (`model.frag` `g`): times 1 + 0.35 g (`M3_HDR_BOOST`), before the fog.
+- Highlights, uncapped light and bloom's sum: what 8 bits cut off at 1 is simply kept. Nothing over 2.5 (`opt.w`).
+- The HUD's 3D (priority 3 and up) stops at 1 and is not raised (the dial and the map's arrow shone at first); the tile layers
+  and the menus stop at 1 too. Bloom's prefilter reads the picture held to 1: the glow as without HDR.
+- **White paint on a road is self-lit in these games**, no different from a lamp to us: at 0.6 the dome's chequered
+  line glared, so 0.35. Past white in five frames (PE twice, Scud's night and MEDIUM, the dome's line): 5-10%, the dome's 21%.
+- Alpha is held to 1 in the shader: a float target does not, and blending needs it.
+
+#### Who offers it
+
+A surface that lists HDR10 does not mean an HDR screen: this laptop's Wayland desktop lists it on a plain one and turns the
+picture back. `Window::screen_hdr` asks SDL on Wayland and Windows; on X11 (gamescope) SDL knows nothing, so the surface's word is taken.
+
+#### Checked
+
+- HDR off against the build before, 992x768, three set-ups (plain, 1.1 path, 3D at 67% with ambient occlusion): PE twice and one more
+  byte-equal. Two Scud frames drawn with PE's data differ from run to run, in both builds, among the same few pictures.
+- `M3_HDR=1 M3_HDR_BOOST=0` against 8 bits: a level or two (blending rounds no more), more only on highlights under glass.
+- `M3_HDR_CHECK=1`: the pass into a 10-bit image against `hdr10_code`: 1 code of 1023 apart at most, both Vulkan paths.
+- The validation layer with synchronization checks: only the known unused glow output. The HDR10 swapchain itself run in the window
+  here (`M3_HDR=1`, `hdr = 1`), on a plain screen: **not seen on an HDR screen yet**.
+- Cost on the HD 620 at 1080p, 4x MSAA, bloom: 27.5 to 30.1 ms (opaque +1.1, bloom +1.2), without the last pass. SER8 not timed.
+- Known limit: an anti-aliased edge against something far past white looks harder (the average is taken before the curve).
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

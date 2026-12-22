@@ -72,6 +72,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
         {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
+        {"HDR", "Lamps, flames, bright skies and the sun's glints shine brighter than the white of the dials and the text. For a screen in HDR mode.", TOGGLE, HDR},
+        {"HDR white", "How bright white is, in nits: the dials, the text and the menus, and the picture with them. Around 200 suits most rooms.", CHOICE, HDR_WHITE},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
         {"Sound", "", SECTION, NONE},
@@ -164,7 +166,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         return pause_dyn;
     case SETTINGS: {
         const std::string key = game + '\x01' + std::to_string(rows ? rows->rows_key(game, games) : -1) + '\x01' + std::to_string(int(drivers.shown))
-            + '\x01' + drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver;
+            + '\x01' + drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver + '\x01' + (hdr_offered ? settings->hdr ? "2" : "1" : "0");
         if (key == settings_key && !settings_dyn.empty()) return settings_dyn;
         settings_key = key;
         std::vector<Item> v;
@@ -172,7 +174,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         settings_dyn.clear();
         const std::string& news = drivers.status;   // in place of the help: the hints have two lines
         for (const Item& i : v) {
-            const bool hide = i.id == MENU_COLOUR && arcade_look(game).menu_edge;   // the game's own colours
+            const bool hide = (i.id == MENU_COLOUR && arcade_look(game).menu_edge)   // the game's own colours
+                || (i.id == HDR && !hdr_offered) || (i.id == HDR_WHITE && !(hdr_offered && settings->hdr));
             if (!hide) settings_dyn.push_back(i);
             if (i.id != MENU_COLOUR || !drivers.shown) continue;   // the last of Display's rows
             settings_dyn.push_back({"GPU driver", (news.empty() ? "Adreno and Mali GPUs: a Vulkan driver of your own (Turnip on Adreno, PanVK on Mali), used from the app's next start." : news)
@@ -433,6 +436,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     }
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
+    case HDR_WHITE: return std::to_string(settings->hdr_white) + " nits";
     case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
@@ -463,6 +467,7 @@ bool FrontEnd::toggle_value(const Item& it) const {
     case SHOW_FPS: return settings->show_fps;
     case SMOOTH: return settings->smooth;
     case BLOOM: return settings->bloom;
+    case HDR: return settings->hdr;
     case PAD_RUMBLE: return settings->pad_rumble;
     case FORCE_REVERSE: return settings->force_reverse;
     default: return false;
@@ -549,6 +554,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case SHOW_FPS: settings->show_fps = !settings->show_fps; return Request::SettingsChanged;
     case SMOOTH: settings->smooth = !settings->smooth; return Request::SettingsChanged;
     case BLOOM: settings->bloom = !settings->bloom; return Request::SettingsChanged;
+    case HDR: settings->hdr = !settings->hdr; return Request::SettingsChanged;
     case WHEEL_DEAD: case STICK_DEAD: case WHEEL_RANGE: {
         static const int dead_steps[] = {0, 2, 5, 10, 15, 20, 25, 30};
         static const int range_steps[] = {20, 25, 30, 40, 50, 60, 70, 80, 90, 100};
@@ -605,6 +611,13 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         const int i = int(std::find(std::begin(Settings::SCALES_3D), std::end(Settings::SCALES_3D), settings->scale_3d) - std::begin(Settings::SCALES_3D));
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->scale_3d = Settings::SCALES_3D[(i + (dir ? dir : 1) + n) % n];
+        return Request::SettingsChanged;
+    }
+    case HDR_WHITE: {
+        const int n = int(std::size(Settings::HDR_WHITES));
+        const int i = int(std::find(std::begin(Settings::HDR_WHITES), std::end(Settings::HDR_WHITES), settings->hdr_white) - std::begin(Settings::HDR_WHITES));
+        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
+        settings->hdr_white = Settings::HDR_WHITES[(i + (dir ? dir : 1) + n) % n];
         return Request::SettingsChanged;
     }
     case AMBIENT_OCCLUSION:

@@ -46,7 +46,7 @@ bool VkRenderer::create_water(std::string& err) {
 // the copy of the picture (with create_targets)
 void VkRenderer::create_water_targets() {
     if (!water_made) return;
-    water_copy = make_image(uint32_t(w3), uint32_t(h3), 1, COLOR_FMT,
+    water_copy = make_image(uint32_t(w3), uint32_t(h3), 1, color_fmt(),
                             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     const VkDescriptorImageInfo ii[2] = {{sampler_linear, water_copy.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                          {sampler_nearest, depth.view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL}};

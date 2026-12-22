@@ -144,6 +144,6 @@ void main() {
         c += glint * mix(vec3(1.0), seen.rgb / max(max(seen.r, max(seen.g, seen.b)), 0.05), 0.6);   // (a sunset's is gold)
     }
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);
-    o = vec4(c, 1.0);
+    o = vec4(min(c, vec3(2.5)), 1.0);   // (model.frag: HDR's most)
     o_glow = vec4(clamp(glint - 0.5, 0.0, 1.0) * step(pc.lights.z, 50.0), 0.0, 0.0, 1.0);
 }

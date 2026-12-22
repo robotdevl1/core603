@@ -50,9 +50,17 @@ struct RenderSettings {
     float bloom_strength = 1.0f;      // how much of the glow is added
     float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
     int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
+    bool hdr = false;                 // HDR10 output where the window's screen offers it (VkRenderer::hdr_offered; TECHNICAL 5m)
+    int hdr_white = 200;              // its brightness for the HUD's white, nits
     float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
                                       // viewports filling all of it (captures: the whole logo)
 };
+
+// HDR10's code (0..1, BT.2020) for a picture's colour (gamma 2.2, 1 the HUD's white):
+// hdr.frag's sum, for tests and M3_HDR_CHECK
+constexpr float HDR_PEAK = 1000.0f;   // nits: light past white goes no further
+float half_float(uint16_t h);
+void hdr10_code(const float rgb[3], float white, float out[3]);
 
 class VkRenderer {
 public:
@@ -115,6 +123,9 @@ public:
     void read_back(std::vector<uint32_t>& rgba);
     // after draw(): show it on the window (letterboxed to the swapchain)
     void present();
+    bool hdr_offered = false;     // the window's surface takes HDR10 (asked with each swapchain)
+    bool hdr_now() const { return sc_hdr; }   // the window shows HDR10
+    bool hdr_rows() const { return hdr_offered || hdr_on; }   // the menu's rows of it shown (M3_HDR=1: to test them)
     std::string device_name;
     uint32_t vendor_id = 0;       // the GPU's PCI vendor (0x5143 Qualcomm: Android's custom drivers, TECHNICAL 17)
     std::string driver_info;      // the driver's name and version as it gives them (VkPhysicalDeviceDriverProperties), or its version number
@@ -150,6 +161,7 @@ private:
                  VkPipelineStageFlags src, VkAccessFlags srca, VkPipelineStageFlags dst, VkAccessFlags dsta, uint32_t layers = 1);
     void create_swapchain(int w, int h);
     void destroy_swapchain();
+    void destroy_sc_views();
     // Vulkan 1.1 (vk_passes.cpp; TECHNICAL 17): render passes in place of
     // dynamic rendering. rp_path: a GPU without 1.3, or M3_VK11=1 (testing)
     bool rp_path = false;
@@ -217,7 +229,7 @@ private:
     Image color, depth;
     Image color_ms;                // msaa > 1: the multisampled picture, resolved into color
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    VkSampleCountFlagBits samples_for(int want) const;
+    VkSampleCountFlagBits samples_for(int want, bool hdr) const;
     void destroy_pass_pipelines();
     // bloom (TECHNICAL 5d "Bloom"; bloom.cpp): with it on, the frame is drawn
     // in two passes: A the background layer and the 3D with a glow mask (a
@@ -361,7 +373,25 @@ private:
     // per scene instance: where its opaque vertices went in the vertex buffer
     // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")
     std::vector<uint32_t> inst_opaque_at;
-    static constexpr VkFormat COLOR_FMT = VK_FORMAT_R8G8B8A8_UNORM;
+    // HDR output (TECHNICAL 5m; hdr.cpp). hdr_on: the targets hold light past white
+    // (16-bit floats); sc_hdr: the swapchain is HDR10 and present() draws into it
+    bool hdr_on = false, sc_hdr = false;
+    VkFormat color_fmt() const { return hdr_on ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM; }
+    bool hdr_for(const RenderSettings& s) const;                // hdr_on for these settings
+    bool hdr_metadata = false;                                  // the device has VK_EXT_hdr_metadata
+    float hdr_white_sent = 0;                                   // the white the swapchain's metadata was made for
+    void send_hdr_metadata();
+    std::vector<VkImageView> sc_views;                          // sc_hdr: one per swapchain image
+    VkFormat hdr_pipe_fmt = VK_FORMAT_UNDEFINED;                // the target pipe_hdr was made for
+    VkPipeline pipe_hdr = VK_NULL_HANDLE;                       // (bloom's layout: two samplers, 16 bytes)
+    VkDescriptorPool hdr_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet hdr_set = VK_NULL_HANDLE;                   // reads color
+    bool create_hdr(VkFormat target);                           // the pipeline, once per target format
+    void write_hdr_set();                                       // with the targets
+    void draw_hdr(VkCommandBuffer cb, VkImageView to, const VkRect2D& whole, const VkRect2D& box);   // color (TRANSFER_SRC, and left so) as HDR10
+    void check_hdr(const std::vector<uint16_t>& halves);        // debug, M3_HDR_CHECK: the pass's codes against hdr10_code's
+    VkImageView hdr_test_view = VK_NULL_HANDLE;                 // check_hdr's target
+    void destroy_hdr();                                         // shutdown
     static constexpr VkFormat DEPTH_FMT = VK_FORMAT_D32_SFLOAT;
 
     // window
@@ -376,6 +406,7 @@ private:
     // validation layer, 2026-12-11); Frame::sem_acquire is a frame's
     std::vector<VkSemaphore> sem_done;
     bool swapchain_bad = false;
+    int sc_w = 0, sc_h = 0;   // the window's size it was made for
     int want_w = 0, want_h = 0;
 };
 

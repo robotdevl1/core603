@@ -19,7 +19,7 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
-// z, w free
+// z HDR (TECHNICAL 5m): how much further than white self-lit things shine (0: off), w the most a colour may reach (1 the HUD's)
 // lights: x the viewport's first point light, y the eye's height in an off-centre frustum (model.vert),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
 // the texture filter fixed when the pipelines are made: only
@@ -309,6 +309,8 @@ void main() {
         g = smoothstep(1.0 + pc.lights.w, 1.0 + pc.lights.w + 0.5, m);
     }
     o_glow = vec4(g * (1.0 - f), (i_flags & (1u << 28)) != 0u ? 1.0 - f : 0.0, 0.0, c.a);
+    if (pc.opt.z > 0.0 && (i_flags & (1u << 28)) == 0u) c.rgb *= 1.0 + pc.opt.z * g;   // HDR: lamps, flames, signs
+    c = min(c, vec4(vec3(pc.opt.w), 1.0));   // (an 8-bit target stops at 1 by itself; HDR's holds more)
     c.rgb = mix(c.rgb, pc.fog.rgb * (pc.fog.a + spot_on_fog()), f);
     c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);   // the pause menu: towards grey
     if ((i_flags & (1u << 31)) != 0u) c.a = 0.25;   // under the water: marked for water.frag (its pipeline has no alpha to coverage)

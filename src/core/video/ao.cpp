@@ -130,7 +130,7 @@ bool VkRenderer::create_ao_pipelines(std::string& err) {   // with the pass pipe
     };
     const bool ok = (ms ? build(depth_ms_spv, sizeof depth_ms_spv, AO_DIST_FMT, false, pipe_ao[0]) : build(depth_spv, sizeof depth_spv, AO_DIST_FMT, false, pipe_ao[0])) &&
                     build(occl_spv, sizeof occl_spv, AO_FMT, false, pipe_ao[1]) && build(smooth_spv, sizeof smooth_spv, AO_FMT, false, pipe_ao[2]) &&
-                    (ms ? build(apply_ms_spv, sizeof apply_ms_spv, COLOR_FMT, true, pipe_ao[3]) : build(apply_spv, sizeof apply_spv, COLOR_FMT, true, pipe_ao[3]));
+                    (ms ? build(apply_ms_spv, sizeof apply_ms_spv, color_fmt(), true, pipe_ao[3]) : build(apply_spv, sizeof apply_spv, color_fmt(), true, pipe_ao[3]));
     vkDestroyShaderModule(dev, vs, nullptr);
     if (!ok) err = "Vulkan: ambient occlusion's pipelines could not be created";
     return ok;

@@ -36,6 +36,10 @@ struct Settings {
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
     bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
     int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
+    bool hdr = false;          // HDR10 output, where the screen offers it (RenderSettings::hdr, TECHNICAL 5m)
+    int hdr_white = 200;       // its white, nits (HDR_WHITES)
+    static constexpr int HDR_WHITES[] = {100, 150, 200, 250, 300, 400};
+    static int nearest_hdr_white(int nits);
     int volume = 80;           // 0..100: everything
     int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
     int sfx_volume = 80;       // 0..100: the sound board (engines, voices, effects); 80 by default (the maintainer, 2026-12-16)
