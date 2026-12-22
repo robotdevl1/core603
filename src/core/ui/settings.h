@@ -42,8 +42,8 @@ struct Settings {
     static int nearest_hdr_white(int nits);
     // Settings' Quality: each sets the rows below it that cost the graphics card (the game's
     // own with them: GameRows::set_quality). Not saved: read back from the settings themselves,
-    // so a file from before keeps its own (TECHNICAL 5o)
-    struct Quality { const char* name; int lighting, texture_filter, msaa, render_height, scale_3d; bool bloom; int ao; };
+    // so a file from before keeps its own. 3D resolution is the player's alone, in no level (TECHNICAL 5o)
+    struct Quality { const char* name; int lighting, texture_filter, msaa, render_height; bool bloom; int ao; };
     static constexpr int QUALITY_COUNT = 5;
     static const Quality QUALITIES[QUALITY_COUNT];   // Lowest .. Highest; Medium the PC's defaults, Low the phone's
     void set_quality(int level);

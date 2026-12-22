@@ -335,6 +335,7 @@ static void test_settings() {
         ui::Settings c; c.set_quality(l);
         CHECK(c.save(path)); ui::Settings r; CHECK(r.load(path));
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK_EQ(int(r.quality_is(m)), int(l == m));
+        r.scale_3d = 150; CHECK(r.quality_is(l)); r.set_quality(l); CHECK_EQ(r.scale_3d, 150);   // the player's alone
         r.bloom = !r.bloom;
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK(!r.quality_is(m));
     }

@@ -68,7 +68,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
         {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
         {"Resolution", "The picture drawn at fewer lines and scaled up to the screen: much faster on a phone or a small graphics chip, a little softer. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
-        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture.", CHOICE, SCALE_3D},
+        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture. Quality leaves it alone.", CHOICE, SCALE_3D},
         {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
@@ -441,7 +441,7 @@ void FrontEnd::step_quality(int dir) {
         return;
     }
     settings->lighting = custom.lighting; settings->texture_filter = custom.texture_filter; settings->msaa = custom.msaa;
-    settings->render_height = custom.render_height; settings->scale_3d = custom.scale_3d; settings->bloom = custom.bloom; settings->ao = custom.ao;
+    settings->render_height = custom.render_height; settings->bloom = custom.bloom; settings->ao = custom.ao;
     if (rows) rows->restore_quality();
 }
 

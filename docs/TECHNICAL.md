@@ -1707,7 +1707,7 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   | High | Enhanced | Smooth | 4x | Full | off | Medium |
   | Highest | Enhanced | Sharp | 8x | Full | off | High |
 
-  3D resolution is 100% in all. **Medium is the PC's default**, Low the phone's (`Settings()`).
+  **3D resolution is in no level** (the maintainer, 2026-12-22): a level leaves it as it is, and it never makes a Custom. **Medium is the PC's default**, Low the phone's (`Settings()`).
   A game adds its own rows through `GameRows::set_quality` / `quality_is`.
 - Left alone, as matters of taste or of the screen: Fullscreen, Widescreen, Picture width, Smooth motion,
   HDR and its white, the frame rate, the menu colour.
