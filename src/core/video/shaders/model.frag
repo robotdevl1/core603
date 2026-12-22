@@ -196,7 +196,11 @@ float contact_shadow() {
 // moves smoothly; one hidden from the sun by a caster far above it (a bridge
 // over this road) does not count.
 float sun_shadow() {
-    if (vw.shhow.x <= 0.0 || (i_flags & (1u << 28)) == 0u || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
+    if (vw.shhow.x <= 0.0 || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
+    if ((i_flags & (1u << 28)) == 0u) {   // self-lit: a lamp or a sign takes none, a road drawn so (Scud's night) does: solid, and level as the cars stand
+        if ((i_flags & 32u) != 0u || vw.shhow.w < 1.0) return 1.0;
+        if (abs(dot(normalize(i_normal), cross(vw.shfeet[1].xyz, vw.shfeet[2].xyz))) < 0.7) return 1.0;
+    }
     vec4 p = vec4(i_vpos, 1.0);
     vec3 q = vec3(dot(vw.sh[0], p), dot(vw.sh[1], p), dot(vw.sh[2], p));
     if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0;

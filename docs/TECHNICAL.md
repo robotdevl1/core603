@@ -1565,6 +1565,12 @@ output. On the SER8 0.3-0.6 ms of GPU time (Cab603's TECHNICAL 5d); not measured
 by eye in the window.
 `M3_PRINT_SHADOW_MAP=1` prints the map's fit; `M3_SHADOW_STRENGTH=S` tries a strength.
 
+#### Self-lit roads take shadows too (2026-12-22)
+
+Report: no live shadows on Scud's BEGINNER NIGHT. Its road is drawn self-lit (flags bit 28 off, a light of 2.198, normals as
+any road's), and `sun_shadow` left out all that is self-lit, meant for lamps and signs. Now a self-lit polygon takes one when it is
+solid and level with the casters' feet (within 45 degrees). Found with `M3_PICK`; seen in a race there.
+
 ### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
 
 #### What was slow
