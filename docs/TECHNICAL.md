@@ -234,6 +234,22 @@ another shape (layer 1 the logo, layer 2 a white border behind it), so
 calls it when set, else `make_tile_logo`. Used by `run_to_logo` (the
 window's PREPARE) and the headless `--logo`. Cab603 sets none: unchanged.
 
+### 2i. Started by a front end: `--game`, `--no-menu`, the program's own folder (2026-12-22; `app/run.cpp`)
+Asked by a player who starts each game from LaunchBox (Cab603 issue #4).
+- `--game SET`: that set for this run (one of `GameModule::sets()`), as
+  `--data data/SET` did; `game =` in settings.ini is not changed. An unknown
+  set, or `--data` with it, ends with a message. Not made yet: the menus come
+  first even with `--no-menu` (the zips are asked for there); with `--frames`
+  or `--press` (tests) the run ends instead.
+- `--no-menu`: straight into the game; Esc ends the program.
+- **The folder**: `data/`, `save/`, `cache/` and `roms/` are looked for in the
+  current folder. When no game is made there and one is beside the program (or
+  nothing is made yet and only the program's folder has a `roms/`), it works
+  in its own folder (`go_to_own_folder`). A made game is the test, not a
+  `data/` folder: a front end can have a `Data` of its own, the same name on
+  Windows. Not with `--data`, `--save` or `--shot-dir` (paths from where it was
+  started), nor on Android.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
