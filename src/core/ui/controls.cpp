@@ -82,9 +82,23 @@ void Controls::open(SDL_JoystickID id) {
     }
 }
 
+void Controls::set_playing(bool on) {
+    playing = on;
+    if (!on) mouse = MouseState{mouse.on};   // nothing moved or held under a menu
+}
+
 void Controls::event(const SDL_Event& e) {
     static const bool log = getenv("M3_LOG_PAD") != nullptr;
     switch (e.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        if (mouse_held()) { mouse.dx += e.motion.xrel; mouse.dy += e.motion.yrel; }
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
+        const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && mouse_held();
+        if (e.button.button == SDL_BUTTON_LEFT) mouse.left = down;
+        else if (e.button.button == SDL_BUTTON_RIGHT) mouse.right = down;
+        break;
+    }
     case SDL_EVENT_JOYSTICK_ADDED: open(e.jdevice.which); break;
     case SDL_EVENT_JOYSTICK_REMOVED:
         for (auto it = pads.begin(); it != pads.end(); ++it)
@@ -173,7 +187,9 @@ void Controls::update(m3::Inputs& in, float dt) {
         start_on_ = st >= 0 && on[st];
         if (start_pulse > 0) { start_pulse -= dt; if (st >= 0) on[st] = true; }
         if (start_hold && st >= 0) on[st] = true;
-        if (cabinet) cabinet(ActionState{val, on, pressed, dt}, in);
+        if (const int m = actions().mouse; m >= 0 && playing && pressed[m]) mouse = MouseState{!mouse.on};
+        if (cabinet) cabinet(ActionState{val, on, pressed, dt, mouse}, in);
+        mouse.dx = mouse.dy = 0;
         return;
     }
 

@@ -17,7 +17,7 @@ folder (Cab603's window `build/cab603`; its rule ui.md has its own scripts):
 ```
 timeout 40 build/cab603 --save out/s --frames 400 --size 960x540 --unthrottled --shot-at 390 --shot-dir out/w
 M3_UI_SCRIPT="2:Return,3:Return,12:Escape" M3_UI_SHOTS="1.5,10,13" timeout 20 build/cab603 --save out/s --size 960x540 --shot-dir out/ui   # --shot-dir's parent must exist (one level made)
-# M3_UI_SCRIPT: T:KEY pressed, T-U:KEY held, T:=TEXT typed, PadStart a pad's Start; no --press with it (--press replaces the inputs)
+# M3_UI_SCRIPT: T:KEY pressed, T-U:KEY held, T:=TEXT typed, PadStart a pad's Start, T:Mouse+40-25 the mouse moved (right, down), MouseLeft / MouseRight its buttons; no --press with it (--press replaces the inputs)
 M3_LOG_LATE=1 / M3_PRINT_SMOOTH_T=1 timeout 60 build/cab603 ...     # game thread late / smoothing fractions
 M3_UI_SHOTS_PREPARE=12,60 ...                                    # (first start) pictures of the PREPARE screen at 12 s, 60 s
 M3_ROMS_DROP="2:/path/x.zip" ...                                 # (first start's ROMs screen) those files dropped at 2 s

@@ -405,6 +405,19 @@ poll-loop exactness runs not made), its title.png and font.png for the first
 set byte-equal with its build before. Its title.scene is made again once: an
 earlier change (`SceneViewport` bigger), which the header notices.
 
+### 2q. The mouse for a game's cabinet (2026-12-22; `ui/bindings.h`, `ui/controls.*`, `app/run.cpp`)
+
+The mouse was the menus' alone. A game's table can name one action as
+`ActionSet::mouse` (as `start`; -1, the default and the driving cabinet's:
+nothing changes). Pressed in play, it takes the mouse or lets it go;
+`ActionState::mouse` then gives `GameModule::cabinet` whether it is on, how
+far it moved since the last update and its two buttons. The window holds the
+mouse (SDL's relative mode: hidden, movement alone) only while a game is
+played: a menu frees it, resuming takes it again. Movement and clicks under
+a menu are never the cabinet's, nor is the click that chose Play.
+Tests: `M3_UI_SCRIPT` takes `T:Mouse+DX+DY`, `T:MouseLeft`,
+`T-U:MouseRight`.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from

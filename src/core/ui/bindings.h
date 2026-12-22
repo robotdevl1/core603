@@ -44,11 +44,14 @@ struct ActionDef {
 // a game's actions, in the Controls page's order (under its sections; the
 // wheel's and force feedback's rows are the driving cabinet's alone);
 // start: the cabinet's START action (the pad's Start tapped or held presses
-// it), -1 none
+// it), -1 none; mouse: the action that takes the mouse for the cabinet in
+// play and lets it go again (ActionState::mouse), -1 none: the mouse is the
+// menus' alone
 struct ActionSet {
     std::vector<std::string> sections;
     std::vector<ActionDef> actions;
     int start = -1;
+    int mouse = -1;
 };
 
 // a game's own actions instead of the driving cabinet's: at start-up, before
@@ -76,6 +79,16 @@ std::string pad_label(const std::string& pad);
 bool key_reserved(const std::string& key);
 bool pad_reserved(const std::string& pad);
 
+// the mouse in play, for a game whose cabinet takes it (ActionSet::mouse):
+// on: taken by the player (still on under the pause menu, with nothing
+// moved or held there); how far it moved since the last update (the window's
+// points, right and down positive); its buttons held now
+struct MouseState {
+    bool on = false;
+    float dx = 0, dy = 0;
+    bool left = false, right = false;
+};
+
 // every action as read now (indices: the action table above): how far
 // pressed (0..1), on (past half), pressed since the last update; dt: seconds
 // since it. START (ActionSet::start) is on while the pad's Start is tapped
@@ -86,6 +99,7 @@ struct ActionState {
     const bool* on;
     const bool* pressed;
     float dt;
+    MouseState mouse{};
 };
 
 } // namespace ui

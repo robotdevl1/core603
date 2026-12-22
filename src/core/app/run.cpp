@@ -1279,9 +1279,12 @@ int run(GameModule& module, int argc, char** argv) {
         {
             std::lock_guard<std::mutex> l(input_mutex);
             controls.racing = module.pad_racing();   // the Special action holds START in a race only
+            controls.set_playing(mode == GAME);
             controls.update(keyed, dt);
             force.update(controls.steer_device(), controls.gamepads(), motor_now, mode == GAME);
         }
+        // a game whose cabinet takes the mouse: held by the window in play, let go in the menus
+        if (controls.mouse_held() != SDL_GetWindowRelativeMouseMode(win)) SDL_SetWindowRelativeMouseMode(win, controls.mouse_held());
 
         // the game's news (Cab603: linked play's lobby; the link lost or not started: back to the menu)
         if (!module.frame_input(now)) continue;
