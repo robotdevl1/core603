@@ -143,6 +143,18 @@ void Model3::enable_recompiler() {
     jit = std::make_shared<rec::Jit>(cpu, ram.data(), uint32_t(ram.size()), cache);
 }
 
+// A copy from the program ROM into the tile generator goes at ~104 words a
+// line, and while a line is drawn at ~55 for the memories it fetches from
+// (characters, maps; not the palette). `fetched`: one of those. The write
+// waits until the chip is free, by moving the CPU's clock (exact with
+// translated code: a block ends at every device access).
+void Model3::tile_write_wait(bool fetched, uint64_t mask) {
+    const uint32_t cost = cycles_per_line / (fetched && line < VISIBLE_LINES ? 55 : 104);
+    const uint32_t words = (mask >> 32 ? 1 : 0) + (mask & 0xffffffffull ? 1 : 0);
+    if (tile_free > cpu.cycles) cpu.tick(uint32_t(tile_free - cpu.cycles));
+    tile_free = cpu.cycles + uint64_t(cost) * words;
+}
+
 void Model3::power_on() {
     if (jit) jit->power_on();   // the RAM is cleared: its blocks wait (compiled) for the same code again
     std::fill(ram.begin(), ram.end(), 0);
@@ -159,6 +171,9 @@ void Model3::power_on() {
     real3d.touch_all();
     real3d.texture_fifo_pos = 0;
     vid_reg0 = 0;
+    tile_free = 0;
+    pingpong = false;
+    pingpong_line = PINGPONG_LINE;
     layer_priority = 0;
     layer_mod1 = layer_mod2 = 0;
     layer_scroll[0] = layer_scroll[1] = 0;
@@ -475,6 +490,7 @@ void Model3::run_frame() {
         if (line == VISIBLE_LINES) { set_irq(0x02, true); vblank = true; }
         else set_irq(0x0c, true);
         if (line == 0) vblank = false;
+        if (line == pingpong_line) pingpong = !pingpong;
         uint64_t target = cpu.cycles + cycles_per_line;
         // the sound board's 1 ms tick (stand-in until the sound board exists)
         while (cpu.cycles < target) {
@@ -724,12 +740,15 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
         if (mask & 0xffffffffull) real3d.polygon_ram[o + 1] = bswap32(uint32_t(data));
         return;
     }
-    if (a >= 0xf1000000 && a <= 0xf10f7fff) { st64(&char_ram[a - 0xf1000000], data, mask); return; }
-    if (a >= 0xf10f8000 && a <= 0xf10fffff) { st64(&tile_ram[a - 0xf10f8000], data, mask); return; }
-    if (a >= 0xf1100000 && a <= 0xf111ffff) { st64(&palette_ram[a - 0xf1100000], data, mask); return; }
+    if (a >= 0xf1000000 && a <= 0xf10f7fff) { if (tile_wait) tile_write_wait(true, mask); st64(&char_ram[a - 0xf1000000], data, mask); return; }
+    if (a >= 0xf10f8000 && a <= 0xf10fffff) { if (tile_wait) tile_write_wait(true, mask); st64(&tile_ram[a - 0xf10f8000], data, mask); return; }
+    if (a >= 0xf1100000 && a <= 0xf111ffff) { if (tile_wait) tile_write_wait(false, mask); st64(&palette_ram[a - 0xf1100000], data, mask); return; }
     if (a >= 0xf1180000 && a <= 0xf11800ff) {
         switch (a & 0xff) {
         case 0x00: vid_reg0 = (vid_reg0 & ~mask) | (data & mask); break;
+        case 0x08: // high word: the line the Real3D changes buffers at
+            if (mask >> 32) { const int l = int(bswap32(uint32_t(data >> 32)) & 0x1ff); pingpong_line = l < VISIBLE_LINES ? l : PINGPONG_LINE; }
+            break;
         case 0x10: set_irq(uint8_t(data >> 56), false); break; // VBL IRQ acknowledge
         case 0x20: layer_priority = uint16_t(data >> 48); break;
         case 0x40: layer_mod1 = uint32_t(data >> 32); layer_mod2 = uint32_t(data); break;
@@ -995,6 +1014,8 @@ void Model3::dma_w(int off, uint64_t data, uint64_t mask) {
         if (mask >> 32) { // command
             uint32_t cmd = bswap32(uint32_t(data >> 32));
             if (cmd & 0x20000000) dma.data = bswap32(real3d_pci_id);
+            else if ((cmd & 0x80000000) && real3d_pingpong) // register 0: all ones but the ping-pong bit; the others: all ones
+                dma.data = (cmd & 0xfc) || pingpong ? 0xffffffffu : bswap32(~0x02000000u);
             else if (cmd & 0x80000000) { dma.status ^= 0xffffffffu; dma.data = dma.status; }
             dma.busy_until = cpu.cycles + cpu_hz / 20000; // 50 us
             cpu.wake_at = dma.busy_until;                  // a poll loop on the status wakes then

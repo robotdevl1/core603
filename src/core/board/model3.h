@@ -89,6 +89,21 @@ public:
     uint16_t layer_priority = 0;
     uint32_t layer_mod1 = 0, layer_mod2 = 0;
     uint64_t layer_scroll[2] = {};
+    // the tile generator takes the CPU's writes only so fast (TECHNICAL 5
+    // "The tile generator's slow writes"): with this set, a write waits for
+    // the one before it. Off: writes take no time. A game sets it (every
+    // frame or once), and keeps it: the board's timing depends on it
+    bool tile_wait = false;
+    void tile_write_wait(bool fetched, uint64_t mask);
+    uint64_t tile_free = 0;         // the CPU cycle the chip can take the next write at
+    // the Real3D's status as the board has it (Step 2.x; TECHNICAL 5 "The
+    // Real3D's ping-pong bit"): register 0's bit 25 changes once a frame, at
+    // the line the tile generator's register 0x08 holds, and the other bits
+    // stand still. Off: MAME's stand-in, every bit inverted at every read
+    bool real3d_pingpong = false;
+    static constexpr int PINGPONG_LINE = 238;   // most games' value (until the game writes one)
+    int pingpong_line = PINGPONG_LINE;
+    bool pingpong = false;
 
     uint64_t frame = 0;
     std::vector<uint32_t>* pc_samples = nullptr;   // debug: the PC after each run slice (cab603_headless --pc-hist)
