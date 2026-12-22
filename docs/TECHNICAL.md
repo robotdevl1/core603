@@ -863,6 +863,24 @@ yet (stage 7).
   rear window shows less glare (only its nearest layer-0 glass kept),
   sparks. Not checked: the 780M PC.
 
+#### Translucency layers: layer 0's glass
+
+- **Layer 0's glass counts whole** (2026-12-22; Emergency Call Ambulance, the
+  first case's opening, frames ~1285-1335 and 1540-1550: the street behind
+  the car's far windows was dark and murky). `M3_PICK` at 195,135 of frame
+  1550: two panes of one model (tex0 0x00004b28, flags 0x13007031, own
+  alpha 0x9f = 0.62, no texture alpha, both layer 0) at 4.6 and 32.1. The
+  0.75 rule above let the near pane count for nothing in the depth pass, so
+  both were blended. The board keeps the nearest (Supermodel's picture: clear).
+- **Now** (`model.frag`): the 0.75 threshold is only for polygons that use
+  their texture's alpha (flags bits 0 and 6: the fire and spray it was made
+  for); one see-through by its own colour alone writes depth at any alpha
+  from 1/32. It also evens out a flat shadow made of overlapping pieces.
+- **Checked**: the tests; Cab603's regress: six races under its limit, RAM the
+  same in all; exactness ok. `scudplus` is over it (0.23% at 4200) and **wants a new
+  recording** (`regress.sh --accept scudplus` at Cab603's bump): the yellow
+  car's far window no longer shows as a white wedge through its windscreen.
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread
