@@ -83,10 +83,9 @@ Started from SegaBassNative's Step 1.0 board (ours); what Step 2.1 changed:
   frames on (~40 reads per frame).
 - **Second ROM bank** (`rombank2`): reads at `0xC3000000`, written at
   `0xC3800000`; also moves `0xFF000000`.
-- **Sound board**: Daytona's 16 MB sample ROM banks through bit 0x20 of the
-  68000's control word (`SoundBoard::set_ctrl`: windows at +2/+6 MB with
-  the bit, +8/+10 MB without; ROMs of 8 MB keep 2/6 MB). Not listened to
-  yet (stage 4).
+- **Sound board**: Daytona's 16 MB sample ROM banks through bit 0x10 of the
+  68000's control word (`SoundBoard::set_ctrl`; first taken from MAME as
+  bit 0x20, wrong: 6 "The sample ROM's upper half").
 - **The RTC** with a fixed start date (`--rtc`, test runs) runs on emulated
   time **to the instruction** (`cpu.cycles / cpu_hz` at each read). The
   boot times the CPU against the RTC's seconds: with the RTC stepped per
@@ -1313,10 +1312,9 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   first 16 bytes copied there at reset: the vectors, as MAME), `0x100000`
   SCSP 1's registers, `0x200000` SCSP 2's RAM, `0x300000` SCSP 2,
   `0x400000` the control word, `0x600000` the 512 KB program, `0x800000`
-  the samples' first 2 MB, `0xA00000` 4 MB from `bank4`, `0xE00000` 2 MB
-  from `bank5`. Sample ROMs over 8 MB (PE's 16, Scud's 12) switch the
-  banks with bit 5 of the control word: set, 2 / 6 MB; clear, 8 / 10 MB
-  (MAME's `model3snd_ctrl`).
+  8 MB of the samples: the lower half, or with bit 4 of the control word
+  the upper one (ROMs over 8 MB: PE's 16, Scud's 12; "The sample ROM's
+  upper half").
 - **The pace**: one SCSP sample per 256 cycles of the 68000 (11.2896 MHz,
   44.1 kHz); the main board's bytes go into SCSP 1's MIDI port one every 14
   samples (10 bits at 31,250 baud); SCSP 1 interrupts the 68000, SCSP 2's
@@ -1335,6 +1333,35 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   the sound thread lines up with `M3_SOUND_INLINE=1`'s 767 samples later
   (one frame, 17.4 ms; the samples are not equal one for one); 16.0-17.6 s
   against 20.3-20.6 s inline.
+
+### The sample ROM's upper half: bit 4, the whole window (2026-12-22; `SoundBoard::set_ctrl`)
+
+- **Report**: in Daytona USA 2 the Hornet's own engine is not heard, only the
+  cars passing by; the other cars' in-car view the same.
+- **What was wrong**: `set_ctrl` followed MAME's `model3snd_ctrl`: bit 5 of
+  the control word (`0x400000`) switched `0xA00000` / `0xE00000` between
+  +2 / +6 MB and +8 / +10 MB, `0x800000` fixed. PE's program writes
+  `20-2F` nearly always and `37`, `3B`, `3D`, `3E` for a few streams: **bit 5
+  is always set, bit 4 is the one that changes**. So the upper half was never
+  read (and 12-16 MB had no place in that map at all), and those streams
+  played whatever lies 8 MB lower.
+- **Now**: bit 4 shows the upper 8 MB in the whole window
+  `0x800000-0xFFFFFF`, as Supermodel's board also behaves. ROMs of 8 MB
+  ignore it; past the end of Scud's 12 MB reads 0.
+- **What those streams are**: the main layer of the player's engine. The
+  engine is three SCSP slots started at the green flag, pitch and level
+  following the speed. The Hornet's reads `0xE00000` up with bit 4 set (ROM
+  14 MB), the normal car's `0xDE0000` up (ROM 13.9 MB, across 14 MB).
+- **Measured** (BEGINNER, automatic, the autopilot, those three slots alone,
+  rms per second from 57 s): the Hornet ~530 before, ~2060 now; the normal
+  car ~1200 before, ~2000 now.
+- **MAME has the same fault**: the same drive replayed there writes the same
+  pitches, levels and pans to the three slots, through its own bit 5 map.
+  v0.1.16's recording was byte-equal to v0.1.18's: not the core split.
+- **Others**: Scud Race Plus never set bit 4 in a 4000-frame race (its
+  recording byte-equal with either map); Daytona 2 (Battle on the Edge)
+  neither. Test: `core603_tests sample_bank`. By ear: better (the maintainer,
+  2026-12-22).
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 

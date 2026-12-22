@@ -39,20 +39,19 @@ bool SoundBoard::load(const std::string& dir, std::string& err) {
     return true;
 }
 
-// MAME's model3snd_ctrl: sample ROMs over 8 MB switch the windows at
-// 0xA00000 / 0xE00000 with bit 5 of the control word
+// Sample ROMs over 8 MB: bit 4 of the control word shows the upper 8 MB in the
+// whole window 0x800000-0xFFFFFF. (MAME switches parts of it with bit 5, which
+// the games keep set: the player's own engine then came from the wrong half.
+// TECHNICAL 6 "The sample ROM's upper half")
 void SoundBoard::set_ctrl(uint16_t v) {
     ctrl = v;
-    if (samples.size() > 0x800000) {
-        if (v & 0x20) { bank4 = 0x200000; bank5 = 0x600000; }
-        else { bank4 = 0x800000; bank5 = 0xa00000; }
-    }
+    bank = (samples.size() > 0x800000 && (v & 0x10)) ? 0x800000 : 0;
 }
 
 void SoundBoard::reset() {
     std::lock_guard<std::recursive_mutex> l(m68k_lock());
     g_board = this;
-    bank4 = 0x200000; bank5 = 0x600000;
+    set_ctrl(0);
     std::fill(ram1.begin(), ram1.end(), 0);
     std::fill(ram2.begin(), ram2.end(), 0);
     memcpy(ram1.data(), prog.data(), 16); // the vector table seen at address 0 (MAME does the same)
@@ -132,9 +131,8 @@ void SoundBoard::start_alone(const std::vector<uint8_t>& setup) {
     for (uint8_t b : setup) timed.push_back({t0 + SAMPLE_RATE, b});
 }
 // 68000 map: 0x000000 RAM 1 (SCSP 1's), 0x100000 SCSP 1, 0x200000 RAM 2,
-// 0x300000 SCSP 2, 0x400000 control, 0x600000 program, 0x800000 samples
-// (first 2 MB), 0xA00000 samples + bank4 (4 MB), 0xE00000 samples + bank5
-// (2 MB); bank4/5 = 2 / 6 MB, or 8 / 10 MB on sets over 8 MB (set_ctrl).
+// 0x300000 SCSP 2, 0x400000 control, 0x600000 program, 0x800000 8 MB of the
+// samples: the lower half or the upper (set_ctrl).
 uint8_t SoundBoard::read8(uint32_t a) {
     uint16_t w = read16(a & ~1u);
     return (a & 1) ? uint8_t(w) : uint8_t(w >> 8);
@@ -148,9 +146,7 @@ uint16_t SoundBoard::read16(uint32_t a) {
     if (a >= 0x200000 && a < 0x280000) return be16(ram2, a - 0x200000);
     if (a >= 0x300000 && a < 0x301000) return scsp2.read16(a & 0xfff);
     if (a >= 0x600000 && a < 0x680000) return be16(prog, a - 0x600000);
-    if (a >= 0x800000 && a < 0xa00000) return be16(samples, a - 0x800000);
-    if (a >= 0xa00000 && a < 0xe00000) return be16(samples, a - 0xa00000 + bank4);
-    if (a >= 0xe00000) return be16(samples, a - 0xe00000 + bank5);
+    if (a >= 0x800000) return be16(samples, a - 0x800000 + bank);
     return 0;
 }
 
