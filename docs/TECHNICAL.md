@@ -1019,6 +1019,25 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
   (debug) draws them as before. Not seen in the window (smoothing is off
   with `--unthrottled`); the maintainer checks on the 780M PC.
 
+#### Smoothing: far cars warped
+
+- **Seen** (2026-12-22, the maintainer on the SER8): cars in a distant corner vanish for a
+  moment or warp forwards. Two things. **The game's own**: in Daytona 2 cars past ~120 units
+  leave the display list for 1-14 frames and come back (13 times in one PE race of 1600
+  frames, 5 in BotE; nothing drawn within 4 units of the car's place in RAM, which moves on
+  smoothly); left alone. **Ours**: the 12-unit unpairing limit needs the
+  viewport's camera motion, told by its still scenery; the cars' viewports hold none, so
+  **their pairs were never checked**. Far cars share models (in 1346 of 2291 pictures two did):
+  as one left or came back, the other was paired with its place and drawn 7-33 units off for a refresh.
+- **Now**: a priority-0 viewport without still scenery borrows the fullest one's camera
+  motion, if by it at least half its pairs moved under 4 units (a car at 310 km/h moves 1.5).
+  Pairs over 4 are paired again by the place in the world, or left unpaired; what has no pair
+  there (a car come back, another level of detail) moves as its nearest neighbour that did not turn.
+  `M3_SMOOTH_NO_BORROW=1` (debug): as before.
+- **Checked**: PE, 1300 in-between pictures: 67,158 pairs of car models, all 1-2 units (before: up
+  to 33); 54 pictures differ. The flagman on the gantry (4139) no longer jumps out from behind his flag.
+  Cost: none measured (1.77 ms against 1.76, laptop).
+
 #### Smoothing: the player car's wheels swapped
 
 - **Smoothing: the player car's wheels swapped** (2026-12-14; the
@@ -1532,7 +1551,7 @@ HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:
 
 Off byte-equal to the build before (PE and BotE frames). On: both Vulkan paths equal
 to the byte (three frames), the validation layer silent but for the known unused glow
-output. Not measured on the SER8 or a phone; the edges' steadiness in motion not judged
+output. On the SER8 0.3-0.6 ms of GPU time (Cab603's TECHNICAL 5d); not measured on a phone; the edges' steadiness in motion not judged
 by eye in the window.
 `M3_PRINT_SHADOW_MAP=1` prints the map's fit; `M3_SHADOW_STRENGTH=S` tries a strength.
 
