@@ -1528,6 +1528,7 @@ int run(GameModule& module, int argc, char** argv) {
         }
 
         // ---- the game: the newest finished frame; none new: nothing to draw yet
+        gpu.wait_ready();   // (before the frame and the smoothing's moment are chosen: the picture is that much newer)
         bool fresh = false;
         {
             std::lock_guard<std::mutex> l(slot_mutex);

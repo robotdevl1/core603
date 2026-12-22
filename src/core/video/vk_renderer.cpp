@@ -150,21 +150,27 @@ bool VkRenderer::create_device(std::string& err) {
     vkCreateCommandPool(dev, &pci, nullptr, &pool);
     VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     cai.commandPool = pool; cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
-    vkAllocateCommandBuffers(dev, &cai, &cmd);
     VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    vkCreateFence(dev, &fci, nullptr, &fence);
+    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (Frame& f : frames) {
+        vkAllocateCommandBuffers(dev, &cai, &f.cmd);
+        vkAllocateCommandBuffers(dev, &cai, &f.cmd_blit);
+        vkCreateFence(dev, &fci, nullptr, &f.fence);
+        vkCreateFence(dev, &fci, nullptr, &f.fence_blit);
+        vkCreateSemaphore(dev, &sci, nullptr, &f.sem_acquire);
+    }
+    cmd = fr->cmd;
+    if (const char* n = getenv("M3_FRAMES_IN_WORK")) frames_used = std::clamp(atoi(n), 1, MAX_FRAMES);   // debug: 1, each picture waits for the one before
     split_3d = getenv("M3_SPLIT_3D") && atoi(getenv("M3_SPLIT_3D"));
     if (getenv("M3_LOG_GPU_TIME")) {   // debug: where a picture's time goes
         VkPhysicalDeviceProperties pp;
         vkGetPhysicalDeviceProperties(phys, &pp);
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = GT_MARKS + 2;   // draw()'s, then the blit's two
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = GT_QUERIES * MAX_FRAMES;
         if (pp.limits.timestampComputeAndGraphics && vkCreateQueryPool(dev, &qi, nullptr, &gt.pool) == VK_SUCCESS) {
             gt.on = true; gt.period_ns = pp.limits.timestampPeriod;
         } else fprintf(stderr, "gpu time: no timestamps on this GPU\n");
     }
-    VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    vkCreateSemaphore(dev, &sci, nullptr, &sem_acquire);
     VkSamplerCreateInfo smp{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     smp.magFilter = smp.minFilter = VK_FILTER_NEAREST;
     smp.addressModeU = smp.addressModeV = smp.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -266,19 +272,19 @@ namespace {
 struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][3][4]; };   // model.frag's View (std140)
 }
 
-void VkRenderer::ensure_views(size_t n) {
+void VkRenderer::ensure_views(Frame& f, size_t n) {
     if (!view_stride) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(phys, &p);
         const VkDeviceSize a = std::max<VkDeviceSize>(p.limits.minUniformBufferOffsetAlignment, 16);
         view_stride = (sizeof(ViewData) + a - 1) / a * a;
     }
-    if (views.size >= n * view_stride) return;
-    ensure_buffer(views, n * view_stride, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    memset(views.map, 0, size_t(views.size));
-    const VkDescriptorBufferInfo bi{views.buf, 0, sizeof(ViewData)};
+    if (f.views.size >= n * view_stride) return;
+    ensure_buffer(f.views, n * view_stride, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+    memset(f.views.map, 0, size_t(f.views.size));
+    const VkDescriptorBufferInfo bi{f.views.buf, 0, sizeof(ViewData)};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = dset; w.dstBinding = 3; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; w.pBufferInfo = &bi;
+    w.dstSet = f.dset; w.dstBinding = 3; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; w.pBufferInfo = &bi;
     vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
 }
 
@@ -293,21 +299,23 @@ bool VkRenderer::create_pipelines(std::string& err) {
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 5; dl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dl, nullptr, &dsl);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, MAX_FRAMES}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.maxSets = 1; dp.poolSizeCount = 3; dp.pPoolSizes = ps;
+    dp.maxSets = MAX_FRAMES; dp.poolSizeCount = 3; dp.pPoolSizes = ps;
     vkCreateDescriptorPool(dev, &dp, nullptr, &dpool);
     VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     da.descriptorPool = dpool; da.descriptorSetCount = 1; da.pSetLayouts = &dsl;
-    vkAllocateDescriptorSets(dev, &da, &dset);
-    // the point lights: MAX_LIGHTS of 2 vec4s, written each frame
-    lights = make_buffer(MAX_LIGHTS * 32, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-    memset(lights.map, 0, MAX_LIGHTS * 32);
-    VkDescriptorBufferInfo bi{lights.buf, 0, MAX_LIGHTS * 32};
-    VkWriteDescriptorSet lw{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    lw.dstSet = dset; lw.dstBinding = 2; lw.descriptorCount = 1; lw.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; lw.pBufferInfo = &bi;
-    vkUpdateDescriptorSets(dev, 1, &lw, 0, nullptr);
-    ensure_views(16);
+    for (Frame& f : frames) {
+        vkAllocateDescriptorSets(dev, &da, &f.dset);
+        // the point lights: MAX_LIGHTS of 2 vec4s, written each frame
+        f.lights = make_buffer(MAX_LIGHTS * 32, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        memset(f.lights.map, 0, MAX_LIGHTS * 32);
+        VkDescriptorBufferInfo bi{f.lights.buf, 0, MAX_LIGHTS * 32};
+        VkWriteDescriptorSet lw{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        lw.dstSet = f.dset; lw.dstBinding = 2; lw.descriptorCount = 1; lw.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; lw.pBufferInfo = &bi;
+        vkUpdateDescriptorSets(dev, 1, &lw, 0, nullptr);
+        ensure_views(f, 16);
+    }
     create_shadow_map();
 
     VkPushConstantRange mpc{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, MODEL_PC_BYTES};
@@ -605,8 +613,7 @@ void VkRenderer::set_output(const RenderSettings& s) {
     size_3d(s, want, nw3, nh3);
     const int ao = ao_for(s, want);
     if (s.width == settings.width && s.height == settings.height && want == samples && nw3 == w3 && nh3 == h3 && ao == ao_level) { settings = s; return; }
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; }
-    vkDeviceWaitIdle(dev);
+    wait_all();
     destroy_targets();
     settings = s;
     w3 = nw3; h3 = nh3;
@@ -671,31 +678,65 @@ void VkRenderer::set_layers(const uint32_t* below, const uint32_t* above, int w,
 static double gt_now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 void VkRenderer::gt_mark(GpuMark m) {
-    if (gt.on) vkCmdWriteTimestamp(cmd, m == GT_START ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, m);
+    if (gt.on) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, gt_first(*fr) + m);   // (GT_START's too: the frame before is done then)
 }
 
-void VkRenderer::gt_collect() {
+void VkRenderer::gt_collect(Frame& f) {
     if (!gt.on) return;
     uint64_t t[GT_MARKS];
-    if (gt.draw_q && vkGetQueryPoolResults(dev, gt.pool, 0, GT_MARKS, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+    if (f.draw_q && vkGetQueryPoolResults(dev, gt.pool, gt_first(f), GT_MARKS, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         gt.gpu_draw += double(t[GT_END] - t[GT_START]) * gt.period_ns * 1e-6; gt.gpu_draws++;
         for (int i = 0; i + 1 < GT_MARKS; i++) gt.gpu_pass[i] += double(t[i + 1] - t[i]) * gt.period_ns * 1e-6;
     }
-    if (gt.blit_q && vkGetQueryPoolResults(dev, gt.pool, GT_MARKS, 2, 2 * sizeof t[0], t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+    if (f.blit_q && vkGetQueryPoolResults(dev, gt.pool, gt_first(f) + GT_MARKS, 2, 2 * sizeof t[0], t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         gt.gpu_blit += double(t[1] - t[0]) * gt.period_ns * 1e-6; gt.gpu_blits++;
     }
-    gt.draw_q = gt.blit_q = false;
+    f.draw_q = f.blit_q = false;
+}
+
+// a frame's work done on the GPU: its buffers, sets and semaphore are free
+void VkRenderer::wait_frame(Frame& f) {
+    if (!f.pending && !f.blit_pending) return;
+    VkFence w[2];
+    uint32_t n = 0;
+    if (f.pending) w[n++] = f.fence;
+    if (f.blit_pending) w[n++] = f.fence_blit;
+    const bool blocks = gt.on && vkGetFenceStatus(dev, w[n - 1]) == VK_NOT_READY;
+    vkWaitForFences(dev, n, w, VK_TRUE, UINT64_MAX);
+    if (blocks && f.blit_pending) { gt.delay += gt_now() - f.t_begin; gt.delays++; }   // (not waited for: when it ended is not known)
+    f.pending = f.blit_pending = false;
+    gt_collect(f);
+}
+
+void VkRenderer::wait_all() {
+    for (Frame& f : frames) wait_frame(f);
+    vkDeviceWaitIdle(dev);   // (the presentation too)
+}
+
+void VkRenderer::wait_ready() {
+    if (!frame_ready) {
+        const double t = gt.on ? gt_now() : 0;
+        frame_at = (frame_at + 1) % frames_used;
+        fr = &frames[frame_at];
+        cmd = fr->cmd;
+        wait_frame(*fr);
+        frame_ready = true;
+        if (gt.on) gt.wait_draw += gt_now() - t;
+    }
+    if (gt.on) fr->t_begin = gt_now();
 }
 
 void VkRenderer::gt_report() {
     const double now = gt_now();
-    if (gt.t_start < 0) { gt = GpuTiming{gt.on, gt.pool, gt.period_ns, gt.draw_q, gt.blit_q}; gt.t_start = now; return; }
+    if (gt.t_start < 0) { gt = GpuTiming{gt.on, gt.pool, gt.period_ns}; gt.t_start = now; return; }
     if (now - gt.t_start < 5000) return;
     const double d = std::max<double>(1, double(gt.draws)), p = std::max<double>(1, double(gt.presents));
     fprintf(stderr, "gpu time %dx%d msaa %d: %.1f pictures a second; draw: wait %.1f record %.1f ms, GPU %.1f ms; present: wait %.1f acquire %.1f call %.1f ms, GPU blit %.1f ms; sheets uploaded %llu times\n",
             settings.width, settings.height, int(samples), double(gt.presents) * 1000 / (now - gt.t_start),
             gt.wait_draw / d, gt.record / d, gt.gpu_draw / std::max<double>(1, double(gt.gpu_draws)),
             gt.wait_present / p, gt.acquire / p, gt.present_call / p, gt.gpu_blit / std::max<double>(1, double(gt.gpu_blits)), (unsigned long long)gt.sheet_uploads);
+    fprintf(stderr, "gpu time: %d in work; a picture begun to done on the GPU %.1f ms (the %llu waited for)\n", frames_used,
+            gt.delay / std::max<double>(1, double(gt.delays)), (unsigned long long)gt.delays);
     fprintf(stderr, "gpu time by pass:");
     for (int i = 0; i + 1 < GT_MARKS; i++) fprintf(stderr, "%s %s %.2f", i ? "," : "", GPU_PASS[i], gpu_pass_mean(i));
     fprintf(stderr, " ms\n");
@@ -711,12 +752,11 @@ void VkRenderer::draw(const Scene* scene_p, Real3D* r_p, const UiFrame* ui) {
 }
 
 void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16_t* sheet1, bool tex_changed, const UiFrame* ui) {
-    const double gt0 = gt.on ? gt_now() : 0;
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
+    if (!frame_ready) wait_ready();
     // (live shadows: made for the level last asked for, and kept while a scene has none: its viewports then read no map)
     const bool shadow_new = scene_p && scene_p->shadow.level && std::clamp(scene_p->shadow.level, 1, 2) != shadow_level;
     if (filter_now() != pipe_filter || shadow_new) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
-        vkDeviceWaitIdle(dev);
+        wait_all();
         if (shadow_new) {
             shadow_level = std::clamp(scene_p->shadow.level, 1, 2);
             destroy_framebuffers();   // (the 1.1 path's: one names the old map)
@@ -728,10 +768,10 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     }
     if (scene_p && scene_p->water.on && !water_tried) make_water();
     const auto cpu_t0 = std::chrono::steady_clock::now();   // cpu_ms
-    if (gt.on) { gt.wait_draw += gt_now() - gt0; gt.draws++; }
+    if (gt.on) gt.draws++;
     // layer images (re)made at the needed width
     if (scene_p && layer_w > 0 && layer_w != layer_alloc_w) {
-        vkDeviceWaitIdle(dev);
+        wait_all();
         for (auto& im : layer_img) free_image(im);
         for (auto& im : layer_img)
             im = make_image(uint32_t(layer_w), 384, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -742,9 +782,12 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             {sampler_nearest, layer_img[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
         VkWriteDescriptorSet w[2]{};
         w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[0].dstSet = dset; w[0].dstBinding = 0; w[0].descriptorCount = 1; w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &ii[0];
-        w[1].dstSet = dset; w[1].dstBinding = 1; w[1].descriptorCount = 2; w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[1].pImageInfo = &ii[1];
-        vkUpdateDescriptorSets(dev, 2, w, 0, nullptr);
+        w[0].dstBinding = 0; w[0].descriptorCount = 1; w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &ii[0];
+        w[1].dstBinding = 1; w[1].descriptorCount = 2; w[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[1].pImageInfo = &ii[1];
+        for (Frame& f : frames) {
+            w[0].dstSet = w[1].dstSet = f.dset;
+            vkUpdateDescriptorSets(dev, 2, w, 0, nullptr);
+        }
         sheets_ready = false; // force the first layout transition with the new set
     }
     const bool game = scene_p && sheet0 && sheet1 && layer_alloc_w > 0;
@@ -764,7 +807,6 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                 if (pending_overlay[i]) pending_above[i] = pending_overlay[i];
         }
     }
-    vkResetFences(dev, 1, &fence);
 
     // staging: texture sheet rows that changed, then the two layers, then the UI atlas
     const bool any_tex = game && tex_changed;
@@ -773,15 +815,16 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkDeviceSize sheet_bytes = game && (any_tex || !sheets_ready || graft) ? sheet_layers * 2048ull * 1024 * 2 : 0;
     VkDeviceSize layer_bytes = game && layers_dirty ? 2ull * layer_w * 384 * 4 : 0;
     VkDeviceSize atlas_bytes = atlas_dirty ? VkDeviceSize(atlas_w) * atlas_h * 4 : 0;
-    VkDeviceSize title_bytes = title_dirty ? pending_title.size() * 4 : 0;   // (after the fence: nothing in flight uses the old one)
+    VkDeviceSize title_bytes = title_dirty ? pending_title.size() * 4 : 0;
     if (title_bytes) {
+        wait_all();   // (the frame before may use the old one)
         free_image(ui_title);
         ui_title = make_image(uint32_t(title_w), uint32_t(title_h), uint32_t(std::max(title_layers, 2)), VK_FORMAT_R8G8B8A8_UNORM,
                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         write_title_sets();
     }
-    ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + title_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    uint8_t* sp = static_cast<uint8_t*>(staging.map);
+    ensure_buffer(fr->staging, sheet_bytes + layer_bytes + atlas_bytes + title_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    uint8_t* sp = static_cast<uint8_t*>(fr->staging.map);
     if (sheet_bytes) {
         gt.sheet_uploads++;
         memcpy(sp, sheet0, 2048 * 1024 * 2);
@@ -800,11 +843,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (title_bytes) memcpy(sp + sheet_bytes + layer_bytes + atlas_bytes, pending_title.data(), size_t(title_bytes));
     // vertices: opaque then alpha (the alpha triangles reversed: drawn last to first, as MAME)
     size_t nv = scene.opaque.size() + scene.alpha.size();
-    ensure_buffer(vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    SceneVertex* vp = static_cast<SceneVertex*>(vertices.map);
-    ensure_views(scene.viewports.size());   // (the fence above waited for the last frame)
+    ensure_buffer(fr->vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    SceneVertex* vp = static_cast<SceneVertex*>(fr->vertices.map);
+    ensure_views(*fr, scene.viewports.size());
     // the point lights (flame light)
-    memcpy(lights.map, scene.point_lights.data(), std::min<size_t>(scene.point_lights.size(), MAX_LIGHTS * 8) * sizeof(float));
+    memcpy(fr->lights.map, scene.point_lights.data(), std::min<size_t>(scene.point_lights.size(), MAX_LIGHTS * 8) * sizeof(float));
     // opaque: each viewport's models in reverse order, each model's polygons
     // in their own order. With the depth test's ">=", a later polygon wins a
     // tie: so inside a model the later one (a car's damage over its body), and
@@ -870,15 +913,21 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     for (size_t vi = 0; vi < scene.viewports.size(); vi++) any_water = any_water || alpha_layer1[vi] > alpha_water[vi];
     size_t ui_n = ui ? ui->verts.size() : 0;
     if (ui_n) {
-        ensure_buffer(ui_vertices, ui_n * sizeof(UiVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        memcpy(ui_vertices.map, ui->verts.data(), ui_n * sizeof(UiVertex));
+        ensure_buffer(fr->ui_vertices, ui_n * sizeof(UiVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        memcpy(fr->ui_vertices.map, ui->verts.data(), ui_n * sizeof(UiVertex));
     }
 
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkResetCommandBuffer(cmd, 0);
     vkBeginCommandBuffer(cmd, &bi);
-    if (gt.on) vkCmdResetQueryPool(cmd, gt.pool, 0, GT_MARKS);
+    if (gt.on) vkCmdResetQueryPool(cmd, gt.pool, gt_first(*fr), GT_MARKS);
+    // the frame before may still be drawn, on the same targets and textures: all
+    // of it before all of this one. The barriers below only order this frame's own
+    VkMemoryBarrier before{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    before.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    before.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
     gt_mark(GT_START);
     if (sheet_bytes) {
         barrier(cmd, sheets.img, sheets_ready ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -889,7 +938,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             c[p].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, uint32_t(p), 1};
             c[p].imageExtent = {2048, 1024, 1};
         }
-        vkCmdCopyBufferToImage(cmd, staging.buf, sheets.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, sheet_layers, c);
+        vkCmdCopyBufferToImage(cmd, fr->staging.buf, sheets.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, sheet_layers, c);
         barrier(cmd, sheets.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, 4);
         sheets_ready = true;
@@ -902,7 +951,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             c.bufferOffset = sheet_bytes + VkDeviceSize(i) * layer_w * 384 * 4;
             c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             c.imageExtent = {uint32_t(layer_w), 384, 1};
-            vkCmdCopyBufferToImage(cmd, staging.buf, layer_img[i].img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            vkCmdCopyBufferToImage(cmd, fr->staging.buf, layer_img[i].img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
             barrier(cmd, layer_img[i].img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         }
@@ -915,7 +964,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         c.bufferOffset = sheet_bytes + layer_bytes;
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.imageExtent = {uint32_t(atlas_w), uint32_t(atlas_h), 1};
-        vkCmdCopyBufferToImage(cmd, staging.buf, ui_atlas.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        vkCmdCopyBufferToImage(cmd, fr->staging.buf, ui_atlas.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
         barrier(cmd, ui_atlas.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         atlas_dirty = false;
@@ -929,7 +978,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         c.bufferOffset = sheet_bytes + layer_bytes + atlas_bytes;
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, uint32_t(title_layers)};
         c.imageExtent = {uint32_t(title_w), uint32_t(title_h), 1};
-        vkCmdCopyBufferToImage(cmd, staging.buf, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        vkCmdCopyBufferToImage(cmd, fr->staging.buf, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
         barrier(cmd, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, n);
         title_dirty = false;
@@ -968,7 +1017,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         UiPC bpc{{float(settings.width), float(settings.height)}, ui->time, 0, ui->water};
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bpc, &bpc);
         VkDeviceSize bz = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &bz);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &fr->ui_vertices.buf, &bz);
         vkCmdDraw(cmd, 6, 1, 0, 0);   // the first six vertices: the background quad
         end_rendering(cmd);
         barrier(cmd, bg_img.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1133,7 +1182,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     draw_at(w3, h3);
     const bool zoomed = settings.zoom < 0.999f;
     const uint32_t view0 = 0;   // the dynamic offset where no viewport is meant
-    if (game) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &dset, 1, &view0);
+    if (game) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &fr->dset, 1, &view0);
 
     auto draw_layer = [&](int index) {
         // the layer image is layer_w wide around the 496 centre columns
@@ -1149,7 +1198,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             pc.rect[0] = ax / W * 2 - 1; pc.rect[2] = (ax + area_w) / W * 2 - 1;
         }
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_layer);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layer_layout, 0, 1, &dset, 1, &view0);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layer_layout, 0, 1, &fr->dset, 1, &view0);
         vkCmdPushConstants(cmd, layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdDraw(cmd, 4, 1, 0, 0);
     };
@@ -1167,7 +1216,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                    {cx, ay + f.spot_y * ky, 1.0f / std::max(1.0f, f.spot_rx * kx), 1.0f / std::max(1.0f, f.spot_ry * ky)},
                    {f.spot_rgb[0], f.spot_rgb[1], f.spot_rgb[2], 0}};
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_layer);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layer_layout, 0, 1, &dset, 1, &view0);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layer_layout, 0, 1, &fr->dset, 1, &view0);
         vkCmdPushConstants(cmd, layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdDraw(cmd, 4, 1, 0, 0);
     };
@@ -1179,7 +1228,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (world) draw_below();
 
     VkDeviceSize zero = 0;
-    if (game) vkCmdBindVertexBuffers(cmd, 0, 1, &vertices.buf, &zero);
+    if (game) vkCmdBindVertexBuffers(cmd, 0, 1, &fr->vertices.buf, &zero);
     int last_pri = -1;
     if (spread) layout->viewport_shifts(scene, (bw - area_w) * 0.5f / kx, vp_shift);
     else vp_shift.assign(scene.viewports.size(), 0.0f);
@@ -1366,7 +1415,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
         const uint32_t view_at = uint32_t(vi * view_stride);
-        memcpy(static_cast<uint8_t*>(views.map) + view_at, &vd, sizeof vd);   // (the same in each pass)
+        memcpy(static_cast<uint8_t*>(fr->views.map) + view_at, &vd, sizeof vd);   // (the same in each pass)
         // only the race picture glows: a viewport not covering the 4:3 picture's
         // width (the 3D speedometer, the mirror, select pieces) never does
         // (nor one the game says does not)
@@ -1376,7 +1425,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         static const bool no_fog = getenv("M3_NO_FOG") != nullptr;   // debug
         if (no_fog) pc[8] = pc[9] = 0;
         vkCmdPushConstants(cmd, model_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &dset, 1, &view_at);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &fr->dset, 1, &view_at);
         if (pass == 0) {
             const bool under = water && (scene.opaque[v.first_opaque].flags & WATER_UNDER);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, under ? (glows ? pipe_under_g : pipe_under) : p_opaque);
@@ -1411,7 +1460,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             pass_break(true, true);
             fill_water(scene.water, vw, vh);   // (one viewport has the water: the buffer is the frame's)
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mask_on ? pipe_water_g : pipe_water);
-            const VkDescriptorSet sets[2] = {dset, water_dset};
+            const VkDescriptorSet sets[2] = {fr->dset, fr->water_dset};
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout, 0, 2, sets, 1, &view_at);
             vkCmdPushConstants(cmd, water_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
             vkCmdDraw(cmd, n1 - nw, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nw, 0);
@@ -1568,7 +1617,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
         UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0, ui->water};   // the menus laid out at the window's size
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
-        vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &zero);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &fr->ui_vertices.buf, &zero);
         uint32_t first = 0;
         if (bg) {
             // vertices 6-11: the background picture scaled up (textured)
@@ -1583,21 +1632,23 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     barrier(cmd, color.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     gt_mark(GT_END);
-    gt.draw_q = gt.on;
+    fr->draw_q = gt.on;
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
-    VKCHECK(vkQueueSubmit(queue, 1, &si, fence));
-    frame_pending = true;
+    vkResetFences(dev, 1, &fr->fence);
+    VKCHECK(vkQueueSubmit(queue, 1, &si, fr->fence));
+    fr->pending = true;
+    frame_ready = false;
     cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpu_t0).count();
     if (gt.on) gt.record += cpu_ms;
 }
 
 void VkRenderer::read_back(std::vector<uint32_t>& rgba) {
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
+    for (Frame& f : frames) wait_frame(f);
     VkDeviceSize bytes = VkDeviceSize(settings.width) * settings.height * 4;
     ensure_buffer(readback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-    vkResetFences(dev, 1, &fence);
+    vkResetFences(dev, 1, &fr->fence);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkResetCommandBuffer(cmd, 0);
@@ -1609,8 +1660,8 @@ void VkRenderer::read_back(std::vector<uint32_t>& rgba) {
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
-    vkQueueSubmit(queue, 1, &si, fence);
-    vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX);
+    vkQueueSubmit(queue, 1, &si, fr->fence);
+    vkWaitForFences(dev, 1, &fr->fence, VK_TRUE, UINT64_MAX);
     rgba.resize(size_t(settings.width) * settings.height);
     memcpy(rgba.data(), readback.map, bytes);
 }
@@ -1691,10 +1742,10 @@ void VkRenderer::resize_swapchain(int w, int h) { want_w = w; want_h = h; swapch
 void VkRenderer::present() {
     if (!surface) return;
     double gt0 = gt.on ? gt_now() : 0;
-    if (frame_pending) { vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX); frame_pending = false; gt_collect(); }
+    if (frames_used == 1) wait_frame(*fr);   // (debug: as before 5l)
     if (gt.on) { const double t = gt_now(); gt.wait_present += t - gt0; gt0 = t; }
     if (swapchain_bad) {
-        vkDeviceWaitIdle(dev);
+        wait_all();
         if (surface_lost) {
             if (!remake_surface) return;
             VkSurfaceKHR s = remake_surface();
@@ -1711,23 +1762,23 @@ void VkRenderer::present() {
         if (swapchain_bad) return;
     }
     uint32_t idx = 0;
-    VkResult ar = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, sem_acquire, VK_NULL_HANDLE, &idx);
+    VkResult ar = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, fr->sem_acquire, VK_NULL_HANDLE, &idx);
     if (gt.on) { const double t = gt_now(); gt.acquire += t - gt0; gt0 = t; }
     if (ar == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
     if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_ERROR_SURFACE_LOST_KHR) { swapchain_bad = true; return; }
-    vkResetFences(dev, 1, &fence);
+    const VkCommandBuffer cb = fr->cmd_blit;   // (draw()'s may still be running)
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkResetCommandBuffer(cmd, 0);
-    vkBeginCommandBuffer(cmd, &bi);
-    if (gt.on) { vkCmdResetQueryPool(cmd, gt.pool, GT_MARKS, 2); vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, gt.pool, GT_MARKS); }
+    vkResetCommandBuffer(cb, 0);
+    vkBeginCommandBuffer(cb, &bi);
+    if (gt.on) { vkCmdResetQueryPool(cb, gt.pool, gt_first(*fr) + GT_MARKS, 2); vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, gt_first(*fr) + GT_MARKS); }
     VkImage img = sc_images[idx];
-    barrier(cmd, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+    barrier(cb, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     VkClearColorValue black{{0, 0, 0, 1}};
     VkImageSubresourceRange rng{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rng);
-    barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+    vkCmdClearColorImage(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rng);
+    barrier(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     // fit the picture into the window, keeping its aspect
     float sw = float(sc_extent.width), sh = float(sc_extent.height);
@@ -1740,18 +1791,19 @@ void VkRenderer::present() {
     b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     b.dstOffsets[0] = {dx, dy, 0};
     b.dstOffsets[1] = {dx + dw, dy + dh, 1};
-    vkCmdBlitImage(cmd, color.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
-    barrier(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT,
+    vkCmdBlitImage(cb, color.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+    barrier(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0);
-    if (gt.on) { vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, GT_MARKS + 1); gt.blit_q = true; }
-    vkEndCommandBuffer(cmd);
+    if (gt.on) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, gt_first(*fr) + GT_MARKS + 1); fr->blit_q = true; }
+    vkEndCommandBuffer(cb);
     VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    si.waitSemaphoreCount = 1; si.pWaitSemaphores = &sem_acquire; si.pWaitDstStageMask = &wait;
-    si.commandBufferCount = 1; si.pCommandBuffers = &cmd;
+    si.waitSemaphoreCount = 1; si.pWaitSemaphores = &fr->sem_acquire; si.pWaitDstStageMask = &wait;
+    si.commandBufferCount = 1; si.pCommandBuffers = &cb;
     si.signalSemaphoreCount = 1; si.pSignalSemaphores = &sem_done[idx];
-    vkQueueSubmit(queue, 1, &si, fence);
-    frame_pending = true;
+    vkResetFences(dev, 1, &fr->fence_blit);
+    VKCHECK(vkQueueSubmit(queue, 1, &si, fr->fence_blit));
+    fr->blit_pending = true;
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &sem_done[idx];
     pi.swapchainCount = 1; pi.pSwapchains = &swapchain; pi.pImageIndices = &idx;
@@ -1768,7 +1820,9 @@ void VkRenderer::shutdown() {
     destroy_targets();
     free_image(sheets);
     for (auto& im : layer_img) free_image(im);
-    free_buffer(staging); free_buffer(vertices); free_buffer(lights); free_buffer(views); free_buffer(readback); free_buffer(ui_vertices);
+    for (Frame& f : frames)
+        for (Buffer* b : {&f.staging, &f.vertices, &f.ui_vertices, &f.lights, &f.views}) free_buffer(*b);
+    free_buffer(readback);
     free_image(ui_atlas);
     free_image(ui_title);
     destroy_pass_pipelines();
@@ -1787,8 +1841,11 @@ void VkRenderer::shutdown() {
     vkDestroyDescriptorPool(dev, dpool, nullptr);
     vkDestroyDescriptorSetLayout(dev, dsl, nullptr);
     vkDestroySampler(dev, sampler_nearest, nullptr);
-    vkDestroySemaphore(dev, sem_acquire, nullptr);
-    vkDestroyFence(dev, fence, nullptr);
+    for (Frame& f : frames) {
+        vkDestroySemaphore(dev, f.sem_acquire, nullptr);
+        vkDestroyFence(dev, f.fence, nullptr);
+        vkDestroyFence(dev, f.fence_blit, nullptr);
+    }
     vkDestroyCommandPool(dev, pool, nullptr);
     vkDestroyDevice(dev, nullptr);
     dev = VK_NULL_HANDLE;

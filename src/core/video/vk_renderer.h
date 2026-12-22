@@ -92,6 +92,9 @@ public:
     // by the same rules but never with the game's banner rows (TECHNICAL 11)
     void set_layers(const uint32_t* below, const uint32_t* above, int layer_w, const uint8_t* moving_rows = nullptr,
                     const uint32_t* overlay = nullptr);
+    // two frames in work (TECHNICAL 5l): wait until the next picture can be made, so
+    // that what it shows is chosen after the wait; draw() waits itself if not called
+    void wait_ready();
     // draw one frame; textures are updated from r's dirty cells.
     // scene/r null: no game picture (the menu); ui: drawn over everything
     void draw(const Scene* scene, Real3D* r, const UiFrame* ui);
@@ -170,22 +173,44 @@ private:
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t qfamily = 0;
     VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    bool frame_pending = false;
+    // Two frames in work (TECHNICAL 5l): what the CPU writes for a picture while the
+    // GPU may still read the one before's, and what tells that a picture is done. The
+    // targets and textures are one of each: the GPU writes them, in order.
+    static constexpr int MAX_FRAMES = 2;
+    struct Frame {
+        VkCommandBuffer cmd = VK_NULL_HANDLE, cmd_blit = VK_NULL_HANDLE;   // draw()'s, present()'s
+        VkFence fence = VK_NULL_HANDLE, fence_blit = VK_NULL_HANDLE;
+        bool pending = false, blit_pending = false;     // submitted, not yet waited for
+        VkSemaphore sem_acquire = VK_NULL_HANDLE;       // free again once fence_blit is waited
+        Buffer staging, vertices, ui_vertices;
+        Buffer lights;                                  // point lights (flame light, TECHNICAL 5d), binding 2
+        Buffer views;                                   // ViewData, binding 3
+        Buffer water_data;                              // water.frag's numbers
+        VkDescriptorSet dset = VK_NULL_HANDLE, water_dset = VK_NULL_HANDLE;   // (they name the buffers above)
+        bool draw_q = false, blit_q = false;            // M3_LOG_GPU_TIME: queries written, not yet read
+        double t_begin = 0;                             // the same: when its picture was begun
+    } frames[MAX_FRAMES];
+    int frames_used = MAX_FRAMES;           // M3_FRAMES_IN_WORK=1: one, as before 5l
+    int frame_at = 0;
+    Frame* fr = &frames[0];                 // the one being made, or the last made
+    VkCommandBuffer cmd = VK_NULL_HANDLE;   // fr->cmd
+    bool frame_ready = false;               // fr is waited for and not yet drawn
+    void wait_frame(Frame& f);
+    void wait_all();                        // nothing in work: before a shared image is freed or a set rewritten
     // M3_LOG_GPU_TIME=1 (TECHNICAL 17 "Phase 5c"): where a picture's time goes,
     // a line every 5 s: the GPU's own time by timestamps, the CPU's waits
     struct GpuTiming {
         bool on = false;
         VkQueryPool pool = VK_NULL_HANDLE;
         double period_ns = 1;
-        bool draw_q = false, blit_q = false;   // queries written in the pending submit
-        double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0;
+        double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0, delay = 0;
         double gpu_pass[GT_MARKS - 1] = {};    // draw()'s, between its marks
-        uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0;
+        uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0, delays = 0;
     } gt;
     void gt_mark(GpuMark m);    // in draw(), each once and in order
-    void gt_collect();          // after the fence: the finished submit's timestamps
+    static constexpr uint32_t GT_QUERIES = GT_MARKS + 2;   // a frame's: draw()'s, then the blit's two
+    uint32_t gt_first(const Frame& f) const { return uint32_t(&f - frames) * GT_QUERIES; }
+    void gt_collect(Frame& f);  // after its fences: the finished submits' timestamps
     void gt_report();
 
     RenderSettings settings;
@@ -269,10 +294,8 @@ private:
     // the water pass (TECHNICAL 5e; water.cpp): made with the first scene that has Scene::water
     bool water_made = false, water_tried = false;
     Image water_copy;              // the picture before the water, one sample
-    Buffer water_data;             // water.frag's numbers
     VkDescriptorSetLayout water_dsl = VK_NULL_HANDLE;
     VkDescriptorPool water_dpool = VK_NULL_HANDLE;
-    VkDescriptorSet water_dset = VK_NULL_HANDLE;
     VkPipelineLayout water_layout = VK_NULL_HANDLE;
     VkPipeline pipe_water = VK_NULL_HANDLE, pipe_water_g = VK_NULL_HANDLE;     // the water's polygons (_g: with the glow mask)
     VkPipeline pipe_under = VK_NULL_HANDLE, pipe_under_g = VK_NULL_HANDLE;     // opaque ones marked WATER_UNDER: no alpha to coverage
@@ -296,7 +319,6 @@ private:
     int title_w = 0, title_h = 0, title_layers = 0;
     bool title_dirty = false;
     void write_title_sets();
-    Buffer ui_vertices;
     VkDescriptorSetLayout ui_dsl = VK_NULL_HANDLE;
     VkDescriptorPool ui_dpool = VK_NULL_HANDLE;
     VkDescriptorSet ui_dset = VK_NULL_HANDLE;
@@ -306,15 +328,13 @@ private:
     int bg_w = 0, bg_h = 0;
     VkDescriptorSet bg_dset = VK_NULL_HANDLE;
     bool create_ui_pipeline(std::string& err);
-    Buffer staging, vertices, readback;
-    Buffer lights;                       // point lights (flame light, TECHNICAL 5d), binding 2
+    Buffer readback;
     static constexpr uint32_t MAX_LIGHTS = 256;
     // what a viewport's shaders read beyond the push constants (ViewData in
     // vk_renderer.cpp, model.frag's View): binding 3, a dynamic offset a viewport
     static constexpr uint32_t MODEL_PC_BYTES = 96;
-    Buffer views;
     VkDeviceSize view_stride = 0;
-    void ensure_views(size_t n);         // room for n viewports (no frame in work)
+    void ensure_views(Frame& f, size_t n);   // room for n viewports (f not in work)
     bool split_3d = false;               // M3_SPLIT_3D (debug): the 3D's pass ended and taken up again at "opaque done"
     bool sheets_ready = false;
     std::vector<uint32_t> pending_below, pending_above;
@@ -327,7 +347,6 @@ private:
 
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
-    VkDescriptorSet dset = VK_NULL_HANDLE;
     VkPipelineLayout model_layout = VK_NULL_HANDLE, layer_layout = VK_NULL_HANDLE;
     VkPipeline pipe_opaque = VK_NULL_HANDLE, pipe_alpha = VK_NULL_HANDLE, pipe_layer = VK_NULL_HANDLE;
     // translucent contour polygons: blended, and writing depth where they pass the
@@ -354,8 +373,7 @@ private:
     VkFormat sc_format = VK_FORMAT_UNDEFINED;
     VkExtent2D sc_extent{};
     // sem_done: one per swapchain image (the presentation may still hold the last one: Vulkan's
-    // validation layer, 2026-12-11); sem_acquire is free again once the frame's fence is waited
-    VkSemaphore sem_acquire = VK_NULL_HANDLE;
+    // validation layer, 2026-12-11); Frame::sem_acquire is a frame's
     std::vector<VkSemaphore> sem_done;
     bool swapchain_bad = false;
     int want_w = 0, want_h = 0;

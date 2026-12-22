@@ -43,4 +43,7 @@ Every other command and `M3_*` debug switch: Cab603's skill `video-debug`.
 - A new per-viewport number: `ViewData` (a uniform buffer), not the push
   constants. An effect that reads the depth goes at "opaque done"
   (`mark_opaque_done`, `pass_break`), its time in a `GpuMark` (TECHNICAL 5h).
+- Two frames are in work (TECHNICAL 5l): a buffer the CPU writes each picture goes in
+  `VkRenderer::Frame`; before a shared image is freed or a set rewritten, `wait_all`.
+  Check with `VK_LAYER_VALIDATE_SYNC=1` and overlapping draws (`M3_DRAW_REPEAT=4 M3_DRAW_NO_READ=1`).
 - Never `getenv` in per-frame / per-polygon paths (slow on Windows): read once.

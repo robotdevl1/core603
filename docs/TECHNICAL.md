@@ -1254,7 +1254,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   the lake in the vertices' `probe`, and may flag opaque polygons
   `WATER_UNDER` (bit 31): under the water, not part of the reflection. The
   first opaque vertex of a viewport decides for the viewport's pipeline, so
-  flag whole viewports. One viewport a frame may hold water (one buffer).
+  flag whole viewports. One viewport a frame may hold water (one buffer a frame in work: 5l).
 - `VkRenderer::draw` ends the 3D's pass before the water (`pass_break`, 5h), copies the resolved
   picture, makes the depth a read-only texture that is still tested against,
   draws the water without blending, and takes the pass up again. Targets are
@@ -1330,7 +1330,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 - The model shaders' push constants were full (128 bytes, the least Vulkan
   promises). A uniform buffer stands beside them: set 0, binding 3, one
   `ViewData` a viewport (`model.frag`'s `View`), reached by a dynamic offset,
-  written as the viewport is drawn (one frame in work, so one buffer).
+  written as the viewport is drawn (one buffer a frame in work: 5l).
 - The spotlight's 10 numbers moved there; the push constants are 96 bytes
   (`MODEL_PC_BYTES`). A new per-viewport number goes into `ViewData`.
 - Every bind of the set needs the offset (`view_at`; `view0` for the layers).
@@ -1564,6 +1564,58 @@ to the byte (three frames), the validation layer silent but for the known unused
 output. On the SER8 0.3-0.6 ms of GPU time (Cab603's TECHNICAL 5d); not measured on a phone; the edges' steadiness in motion not judged
 by eye in the window.
 `M3_PRINT_SHADOW_MAP=1` prints the map's fit; `M3_SHADOW_STRENGTH=S` tries a strength.
+
+### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
+
+#### What was slow
+
+`present` waited for draw's fence before it recorded its blit, and the next `draw`
+waited for the blit: the CPU's part of a picture and the GPU's added up. Now the CPU
+makes a picture while the GPU draws the one before.
+
+#### What there are two of
+
+- `Frame`: both command buffers and fences (draw's, the blit's), the acquire semaphore, the
+  buffers the CPU writes (staging, vertices, UI vertices, point lights, `ViewData`, the
+  water's) and the two descriptor sets that name them, its range of the timestamp queries.
+  `cmd` is the current frame's draw buffer. **A new buffer the CPU writes each picture goes in `Frame`.**
+- One of each stays: targets, sheets, layer images, atlas, title picture, the UI's sets. The
+  GPU writes them, in order: one full memory barrier at the start of draw's commands puts
+  all of the frame before ahead of this one. The barriers after it order only the frame itself.
+- Before one of those is freed, or a set rewritten that both frames' sets share: `wait_all`.
+  A set write for a shared image goes to both frames' sets.
+- Two submits a picture still: in one, the wait for the screen's image would hold up the uploads too.
+- `wait_ready` (the window's loop calls it before it takes the newest frame and the
+  smoothing's moment): the wait is over before what is shown is chosen. `draw` waits itself if not called.
+- `M3_FRAMES_IN_WORK=1`: the old way, for comparing in one build.
+
+#### Numbers
+
+HD 620 laptop, a window of 960x540, 4x MSAA, bloom, smooth motion, Cab603's PE race; 5 s means in the race:
+
+| | Pictures a second | GPU ms | Begun to done, ms |
+|---|---|---|---|
+| The build before | 41-44 | 6.9-9.6 | not measured |
+| One in work | 41-45 | 6.8-9.9 | 22-25 |
+| Two | 55-68 | 6.3-9.3 | 24-30 |
+| Ambient occlusion Medium, one | 37-39 | 7.7-11.6 | 26-27 |
+| The same, two | 48-55 | 7.5-11.7 | 28-30 |
+
+- **The delay**: "begun to done" (`M3_LOG_GPU_TIME`) runs from `wait_ready` to the end on the GPU, and only of
+  pictures the CPU had to wait for (with two, 4-57 in 5 s: a small sample, the slowest ones). So a few ms
+  more, not a whole picture. Where the screen paces the loop (the menus here) the wait is in the acquire, as before.
+- With two, the CPU's own part (the tile layers, ~7.5 ms here) is what is left of the limit on this laptop.
+
+#### Checked
+
+- Pictures against the build before, four draws overlapping, 640x360 wide, 16 cases (four frames: plain, ambient
+  occlusion, 1.1 path with 3D at 125%, live shadows) and three of Scud's MEDIUM: the same, but for up to ~7 pixels
+  in some, which **the build before differs by from itself** too (seen on PE frame 4200 and a BotE frame; not looked into).
+- The validation layer with its synchronization checks (`VK_LAYER_VALIDATE_SYNC=1`): silent but for the known
+  unused glow output, headless and in the window (F9, F11, pictures taken, and the filter, lighting, MSAA, output
+  size, 3D resolution and shadows changed in play). Without the barrier it reports
+  write-after-write hazards, so it does look across frames.
+- Not checked: the water pass with two frames (no game here uses it), a phone, a lost surface.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

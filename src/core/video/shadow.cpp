@@ -37,8 +37,11 @@ void VkRenderer::create_shadow_map() {
     shadow_ready = false;
     const VkDescriptorImageInfo ii{sampler_nearest, shadow_map.view, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = dset; w.dstBinding = 4; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    w.dstBinding = 4; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
+    for (Frame& f : frames) {
+        w.dstSet = f.dset;
+        vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    }
 }
 
 bool VkRenderer::create_shadow_pipeline(std::string& err) {   // with the pass pipelines
@@ -231,7 +234,7 @@ void VkRenderer::draw_shadow_map(VkCommandBuffer cb, const Scene& scene, const S
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_shadow);
     vkCmdPushConstants(cb, shadow_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof fit->m, fit->m);
     const VkDeviceSize zero = 0;
-    vkCmdBindVertexBuffers(cb, 0, 1, &vertices.buf, &zero);
+    vkCmdBindVertexBuffers(cb, 0, 1, &fr->vertices.buf, &zero);
     for (size_t i = 0; i < scene.instances.size(); i++)
         if (scene.instances[i].caster && scene.instances[i].opaque_count) vkCmdDraw(cb, scene.instances[i].opaque_count, 1, inst_opaque_at[i], 0);
     end_rendering(cb);
