@@ -7,6 +7,7 @@
 // data/<set>/logo.png. Our code. TECHNICAL.md 10, 14.
 #pragma once
 #include "arcade_look.h"
+#include "game_font.h"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -64,7 +65,7 @@ struct LogoSource {
     // on the same run (the menus' arcade look): the game's font sheet
     // (game_font.h; empty: not made) and the title picture's frame
     // (title_picture.h; null: none), its own sheets as they were then
-    std::vector<uint32_t> font;
+    GameFont font;
     std::shared_ptr<m3::Scene> title;
     std::vector<uint16_t> title_sheet0, title_sheet1;
 };

@@ -35,8 +35,10 @@ bool load_title_scene(const std::string& path, m3::Scene& scene, std::vector<uin
 // there and made the current way (its header read)
 bool title_scene_current(const std::string& path);
 // drawn at w x h for the set (its crop and look, above; the renderer's output
-// settings put back after; the caller's next game frame must send its sheets again)
+// settings put back after; light: the moving water's pattern, the picture then split,
+// ArcadeLook::title_split; empty: a whole picture;
+// layers: the pictures in rgba, one under the other, front to back (ArcadeLook::title_layer; else 1); the caller's next game frame must send its sheets again)
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba);
+                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba, TitleLight& light, int& layers);
 
 } // namespace ui

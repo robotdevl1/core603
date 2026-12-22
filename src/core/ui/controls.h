@@ -29,6 +29,11 @@ public:
     // board's inputs from them (on the main thread, in update); the
     // driving cabinet's own mapping when the table is the default
     std::function<void(const ActionState&, m3::Inputs&)> cabinet;
+    // the game is played now (not a menu over it): only then the mouse action
+    // (ActionSet::mouse) works and the mouse is read. Before update
+    void set_playing(bool on);
+    // the window should hold the mouse (hidden, its movement alone). After update
+    bool mouse_held() const { return playing && mouse.on; }
     // tests (M3_UI_SCRIPT): keys held by the script, as if on the keyboard (SDL_SCANCODE_COUNT entries)
     const bool* script_keys = nullptr;
     int gear() const { return gear_; }
@@ -86,6 +91,8 @@ private:
     int view = 2;                        // 0..3: VIEW1..4 (the game starts on VIEW3)
     float start_pulse = 0;
     bool start_hold = false;
+    bool playing = false;
+    MouseState mouse;
     struct Rest { std::vector<float> axis; std::vector<bool> button; std::vector<uint8_t> hat; };
     std::map<SDL_JoystickID, Rest> rest;   // joystick_moved: the last state seen, axes where they rest
     float value(int a, const bool* kb) const;   // kb null: the controllers alone

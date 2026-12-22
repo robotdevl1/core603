@@ -15,6 +15,7 @@
 
 namespace m3 {
 struct Scene;
+struct SceneWater;
 struct Real3D;
 
 // the front end's 2D (src/ui/): pixel positions, y down
@@ -23,13 +24,17 @@ struct UiVertex {
     uint32_t color;         // RGBA8 (R in the low byte), interpolated
     float hw, hh, radius, feather; // mode 1: half size, corner radius, edge softness (px)
     float border;           // mode 1: > 0 draws an outline this thick
-    uint32_t mode;          // 0 texture, 1 rounded rectangle, 2 the background
+    uint32_t mode;          // 0 texture, 1 rounded rectangle, 2 the background, 4 the title picture over moving water (u, v: 0..1 on screen; border: its layers)
 };
 struct UiFrame {
     std::vector<UiVertex> verts; // triangles
     float time = 0;
     float background = 0;        // > 0: the animated background under everything, this opaque
     float game_desat = 0;        // the game's picture this much towards grey (0..1: the pause menu)
+    // mode 4's water (ui/arcade_look.h TitleWater, colours 0..1; the fourth:
+    // horizon, tiles, squash, motion); light: the pattern's place and size in the
+    // atlas, texels; ripple, sway: each layer's, picture heights
+    struct Water { float top[4] = {}, deep[4] = {}, shaft[4] = {}, line[4] = {}, light[4] = {}, ripple[4] = {}, sway[4] = {}; } water;
     float width = 0, height = 0; // the menus' own size (their pixels mapped onto the picture); 0: the picture's
 };
 
@@ -96,6 +101,9 @@ public:
     // the UI's texture: RGBA8 up to ATLAS_W x ATLAS_H, uploaded with the next draw
     static constexpr int ATLAS_W = 2048, ATLAS_H = 4096;
     void set_ui_atlas(const uint32_t* rgba, int w, int h);
+    // the split title picture (UiVertex mode 4): layers pictures w x h, front
+    // to back, one after the other; a texture of its own, uploaded with the next draw
+    void set_ui_title(std::vector<uint32_t> rgba, int w, int h, int layers);
     // after draw(): copy the picture to rgba (width*height)
     void read_back(std::vector<uint32_t>& rgba);
     // after draw(): show it on the window (letterboxed to the swapchain)
@@ -196,6 +204,23 @@ private:
     void destroy_bloom_targets();
     void destroy_bloom();                                       // shutdown
     void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    // the water pass (TECHNICAL 5e; water.cpp): made with the first scene that has Scene::water
+    bool water_made = false, water_tried = false;
+    Image water_copy;              // the picture before the water, one sample
+    Buffer water_data;             // water.frag's numbers
+    VkDescriptorSetLayout water_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool water_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet water_dset = VK_NULL_HANDLE;
+    VkPipelineLayout water_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_water = VK_NULL_HANDLE, pipe_water_g = VK_NULL_HANDLE;     // the water's polygons (_g: with the glow mask)
+    VkPipeline pipe_under = VK_NULL_HANDLE, pipe_under_g = VK_NULL_HANDLE;     // opaque ones marked WATER_UNDER: no alpha to coverage
+    std::vector<uint32_t> alpha_water;                          // per viewport: where its water vertices start (up to alpha_layer1)
+    bool create_water(std::string& err);
+    void make_water();
+    void create_water_targets();                                // with create_targets (the size)
+    void destroy_water_targets();
+    void destroy_water();                                       // shutdown
+    void fill_water(const SceneWater& s, float vw, float vh);
     Image sheets;                  // 4 layers 2048x1024 R16_UINT: the game's 2, then a graft's 2 (stage 9)
     Image layer_img[2];            // below/above RGBA8
     int layer_w = 0, layer_alloc_w = 0;
@@ -204,6 +229,11 @@ private:
     std::vector<uint32_t> pending_atlas;
     int atlas_w = 0, atlas_h = 0;
     bool atlas_dirty = false, atlas_ready = false;
+    Image ui_title;                   // a 2D array, two layers at least
+    std::vector<uint32_t> pending_title;
+    int title_w = 0, title_h = 0, title_layers = 0;
+    bool title_dirty = false;
+    void write_title_sets();
     Buffer ui_vertices;
     VkDescriptorSetLayout ui_dsl = VK_NULL_HANDLE;
     VkDescriptorPool ui_dpool = VK_NULL_HANDLE;

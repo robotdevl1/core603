@@ -319,10 +319,8 @@ int run(GameModule& module, int argc, char** argv) {
         else canvas.set_logo({}, 0, 0);   // the name in type
         // the menus' arcade look: the game's font and the title picture (made
         // with the logo, ui::Preparer; drawn at the window's size by title_refresh)
-        std::vector<uint32_t> font;
-        int fw = 0, fh = 0;
-        if (ui::load_png(ui::game_font_path(data_root + "/" + set), font, fw, fh) && fw == ui::GAME_FONT_W && fh == ui::GAME_FONT_H)
-            canvas.set_game_font(std::move(font));
+        ui::GameFont font;
+        if (ui::load_game_font(data_root + "/" + set, set, font)) canvas.set_game_font(std::move(font));
         else canvas.set_game_font({});
         // the title picture: kept when it is this game's already (a logo
         // finished later must not drop it: drawing it again takes ~0.8 s on a phone)
@@ -337,6 +335,9 @@ int run(GameModule& module, int argc, char** argv) {
     };
     auto layout = [&]() {
         if (canvas.layout(pw, ph)) gpu.set_ui_atlas(canvas.atlas().data(), canvas.atlas_w(), canvas.atlas_h());
+        std::vector<uint32_t> px;
+        int w = 0, h = 0, layers = 0;
+        if (canvas.take_title(px, w, h, layers)) gpu.set_ui_title(std::move(px), w, h, layers);
     };
     // the title picture drawn again for the window's size (the menus only:
     // ~60-150 ms on an HD 620); the game's sheets go again with its next frame
@@ -344,10 +345,12 @@ int run(GameModule& module, int argc, char** argv) {
         if (!title_scene || (title_drawn_w == pw && title_drawn_h == ph)) return;   // (the menus' size: the window's)
         title_drawn_w = pw; title_drawn_h = ph;
         std::vector<uint32_t> px;
+        ui::TitleLight light;
+        int layers = 1;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px)) return;
+        if (!ui::draw_title_picture(gpu, *title_scene, title_sheet0, title_sheet1, pw, ph, title_set, px, light, layers)) return;
         title_sheets_used = true;
-        canvas.set_title(std::move(px), pw, ph);
+        canvas.set_title(std::move(px), pw, ph, std::move(light), ui::arcade_look(title_set).title_water, layers);
         layout();
         printf("title picture: %dx%d in %.0f ms\n", pw, ph, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     };
@@ -1322,9 +1325,12 @@ int run(GameModule& module, int argc, char** argv) {
         {
             std::lock_guard<std::mutex> l(input_mutex);
             controls.racing = module.pad_racing();   // the Special action holds START in a race only
+            controls.set_playing(mode == GAME);
             controls.update(keyed, dt);
             force.update(controls.steer_device(), controls.gamepads(), motor_now, mode == GAME);
         }
+        // a game whose cabinet takes the mouse: held by the window in play, let go in the menus
+        if (controls.mouse_held() != SDL_GetWindowRelativeMouseMode(win)) SDL_SetWindowRelativeMouseMode(win, controls.mouse_held());
 
         // the game's news (Cab603: linked play's lobby; the link lost or not started: back to the menu)
         if (!module.frame_input(now)) continue;

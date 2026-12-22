@@ -108,7 +108,7 @@ void Preparer::run_logo(Job* j, std::string set) {
     auto pieces = [&](LogoSource& src) {
         if (has_game_font(set)) {
             const std::string p = game_font_path(d);
-            if (!src.font.empty() && write_png(p.c_str(), src.font.data(), GAME_FONT_W, GAME_FONT_H, true)) printf("font: %s\n", p.c_str());
+            if (!src.font.empty() && save_game_font(d, src.font)) printf("font: %s\n", p.c_str());
             else { fprintf(stderr, "font: not made for %s\n", set.c_str()); mark_failed(d + "/font.failed"); }
         }
         if (title_frame(set)) {
@@ -125,7 +125,7 @@ void Preparer::run_logo(Job* j, std::string set) {
     };
     auto frame = [&](uint64_t f, uint64_t at) {
         j->progress = float(f) / float(at);
-        j->pieces_progress = std::min(1.0f, float(f) / float(std::max<uint64_t>(GAME_FONT_FRAME, title_frame(set))));
+        j->pieces_progress = std::min(1.0f, float(f) / float(std::max({GAME_FONT_FRAME, title_frame(set), arcade_look(set).font_cut ? arcade_look(set).font_last : uint64_t(0)})));
     };
     if (!run_to_logo(logo_board, d, lg->src, e, pieces, frame)) {
         fprintf(stderr, "logo: %s\n", e.c_str());

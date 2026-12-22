@@ -135,6 +135,10 @@ struct SceneExtras {
     virtual Car at_car_node(const CarNode&, SceneDraw&) const { return Car::Walk; }
     // after a walked car node: `vertices` made below it; the top is its matrix again
     virtual void after_car_node(const CarNode&, uint32_t vertices, SceneDraw&) const { (void)vertices; }
+
+    // once a walk, last: the scene built, its triangles and viewports the
+    // game's to change (Reel603's clear water: the surface's alpha, the fog)
+    virtual void built(Scene&) const {}
 };
 
 } // namespace m3

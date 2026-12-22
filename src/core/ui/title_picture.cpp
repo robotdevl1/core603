@@ -5,6 +5,7 @@
 #include "../video/vk_renderer.h"
 #include <miniz.h>
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -97,29 +98,102 @@ bool title_scene_current(const std::string& path) {
     return ok;
 }
 
+namespace {
+// the scene drawn in the player's look at the title's size, wide, and cut:
+// the top kept, across centred at centre_x (clamped to the picture;
+// mirrored: centre_x is in the mirrored picture)
+bool draw_cut(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0, const std::vector<uint16_t>& sheet1,
+              int w, int h, const ArcadeLook& look, uint32_t* rgba) {
+    const m3::RenderSettings rs = gpu.output();
+    gpu.draw(&scene, sheet0.data(), sheet1.data(), true, nullptr);
+    std::vector<uint32_t> big;
+    gpu.read_back(big);
+    if (big.size() != size_t(rs.width) * rs.height) return false;
+    const float cx = look.title_mirror ? 1.0f - look.title_centre_x : look.title_centre_x;
+    const int x0 = std::clamp(int(std::lround(rs.width * cx - w * 0.5)), 0, rs.width - w);
+    for (int y = 0; y < h; y++) {
+        uint32_t* row = rgba + size_t(y) * w;
+        memcpy(row, &big[size_t(y) * rs.width + x0], size_t(w) * 4);
+        if (look.title_mirror) std::reverse(row, row + w);
+    }
+    for (size_t i = 0; i < size_t(w) * h; i++) rgba[i] |= 0xff000000u;
+    return true;
+}
+
+// one layer's scene: the models of the layers in front of it left out (what
+// they hide is drawn: they move apart), those of the layers behind it, where
+// nearer than its own, hiding it: in the backdrop's flat colour, taking no light or fog
+m3::Scene layer_scene(const m3::Scene& all, const ArcadeLook& look, int layer, uint32_t backdrop) {
+    m3::Scene s = all;
+    auto part = [&](std::vector<m3::SceneVertex>& v, uint32_t first, uint32_t count, bool opaque) {
+        if (!count || size_t(first) + count > v.size()) return;
+        const int l = look.title_layer(v[first]);
+        if (l < 0 || l == layer) return;
+        const bool hides = l > layer && opaque;
+        for (uint32_t i = 0; i < count; i++) {
+            m3::SceneVertex& x = v[first + i];
+            if (hides) { x.color = (backdrop & 0xffffffu) | 0xff000000u; x.tex0 = 0; x.flags = 0; x.shade = 1.0f; x.lights = 0; }
+            else memcpy(x.pos, v[first + i - i % 3].pos, sizeof x.pos);   // a triangle of no size
+        }
+    };
+    for (const auto& in : all.instances) {
+        part(s.opaque, in.first_opaque, in.opaque_count, true);
+        part(s.alpha, in.first_alpha, in.alpha_count, false);
+    }
+    return s;
+}
+
+uint32_t commonest(const uint32_t* px, size_t n) {
+    std::unordered_map<uint32_t, uint32_t> count;
+    uint32_t c = 0, most = 0;
+    for (size_t i = 0; i < n; i += 3)
+        if (const uint32_t k = ++count[px[i]]; k > most) { most = k; c = px[i]; }
+    return c;
+}
+} // namespace
+
 bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uint16_t>& sheet0,
-                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba) {
+                        const std::vector<uint16_t>& sheet1, int w, int h, const std::string& set, std::vector<uint32_t>& rgba, TitleLight& light,
+                        int& layers) {
+    light = {}; layers = 1;
     if (w < 16 || h < 16 || sheet0.size() != SHEET || sheet1.size() != SHEET) return false;
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
     rs.width = int(std::lround(w * TITLE_ZOOM)); rs.height = int(std::lround(h * TITLE_ZOOM));
     rs.widescreen = true; rs.max_aspect = 0; rs.game_layout = false; rs.zoom = 1.0f;
     if (title_plain(set)) { rs.bloom = false; rs.lighting = 0; }
-    const float centre_x = title_centre_x(set);
     gpu.set_output(rs);
     const int lw = gpu.layer_width();
     std::vector<uint32_t> none(size_t(lw) * 384, 0);
     gpu.set_layers(none.data(), none.data(), lw);
-    gpu.draw(&scene, sheet0.data(), sheet1.data(), true, nullptr);
-    std::vector<uint32_t> big;
-    gpu.read_back(big);
+    const ArcadeLook& look = arcade_look(set);
+    const size_t px = size_t(w) * h;
+    // in layers, each split; one that cannot be: the picture whole, below
+    const int n = look.title_split && look.title_layer ? std::min(look.title_layers, TitleWater::LAYERS) : 0;
+    bool ok = n >= 2;
+    if (ok) {
+        rgba.resize(px * n);
+        uint32_t backdrop = 0;
+        std::vector<uint32_t> one(px);
+        for (int l = n - 1; l >= 0 && ok; l--) {   // (the back one first: it shows the backdrop's colour)
+            ok = draw_cut(gpu, layer_scene(scene, look, l, backdrop), sheet0, sheet1, w, h, look, one.data());
+            if (l == n - 1) backdrop = commonest(one.data(), px);
+            ok = ok && look.title_split(one, w, h, sheet0, sheet1, light);
+            if (ok) memcpy(&rgba[px * l], one.data(), px * 4);
+        }
+        if (ok) layers = n; else light = {};
+    }
+    if (!ok) {
+        rgba.resize(px);
+        if (!draw_cut(gpu, scene, sheet0, sheet1, w, h, look, rgba.data())) { gpu.set_output(was); return false; }
+        if (look.title_split) {
+            if (!look.title_split(rgba, w, h, sheet0, sheet1, light)) light = {};
+        } else if (look.title_finish) {
+            look.title_finish(rgba, w, h, sheet0, sheet1);
+            for (auto& p : rgba) p |= 0xff000000u;
+        }
+    }
     gpu.set_output(was);
-    if (big.size() != size_t(rs.width) * rs.height) return false;
-    // cut: the top kept, across centred at centre_x (clamped to the picture)
-    const int x0 = std::clamp(int(std::lround(rs.width * centre_x - w * 0.5)), 0, rs.width - w);
-    rgba.resize(size_t(w) * h);
-    for (int y = 0; y < h; y++) memcpy(&rgba[size_t(y) * w], &big[size_t(y) * rs.width + x0], size_t(w) * 4);
-    for (auto& p : rgba) p |= 0xff000000u;
     return true;
 }
 

@@ -2,8 +2,9 @@
 // The front end's 2D: textured quads (text, the logo), rounded rectangles
 // with soft edges (panels, shadows, outlines) and the animated background:
 // a speedway at dusk drawn from noise. Our own art, made here.
-layout(push_constant) uniform PC { vec2 screen; float time; float pad; } pc;
+layout(push_constant) uniform PC { vec2 screen; float time; float pad; vec4 w_top, w_deep, w_shaft, w_line, w_light, w_ripple, w_sway; } pc;
 layout(set = 0, binding = 0) uniform sampler2D atlas;
+layout(set = 0, binding = 1) uniform sampler2DArray title;   // the title picture's layers, front to back
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 color;
 layout(location = 2) flat in vec4 shape;
@@ -147,6 +148,71 @@ vec3 background(vec2 suv) {
     return c;
 }
 
+// ---- the water behind a title picture (ui/arcade_look.h TitleWater), seen
+// from below: a depth gradient, light shafts from the upper left, the light
+// pattern on the surface overhead in perspective, and motes
+vec3 light_tap(vec2 uv) {   // uv in tiles; the pattern has a texel of itself round it
+    return textureLod(atlas, (pc.w_light.xy + fract(uv) * pc.w_light.z + 0.5) / vec2(textureSize(atlas, 0)), 0.0).rgb;
+}
+float motes(vec2 p, float cell, float seed, vec2 drift) {   // p in screen heights
+    float px = 1.0 / 1080.0;
+    p -= drift;
+    vec2 g = floor(p / cell), f = p - g * cell;
+    vec4 k = fract(hash12(g + seed) * vec4(1.0, 57.3, 113.7, 241.1));   // the mote's own numbers, of one
+    vec2 r = k.xy, q = k.zw;
+    vec2 at = (0.2 + 0.6 * r + 0.1 * sin(pc.time * pc.w_line.w * (0.2 + 0.3 * q) + 6.2832 * q.yx)) * cell;
+    float rad = (1.0 + 2.5 * q.x) * px, d = length(f - at);
+    return (0.5 + 0.5 * q.y) * clamp(1.0 - (d - rad * 0.5) / (rad * 0.8 + 0.5 * px), 0.0, 1.0);
+}
+vec3 title_water(vec2 p, float share) {   // p: 0..1 on the picture, y down
+    const float open = share * share * share;   // the pattern and the motes: open water, little on what is only fogged
+    const float t = pc.time * pc.w_line.w, aspect = pc.screen.x / pc.screen.y;
+    vec3 c = mix(pc.w_deep.rgb, pc.w_top.rgb, pow(1.0 - p.y, 1.6));
+    float a = atan((p.x - 0.35) * aspect, p.y + 0.6);
+    float s1 = sin(a * 9.0 + 0.45 * sin(t * 0.13)) * 0.5 + 0.5, s2 = sin(a * 17.0 + 2.1 - 0.9 * sin(t * 0.19)) * 0.5 + 0.5;
+    s2 *= s2;
+    float shafts = 0.6 * s1 * s1 * s1 * s1 * (1.0 + 0.25 * sin(t * 0.37)) + 0.4 * s2 * s2 * s2 * (1.0 + 0.35 * sin(t * 0.53));
+    c += shafts * pow(1.0 - p.y, 1.8) * pc.w_shaft.rgb;
+    float up = p.y / pc.w_top.w;   // 0 at the top, 1 at the horizon
+    if (up < 1.0 && pc.w_light.z > 0.0) {
+        float fade = pow(1.0 - up, 1.4) * open, depth = 1.0 / (1.0 - 0.8 * up);
+        vec2 uv = vec2(p.x - 0.5, pc.w_shaft.w) * pc.w_deep.w * depth;
+        // a row's own depth of the pattern, sampled along it (far off, many texels a pixel: no sparkle)
+        float row = 0.8 * depth * depth * pc.w_deep.w * pc.w_shaft.w / (pc.w_top.w * pc.screen.y);
+        // the surface: two slow swells bend the pattern while it drifts
+        float m = min(pc.w_line.w, 1.0);
+        uv += m * (0.035 * sin(uv.yx * vec2(5.1, 4.3) + vec2(0.61, 0.47) * t) + 0.018 * sin(uv.yx * vec2(11.7, 9.1) + vec2(-0.93, 1.13) * t));
+        uv += vec2(0.006, 0.014) * t;
+        vec3 l;
+        if (row * pc.w_light.z < 0.75) l = light_tap(uv);   // near: under a texel a row
+        else l = 0.25 * (light_tap(uv - vec2(0.0, 0.375 * row)) + light_tap(uv - vec2(0.0, 0.125 * row))
+                       + light_tap(uv + vec2(0.0, 0.125 * row)) + light_tap(uv + vec2(0.0, 0.375 * row)));
+        float lit = clamp((dot(l, vec3(1.0 / 3.0)) - 0.55) * 2.2, 0.0, 1.0);
+        // the lines brighten and dim in patches as the swells pass
+        lit *= 1.0 + 0.35 * m * sin(uv.x * 3.1 + 0.7 * t) * sin(uv.y * 3.7 - 0.5 * t);
+        c = mix(c, l, 0.55 * fade) + lit * fade * pc.w_line.rgb;
+    }
+    vec2 h = vec2(p.x * aspect, p.y);
+    if (open > 0.05) c += (motes(h, 0.14, 3.0, vec2(0.0035, -0.0075) * t) + motes(h, 0.135, 57.0, vec2(-0.002, -0.0045) * t)) * 0.235 * open;
+    return c + (hash12(gl_FragCoord.xy) - 0.5) / 255.0;   // (no bands in the gradient)
+}
+
+// one of the picture's layers, seen through moving water: each in its own time
+vec4 title_layer(vec2 p, int i) {
+    float ripple = pc.w_ripple[i] * pc.w_line.w, sway = pc.w_sway[i] * pc.w_line.w;
+    if (ripple + sway > 0.0) {
+        float aspect = pc.screen.x / pc.screen.y, k = float(i), t = pc.time * (1.0 + 0.17 * k);
+        vec2 h = vec2(p.x * aspect, p.y);
+        vec2 d = vec2(sin(h.y * 19.0 + h.x * 4.0 + 1.31 * t + 2.1 * k) + 0.5 * sin(h.y * 41.0 - h.x * 9.0 - 1.87 * t + 4.4 * k),
+                      0.7 * sin(h.x * 15.0 - h.y * 5.0 + 1.07 * t + 3.7 * k)) * ripple;
+        float up = clamp(1.0 - p.y, 0.0, 1.0);
+        d.x += sway * up * up * (sin(0.83 * t + h.x * 5.0 + 1.3 * k) + 0.4 * sin(1.57 * t - h.x * 11.0));
+        p += vec2(d.x / aspect, d.y);
+    }
+    vec2 e = 0.5 / vec2(textureSize(title, 0).xy);
+    return textureLod(title, vec3(clamp(p, e, 1.0 - e), float(i)), 0.0);
+}
+
 float round_box(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -164,6 +230,17 @@ void main() {
         float f = max(shape.w, 0.6);
         float a = 1.0 - smoothstep(-f, f, d);
         out_color = vec4(color.rgb, color.a * a);
+    } else if (mode == 4u) {   // a split picture: its own colour, and its share of water
+        const int layers = int(border + 0.5);
+        vec3 c = vec3(0.0);
+        float left = 1.0;   // the share still to be filled by what is behind
+        for (int i = 0; i < layers && left > 0.002; i++) {
+            vec4 pic = title_layer(uv, i);
+            c += left * pic.rgb;
+            left *= pic.a;
+        }
+        if (left > 0.002) c += left * title_water(uv, left);
+        out_color = vec4(clamp(c, 0.0, 1.0), color.a);
     } else {
         out_color = vec4(background(uv), 1.0) * color;
     }

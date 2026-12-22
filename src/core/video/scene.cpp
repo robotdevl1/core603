@@ -169,6 +169,7 @@ struct Walker {
     }
 
     void model(uint32_t addr);
+    const uint32_t* lod = nullptr;   // the table of 4 detail levels the model asked for comes from
     void model_polys(uint32_t addr, const Mat& mv);
     void block(uint32_t addr);
     void link(uint32_t link);
@@ -445,7 +446,11 @@ void Walker::block(uint32_t addr) {
         const uint32_t* l = mem(child & 0xffffff, 4);
         static const bool print_lod = getenv("M3_PRINT_LOD") != nullptr;   // debug: each LOD table met
         if (print_lod && l) fprintf(stderr, "lod node %06x child %08x entries %08x %08x %08x %08x\n", addr, child, l[0], l[1], l[2], l[3]);
-        if (l && (child & 0x1000000)) model(l[0] & 0xffffff);
+        if (l && (child & 0x1000000)) {
+            lod = l;
+            model(l[0] & 0xffffff);
+            lod = nullptr;
+        }
         else if (l) {
             int e = 0;
             while (e < 3 && !(l[e] & 0x1000000)) e++;
@@ -591,11 +596,52 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
     bool first = true;
     // positions: 17.7 fixed point on Step 1.0, 13.11 from Step 1.5 (MAME render_one)
     const float fixed = rp->step < 0x15 ? 1.0f / 128.0f : 1.0f / 2048.0f;
+    auto vertex = [fixed](const uint32_t* p, V& v) {
+        v.x = float(int32_t(p[0]) >> 8) * fixed;
+        v.y = float(int32_t(p[1]) >> 8) * fixed;
+        v.z = float(int32_t(p[2]) >> 8) * fixed;
+        v.u = float(uint16_t(p[3] >> 16));
+        v.v = float(uint16_t(p[3]));
+        v.nx = float(int8_t(p[0])) / 127.0f;
+        v.ny = float(int8_t(p[1])) / 127.0f;
+        v.nz = float(int8_t(p[2])) / 127.0f;
+        v.xb = uint8_t(p[0]);       // fixed shading: the light value
+    };
+    // A model may start with vertices of the polygon stored before it: the
+    // last one of its own lower detail level, which ends where it starts
+    // (Get Bass: two of the six pieces of a bass's body). prev is set from
+    // there; false: no such level (a bad address)
+    auto before = [&]() {
+        if (!lod || addr < 0x100000) return false;
+        for (int e = 1; e < 4; e++) {
+            const uint32_t from = lod[e] & 0xffffff;
+            if (from < 0x100000 || from >= addr || addr - from > 0x10000) continue;
+            const uint32_t *p = rp->vrom + from, *end = base;
+            V c[4] = {};
+            for (bool start = true; end - p >= 7; start = false) {
+                const uint32_t* h = p;
+                if (h[6] == 0 || (start && (h[0] & 0x0f))) break;
+                p += 7;
+                V n[4];
+                int k = 0;
+                for (int v = 0; v < 4; v++) if (h[0] & (1u << v)) n[k++] = c[v];
+                const int nv = (h[0] & 0x40) ? 4 : 3;
+                if (end - p < 4 * (nv - k)) break;
+                for (; k < nv; k++, p += 4) vertex(p, n[k]);
+                std::copy(n, n + nv, c);
+                if (!(h[1] & 4)) continue;
+                if (p != end) break;
+                std::copy(c, c + 4, prev);
+                return true;
+            }
+        }
+        return false;
+    };
     for (int guard = 0; guard < 100000; guard++) {
         if (i + 7 > limit) return;
         const uint32_t* h = base + i;
         i += 7;
-        if (first && (h[0] & 0x0f)) return;
+        if (first && (h[0] & 0x0f) && !before()) return;
         first = false;
         if (h[6] == 0) return;
         bool last = h[1] & 4;
@@ -605,17 +651,8 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         for (int v = 0; v < 4; v++) if (h[0] & (1 << v)) cur[k++] = prev[v];
         for (; k < nv; k++) {
             if (i + 4 > limit) return;
-            uint32_t xw = base[i], yw = base[i + 1], zw = base[i + 2], uvw = base[i + 3];
+            vertex(base + i, cur[k]);
             i += 4;
-            cur[k].x = float(int32_t(xw) >> 8) * fixed;
-            cur[k].y = float(int32_t(yw) >> 8) * fixed;
-            cur[k].z = float(int32_t(zw) >> 8) * fixed;
-            cur[k].u = float(uint16_t(uvw >> 16));
-            cur[k].v = float(uint16_t(uvw));
-            cur[k].nx = float(int8_t(xw)) / 127.0f;
-            cur[k].ny = float(int8_t(yw)) / 127.0f;
-            cur[k].nz = float(int8_t(zw)) / 127.0f;
-            cur[k].xb = uint8_t(xw);       // fixed shading: the light value
         }
         memcpy(prev, cur, sizeof prev);
         const uint32_t pidx = poly_n++;
@@ -1006,6 +1043,7 @@ void Scene::build(const Real3D& r, int dump) {
     viewports.clear();
     instances.clear();
     point_lights.clear();
+    water.on = false;
     models = polygons = nodes = 0;
     Walker w{&r, *this};
     w.own_rp = &r;
@@ -1013,6 +1051,7 @@ void Scene::build(const Real3D& r, int dump) {
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
+    if (extras) extras->built(*this);
 }
 
 // Which viewport's scroll fog a picture shows, and whether it shows (what
@@ -1400,6 +1439,9 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.scroll_fog = cur.scroll_fog;
     out.mirror = cur.mirror;
+    out.water = cur.water;
+    if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
+        out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];

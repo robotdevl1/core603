@@ -20,6 +20,12 @@ const uint32_t model_vert_spv[] = {
 const uint32_t model_frag_spv[] = {
 #include "model.frag.inc"
 };
+const uint32_t water_frag_spv[] = {
+#include "water.frag.inc"
+};
+const uint32_t water_ms_frag_spv[] = {
+#include "water_ms.frag.inc"
+};
 const uint32_t layer_vert_spv[] = {
 #include "layer.vert.inc"
 };
@@ -35,7 +41,8 @@ const uint32_t ui_frag_spv[] = {
 #define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { fprintf(stderr, "vulkan: %s = %d\n", #x, int(r_)); } } while (0)
 
 struct LayerPC { float rect[4]; float uv[4]; uint32_t index; float desat; float pad[2]; float fog[4], spot[4], spotc[4]; };
-struct UiPC { float screen[2]; float time; float pad; };
+struct UiPC { float screen[2]; float time; float pad; UiFrame::Water water; };
+static_assert(sizeof(UiPC) == 128 && sizeof(UiPC) <= 128);   // (128: what every device has)
 PFN_vkGetInstanceProcAddr custom_gipa = nullptr;
 }
 
@@ -295,12 +302,14 @@ bool VkRenderer::create_pipelines(std::string& err) {
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
-    auto build = [&](bool model, bool blend, bool depth_write, VkPipeline& out, int ncol = 1, bool single = false, bool colour = true) {
+    // wf: water.frag, while its pipelines are made; coverage false: no alpha to coverage (what is marked under the water)
+    VkShaderModule wf = VK_NULL_HANDLE;
+    auto build = [&](bool model, bool blend, bool depth_write, VkPipeline& out, int ncol = 1, bool single = false, bool colour = true, bool coverage = true) {
         VkPipelineShaderStageCreateInfo st[2]{};
         st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = model ? mv : lv; st[0].pName = "main";
-        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = model ? mf : lf; st[1].pName = "main";
-        if (model) st[1].pSpecializationInfo = &spec;
+        st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = wf ? wf : model ? mf : lf; st[1].pName = "main";
+        if (model && !wf) st[1].pSpecializationInfo = &spec;
         VkVertexInputBindingDescription vb{0, sizeof(SceneVertex), VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription va[9] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, pos)},
@@ -324,7 +333,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
         ms.rasterizationSamples = single ? VK_SAMPLE_COUNT_1_BIT : samples;
         // opaque polygons' alpha test as coverage when multisampled (model.frag)
-        ms.alphaToCoverageEnable = model && !blend && colour && ms.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT;
+        ms.alphaToCoverageEnable = model && !blend && colour && coverage && ms.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         ds.depthTestEnable = model; ds.depthWriteEnable = depth_write;
         ds.depthCompareOp = getenv("M3_DEPTH_STRICT") ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL; // reversed depth
@@ -355,7 +364,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         gp.pVertexInputState = &vi; gp.pInputAssemblyState = &ia; gp.pViewportState = &vp;
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
-        gp.layout = model ? model_layout : layer_layout;
+        gp.layout = wf ? water_layout : model ? model_layout : layer_layout;
         return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
     bool ok = build(true, false, true, pipe_opaque) && build(true, true, false, pipe_alpha) && build(true, true, true, pipe_alpha_z) && build(false, true, false, pipe_layer);
@@ -364,6 +373,13 @@ bool VkRenderer::create_pipelines(std::string& err) {
          build(false, true, false, pipe_layer_g, 2) && build(false, true, false, pipe_layer_1x, 1, true);
     ok = ok && build(true, false, true, pipe_alpha_depth, 1, false, false) && build(true, false, true, pipe_alpha_depth_g, 2, false, false);
     static const float layer0_alpha = getenv("M3_LAYER0_ALPHA") ? float(atof(getenv("M3_LAYER0_ALPHA"))) : 0.75f;   // debug
+    if (water_made) {
+        ok = ok && build(true, false, true, pipe_under, 1, false, true, false) && build(true, false, true, pipe_under_g, 2, false, true, false);
+        wf = samples != VK_SAMPLE_COUNT_1_BIT ? shader(dev, water_ms_frag_spv, sizeof water_ms_frag_spv) : shader(dev, water_frag_spv, sizeof water_frag_spv);
+        ok = ok && build(true, false, false, pipe_water, 1, false, true, false) && build(true, false, false, pipe_water_g, 2, false, true, false);
+        vkDestroyShaderModule(dev, wf, nullptr);
+        wf = VK_NULL_HANDLE;
+    }
     spec_data.depth_alpha = layer0_alpha;
     ok = ok && build(true, false, true, pipe_alpha_depth0, 1, false, false) && build(true, false, true, pipe_alpha_depth0_g, 2, false, false);
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
@@ -375,12 +391,14 @@ bool VkRenderer::create_pipelines(std::string& err) {
 bool VkRenderer::create_ui_pipeline(std::string& err) {
   if (!ui_layout) {   // once; the pipelines again when the sample count changes
     ui_atlas = make_image(ATLAS_W, ATLAS_H, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    VkDescriptorSetLayoutBinding b{};
-    b.binding = 0; b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b.descriptorCount = 1; b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutBinding b[2]{};   // the atlas (or the background's picture), the title's layers
+    for (uint32_t i = 0; i < 2; i++) {
+        b[i].binding = i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount = 1; dl.pBindings = &b;
+    dl.bindingCount = 2; dl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dl, nullptr, &ui_dsl);
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 2; dp.poolSizeCount = 1; dp.pPoolSizes = &ps;
     vkCreateDescriptorPool(dev, &dp, nullptr, &ui_dpool);
@@ -392,6 +410,7 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = ui_dset; w.dstBinding = 0; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
     vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    set_ui_title({0}, 1, 1, 1);   // (one clear texel until a game has one: the sets are whole)
 
     VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(UiPC)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -469,15 +488,34 @@ void VkRenderer::set_ui_atlas(const uint32_t* rgba, int w, int h) {
     atlas_dirty = true;
 }
 
+void VkRenderer::set_ui_title(std::vector<uint32_t> rgba, int w, int h, int layers) {
+    if (w <= 0 || h <= 0 || layers <= 0 || rgba.size() != size_t(w) * h * layers) return;
+    pending_title = std::move(rgba);
+    title_w = w; title_h = h; title_layers = layers;
+    title_dirty = true;
+}
+
+void VkRenderer::write_title_sets() {
+    VkDescriptorImageInfo ii{sampler_linear, ui_title.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet w[2]{};
+    for (int i = 0; i < 2; i++) {
+        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[i].dstSet = i ? bg_dset : ui_dset; w[i].dstBinding = 1; w[i].descriptorCount = 1;
+        w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &ii;
+    }
+    vkUpdateDescriptorSets(dev, 2, w, 0, nullptr);
+}
+
 void VkRenderer::create_targets() {
     color = make_image(uint32_t(settings.width), uint32_t(settings.height), 1, COLOR_FMT,
                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     create_bloom_targets();
     depth = make_image(uint32_t(settings.width), uint32_t(settings.height), 1, DEPTH_FMT,
-                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, samples);
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (water_made ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
         color_ms = make_image(uint32_t(settings.width), uint32_t(settings.height), 1, COLOR_FMT,
-                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
+                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (water_made ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT), VK_IMAGE_ASPECT_COLOR_BIT, samples);
+    create_water_targets();
     // the menu's background: full resolution up to 1440 lines (beyond, it is
     // soft enough to scale; its noise is the menu's main GPU cost)
     float k = std::min(1.0f, 1440.0f / float(settings.height));
@@ -498,6 +536,7 @@ void VkRenderer::destroy_targets() {
     if (color_ms.img) free_image(color_ms);
     color_ms = Image{};
     destroy_bloom_targets();
+    destroy_water_targets();
 }
 
 // anti-aliasing (TECHNICAL.md 5c): the most samples up to want that the GPU
@@ -513,7 +552,8 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want) const {
 
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g,
-                          &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x}) {
+                          &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -633,6 +673,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         std::string err;
         if (!create_pipelines(err) || !create_ui_pipeline(err)) fprintf(stderr, "%s\n", err.c_str());
     }
+    if (scene_p && scene_p->water.on && !water_tried) make_water();
     const auto cpu_t0 = std::chrono::steady_clock::now();   // cpu_ms
     if (gt.on) { gt.wait_draw += gt_now() - gt0; gt.draws++; }
     // layer images (re)made at the needed width
@@ -679,7 +720,14 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkDeviceSize sheet_bytes = game && (any_tex || !sheets_ready || graft) ? sheet_layers * 2048ull * 1024 * 2 : 0;
     VkDeviceSize layer_bytes = game && layers_dirty ? 2ull * layer_w * 384 * 4 : 0;
     VkDeviceSize atlas_bytes = atlas_dirty ? VkDeviceSize(atlas_w) * atlas_h * 4 : 0;
-    ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    VkDeviceSize title_bytes = title_dirty ? pending_title.size() * 4 : 0;   // (after the fence: nothing in flight uses the old one)
+    if (title_bytes) {
+        free_image(ui_title);
+        ui_title = make_image(uint32_t(title_w), uint32_t(title_h), uint32_t(std::max(title_layers, 2)), VK_FORMAT_R8G8B8A8_UNORM,
+                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        write_title_sets();
+    }
+    ensure_buffer(staging, sheet_bytes + layer_bytes + atlas_bytes + title_bytes + 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     uint8_t* sp = static_cast<uint8_t*>(staging.map);
     if (sheet_bytes) {
         gt.sheet_uploads++;
@@ -696,6 +744,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         memcpy(sp + sheet_bytes + size_t(layer_w) * 384 * 4, pending_above.data(), size_t(layer_w) * 384 * 4);
     }
     if (atlas_bytes) memcpy(sp + sheet_bytes + layer_bytes, pending_atlas.data(), size_t(atlas_bytes));
+    if (title_bytes) memcpy(sp + sheet_bytes + layer_bytes + atlas_bytes, pending_title.data(), size_t(title_bytes));
     // vertices: opaque then alpha (the alpha triangles reversed: drawn last to first, as MAME)
     size_t nv = scene.opaque.size() + scene.alpha.size();
     ensure_buffer(vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -746,20 +795,25 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     static const bool layers = !getenv("M3_TRANS_LAYERS") || atoi(getenv("M3_TRANS_LAYERS")) != 0;
     alpha_contour.assign(scene.viewports.size(), 0);
     alpha_layer1.assign(scene.viewports.size(), 0);
+    alpha_water.assign(scene.viewports.size(), 0);
+    const bool water = scene.water.on && pipe_water;
+    bool any_water = false;
     for (size_t vi = 0; vi < scene.viewports.size(); vi++) {
         const auto& v = scene.viewports[vi];
         uint32_t o = v.first_alpha;
-        for (int pass = 0; pass < 3; pass++) {
+        for (int pass = 0; pass < 4; pass++) {   // contour, layer 0, water, layer 1
             for (uint32_t t = 0; t < v.alpha_count / 3; t++) {
                 const SceneVertex* src = &scene.alpha[v.first_alpha + v.alpha_count - 3 - t * 3];
-                const int kind = (src->flags & 8u) ? 0 : (layers && (src->flags & (1u << 29))) ? 2 : 1;
+                const int kind = (src->flags & 8u) ? 0 : (layers && (src->flags & (1u << 29))) ? 3 : water && (src->flags & WATER_SURFACE) ? 2 : 1;
                 if (kind != pass) continue;
                 for (int k = 0; k < 3; k++) ap[o++] = src[k];
             }
             if (pass == 0) alpha_contour[vi] = o - v.first_alpha;
-            if (pass == 1) alpha_layer1[vi] = o - v.first_alpha;
+            if (pass == 1) alpha_water[vi] = o - v.first_alpha;
+            if (pass == 2) alpha_layer1[vi] = o - v.first_alpha;
         }
     }
+    for (size_t vi = 0; vi < scene.viewports.size(); vi++) any_water = any_water || alpha_layer1[vi] > alpha_water[vi];
     size_t ui_n = ui ? ui->verts.size() : 0;
     if (ui_n) {
         ensure_buffer(ui_vertices, ui_n * sizeof(UiVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -812,6 +866,20 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         atlas_dirty = false;
         atlas_ready = true;
     }
+    if (title_bytes) {
+        const uint32_t n = uint32_t(std::max(title_layers, 2));
+        barrier(cmd, ui_title.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, n);
+        VkBufferImageCopy c{};
+        c.bufferOffset = sheet_bytes + layer_bytes + atlas_bytes;
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, uint32_t(title_layers)};
+        c.imageExtent = {uint32_t(title_w), uint32_t(title_h), 1};
+        vkCmdCopyBufferToImage(cmd, staging.buf, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        barrier(cmd, ui_title.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, n);
+        title_dirty = false;
+        pending_title = {};
+    }
     if (!atlas_ready) {
         barrier(cmd, ui_atlas.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                 VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
@@ -842,7 +910,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdSetScissor(cmd, 0, 1, &bsc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_ui_bg);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
-        UiPC bpc{{float(settings.width), float(settings.height)}, ui->time, 0};
+        UiPC bpc{{float(settings.width), float(settings.height)}, ui->time, 0, ui->water};
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bpc, &bpc);
         VkDeviceSize bz = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &bz);
@@ -867,7 +935,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (getenv("M3_CLEAR_MAGENTA")) ca.clearValue.color = {{1, 0, 1, 1}}; // debug: where nothing is drawn
     if (color_ms.img) {   // anti-aliasing: drawn multisampled, averaged into color at the end
         ca.imageView = color_ms.view;
-        ca.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        ca.storeOp = any_water ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;   // (kept for the water pass)
         ca.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
         ca.resolveImageView = color.view;
         ca.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -889,7 +957,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             barrier(cmd, glow_ms.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT,
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
             ga.imageView = glow_ms.view;
-            ga.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            ga.storeOp = any_water ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
             ga.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
             ga.resolveImageView = glow.view;
             ga.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -900,17 +968,50 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                      p_alpha_depth0 = bloom_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
     VkPipeline p_layer = bloom_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
-    static const float glow_self = getenv("M3_BLOOM_SELF") ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
+    static const bool glow_env = getenv("M3_BLOOM_SELF") != nullptr;   // (over the game's own, SceneViewport::glow_self)
+    static const float glow_self = glow_env ? float(atof(getenv("M3_BLOOM_SELF"))) : 0.75f;
     static const float glow_lit = getenv("M3_BLOOM_LIT") ? float(atof(getenv("M3_BLOOM_LIT"))) : 0.05f;
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = any_water ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {0.0f, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {uint32_t(settings.width), uint32_t(settings.height)}};
     ri.layerCount = 1;
     ri.colorAttachmentCount = bloom_on ? 2 : 1; ri.pColorAttachments = cas; ri.pDepthAttachment = &da;
     begin_rendering(cmd, ri);
+
+    // the water pass (TECHNICAL 5e): the 3D's pass ended, the picture so far
+    // copied, the depth made a texture (and still tested against); then back
+    auto water_pass = [&](bool start) {
+        const VkPipelineStageFlags ATT = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, FRAG = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, TR = VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                   Z = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        const VkAccessFlags AW = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, ARW = AW | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,
+                            ZR = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, ZW = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        const VkImageLayout COL = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, ZATT = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, ZRO = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                            SRC = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, DST = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        end_rendering(cmd);
+        if (start) {
+            barrier(cmd, color.img, COL, SRC, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, TR, VK_ACCESS_TRANSFER_READ_BIT);
+            barrier(cmd, water_copy.img, VK_IMAGE_LAYOUT_UNDEFINED, DST, VK_IMAGE_ASPECT_COLOR_BIT, FRAG, 0, TR, VK_ACCESS_TRANSFER_WRITE_BIT);
+            VkImageCopy c{};
+            c.srcSubresource = c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            c.extent = {uint32_t(settings.width), uint32_t(settings.height), 1};
+            vkCmdCopyImage(cmd, color.img, SRC, water_copy.img, DST, 1, &c);
+            barrier(cmd, water_copy.img, DST, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, TR, VK_ACCESS_TRANSFER_WRITE_BIT, FRAG, VK_ACCESS_SHADER_READ_BIT);
+            barrier(cmd, color.img, SRC, COL, VK_IMAGE_ASPECT_COLOR_BIT, TR, VK_ACCESS_TRANSFER_READ_BIT, ATT, ARW);
+            barrier(cmd, depth.img, ZATT, ZRO, VK_IMAGE_ASPECT_DEPTH_BIT, Z, ZW, Z | FRAG, ZR | VK_ACCESS_SHADER_READ_BIT);
+        } else {
+            barrier(cmd, color.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+            barrier(cmd, depth.img, ZRO, ZATT, VK_IMAGE_ASPECT_DEPTH_BIT, Z | FRAG, ZW, Z, ZR | ZW);
+        }
+        if (color_ms.img) barrier(cmd, color_ms.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+        if (bloom_on) barrier(cmd, glow.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+        if (bloom_on && glow_ms.img) barrier(cmd, glow_ms.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
+        cas[0].loadOp = cas[1].loadOp = da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        da.imageLayout = start ? ZRO : ZATT;
+        begin_rendering(cmd, ri);
+    };
 
     const float W = float(settings.width), H = float(settings.height);
     // the picture's box: the window, or narrower (max_aspect: bars at the sides)
@@ -996,6 +1097,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const SceneViewport& v = scene.viewports[vi];
         const uint32_t nc = vi < alpha_contour.size() ? alpha_contour[vi] : 0;
         const uint32_t n1 = vi < alpha_layer1.size() ? alpha_layer1[vi] : nc;   // (layer 1 from here)
+        const uint32_t nw = vi < alpha_water.size() ? alpha_water[vi] : n1;     // (the water, up to n1)
         static const bool layer0_all = getenv("M3_LAYER0_ALL") != nullptr;   // debug: layer 0 blended whole (before 2026-12-14)
         if (pass == 2 && (!layers || layer0_all)) continue;   // (M3_TRANS_LAYERS=0 too)
         if (pass == 0 ? !v.opaque_count : pass == 1 ? !nc : pass <= 3 ? n1 <= nc : v.alpha_count <= n1) continue;
@@ -1063,10 +1165,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                         v.sun[0], v.sun[1], v.sun[2], v.sun_intensity, desat, samples != VK_SAMPLE_COUNT_1_BIT ? 1.0f : 0.0f, v.spot_start, v.spot_extent,
                         spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky),
                         v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], (spot_on ? 1.0f : 0.0f) + 2.0f * float(v.fog_spot) + 16.0f * std::floor(v.fog_spot_level * 255.0f + 0.5f),
-                        float(l_first), cy, glow_self, glow_lit};
+                        float(l_first), cy, glow_env || v.glow_self <= 0 ? glow_self : v.glow_self, glow_lit};
         // only the race picture glows: a viewport not covering the 4:3 picture's
         // width (the 3D speedometer, the mirror, select pieces) never does
-        if (v.x > 1.0f || v.x + v.w < 495.0f) pc[30] = pc[31] = 100.0f;
+        // (nor one the game says does not)
+        if (v.x > 1.0f || v.x + v.w < 495.0f || v.glow_self < 0) pc[30] = pc[31] = 100.0f;
         // (flipped: the world about the viewport's middle, the map about its own)
         if (flip) { pc[0] = -sx; pc[3] = shift_ndc + 2.0f * map_mid + (v.priority >= 3 ? cx : -cx); }
         static const bool no_fog = getenv("M3_NO_FOG") != nullptr;   // debug
@@ -1074,7 +1177,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         vkCmdPushConstants(cmd, model_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &dset, 0, nullptr);
         if (pass == 0) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_opaque);
+            const bool under = water && (scene.opaque[v.first_opaque].flags & WATER_UNDER);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, under ? (bloom_on ? pipe_under_g : pipe_under) : p_opaque);
             vkCmdDraw(cmd, v.opaque_count, 1, v.first_opaque, 0);
             // a backdrop that ends at the 4:3 picture's sides (Daytona 2's
             // selects: a chequered plane facing the camera, TECHNICAL 11) drawn
@@ -1100,7 +1204,17 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
         if (pass == 2 || pass == 3) {   // layer 0: the same, before layer 1 (TECHNICAL 5 "Translucency layers: layer 0 too")
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 2 ? p_alpha_depth0 : p_alpha);
-            vkCmdDraw(cmd, n1 - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
+            if (nw > nc) vkCmdDraw(cmd, nw - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
+        }
+        if (pass == 3 && n1 > nw) {
+            water_pass(true);
+            fill_water(scene.water, vw, vh);   // (one viewport has the water: the buffer is the frame's)
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on ? pipe_water_g : pipe_water);
+            const VkDescriptorSet sets[2] = {dset, water_dset};
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, water_layout, 0, 2, sets, 0, nullptr);
+            vkCmdPushConstants(cmd, water_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
+            vkCmdDraw(cmd, n1 - nw, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nw, 0);
+            water_pass(false);
         }
         if (pass >= 4) {   // layer 1: the nearest depth of every viewport's, then the colour where it is met (depth test >=)
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 4 ? p_alpha_depth : p_alpha);
@@ -1140,7 +1254,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (ui_n) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_on ? pipe_ui_1x : pipe_ui);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_layout, 0, 1, &ui_dset, 0, nullptr);
-        UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0};   // the menus laid out at the window's size
+        UiPC pc{{ui->width > 0 ? ui->width : W, ui->height > 0 ? ui->height : H}, ui->time, 0, ui->water};   // the menus laid out at the window's size
         vkCmdPushConstants(cmd, ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
         vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vertices.buf, &zero);
         uint32_t first = 0;
@@ -1343,8 +1457,10 @@ void VkRenderer::shutdown() {
     for (auto& im : layer_img) free_image(im);
     free_buffer(staging); free_buffer(vertices); free_buffer(lights); free_buffer(readback); free_buffer(ui_vertices);
     free_image(ui_atlas);
+    free_image(ui_title);
     destroy_pass_pipelines();
     destroy_bloom();
+    destroy_water();
     destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);
     vkDestroyDescriptorPool(dev, ui_dpool, nullptr);

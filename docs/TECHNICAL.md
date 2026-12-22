@@ -249,6 +249,190 @@ Asked by a player who starts each game from LaunchBox (Cab603 issue #4).
   Windows. Not with `--data`, `--save` or `--shot-dir` (paths from where it was
   started), nor on Android.
 
+### 2j. A game's own font: made on the logo's run, its own cell, colours and widths (2026-12-21; `ui/arcade_look.h`, `ui/game_font.*`, `ui/logo.cpp`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+Get Bass has no letter font in its tile RAM; its menu font is the BIG
+BASS RANKING's big letters, drawn only while the ranking scrolls, 32x32
+in full colour, of their own widths (Reel603's TECHNICAL 13). The core
+now takes a font made by the game's own code:
+- **The run.** `ArcadeLook::font_step(Model3&, f)` is called before each
+  frame of `run_to_logo` (to make the attract draw it: Get Bass writes the
+  ranking's initials into backup SRAM), `font_cut(const Model3&, f,
+  GameFont&)` after each frame until it returns true; by `font_last` it
+  must be done, else no font (`font.failed`, as before). The run goes on
+  to the latest of the logo's, the title's and `font_last`; the pieces go
+  to the window once the font is done and the title taken.
+- **The form** (`GameFont`, `game_font.h`): cells of `font_cell_w` x
+  `font_cell_h`, 16 a row, `font_rows` rows from code 0x20; `font_ascii`
+  (codes as ASCII: no glyph kept at another code as Daytona's are; ◀ ▶ at
+  0x8E 0x8F, ↑ ↓ · at 0x81-0x83, else `GAME_MISSING`);
+  `font_full_colour` (drawn in its own colours, the text's colour only
+  making it darker, by its brightest channel, or fainter); advances, a
+  byte a glyph in `font.adv` beside `font.png` (empty: a fixed cell).
+  `save_game_font` / `load_game_font` write and read both.
+- **Drawn** (`Canvas`): an 8x16 two-colour font (`GameFont::classic`) as
+  before, whole multiples, nearest; any other: each size's line
+  `16 x mult x font_line` pixels at 1080 lines, each cell resampled by
+  area into the atlas (alpha premultiplied, a clear pixel round each cell
+  for the smooth sampling), its advances scaled and made whole.
+  `game_line_h`, `game_cw` (the capitals' mean advance), `game_rule` (a
+  rule's thickness), `game_proportional`, `game_fit`, `game_wrap`.
+- **Laid out** (`frontend.cpp`): the arcade pages take their cells from
+  `game_cw` / `game_line_h` / `game_rule` (for an 8x16 font exactly the
+  `8 x k`, `16 x k`, `k` they used); `fit_g`, `wrap_g`, `width_g` measure
+  by width only for a proportional font, else count characters as before.
+Checked: core603_tests; Cab603 built against this core (against a copy
+of the core before): `--arcade-pieces` font.png, title.png, title.scene
+for dayto2pe and scudplus byte-equal; its main menu and a page in the
+window the same (only the attract behind them differs, by the window's
+timing); its tests; its `tools/dev/regress.sh`. Get Bass's font made by
+`--arcade-pieces` and by the window's PREPARE the same, the window
+taking it when made; its menus at 16:9 and 4:3, pause.
+Left to the game: glyphs a font lacks (Get Bass's `[ = ] - : /` and the
+arrows), and a BIND row's label may run into its key name (the label's
+room ends a character past the key column, as before).
+
+### 2k. A game's own menu colours and label size (2026-12-21; `ui/arcade_look.h`, `ui/frontend.cpp`)
+
+`ArcadeLook::menu_band` (the stripe under a page's name, flat bands top
+to bottom, a black line under; empty: the chequered band and the menu
+colour's line), `menu_edge` (the panels' lines, the sections' and
+credits' rules, the scroll bar), `menu_bar_l` / `menu_bar_r` (the chosen
+row's bar, left to right, the right at half the alpha) and
+`menu_labels_small` (every label of a page at the hints' size, the
+Controls columns at 0.54 / 0.73 of the panel, not 0.48 / 0.74). With
+`menu_edge` set the Settings' "Menu colour" row is not shown (the GPU
+driver rows still follow its place). `FrontEnd::draw` takes the look of
+the set shown (`own_look`) each frame. With `menu_band` the black box behind the page's
+name is a pill (its ends half circles). Defaults: nothing changes (Cab603
+sets none: its menus as before). Reel603 uses them (its TECHNICAL 13).
+
+### 2l. A game's own title strip (2026-12-21; `ui/arcade_look.h`, `ui/game_font.*`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+A game's own font (`font_cut`) may also make a picture on the same run:
+`GameFont::strip` (rgba, `strip_w` x `strip_h`), saved as `strip.png`
+beside `font.png` (removed when there is none) and read back with the
+font. The canvas packs it in the atlas at its own pixels with a clear
+edge (`Canvas::strip`); the title screen draws it in place of the
+chequered band, repeated across from a quarter of its width left of the
+edge, its middle on the band's, each of its pixels `ArcadeLook::strip_k`
+output pixels at 1080 lines (rounded to a whole multiple, at least 1),
+nearest (`Canvas::image_px`, the shader's mode 3). A game raises its
+`logo_version` so the window makes its pieces again. No strip: the
+chequered band as before (Cab603 makes none). Reel603's is a row of the
+game's lures (its TECHNICAL 13).
+
+### 2m. The rest of the menus in a game's own look (2026-12-22; `ui/frontend.*`, `ui/arcade_look.h`)
+
+- **Before any game is made** (the first start's ROMs screen) the set is
+  empty: a program may register its colours for the set `""`
+  (`set_arcade_look`); none registered: the chequered band as before.
+- `menu_labels_small` counts only once the game's font is there: Outfit,
+  standing in on ROMs / PREPARE, was too small at the hints' size. With
+  it a STATUS row's value (ROMs: READY, 26%) is at the labels' size, so
+  the row's name is whole.
+- **The words**: `ProgramText::resume_help`, `arcade_help`,
+  `controls_help` (the lines for Resume, Game options, Controls); their
+  defaults are the old racing texts. With a game's own actions (not
+  `driving_actions()`) the Controls page says "PAD", not "PAD OR WHEEL",
+  and its hint names no wheel or pedal.
+- **The pause's foot** (hints and keys) is darkened by 0.82, not 0.45,
+  with `menu_edge` set: a full-colour font has no tint to stand out from
+  the game's own text there.
+
+By reading, a program that sets none of these is unchanged (Cab603's
+regress not run).
+
+### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
+`SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
+the game may change the finished triangles and viewports before they are
+drawn or smoothed. It runs on the scene thread, on that scene alone; empty by
+default, so a game without one draws as before. First user: Reel603's
+Settings > Water: Clear (the lake surface's alpha, the viewports' fog).
+
+### 2o. A model that starts with shared vertices (2026-12-22; `video/scene.cpp`)
+A model's first polygon may take vertices from "the polygon before it"
+(header 0 bits 0-3). The walk dropped such models as bad addresses (as MAME
+does). Get Bass has real ones: pieces of a bass's body, whose shared vertex
+is the last polygon's of the model stored just before in VROM, their own
+lower detail level. `Walker::model` now looks for it among the other levels
+of the node's table (`lod`): one that ends exactly where the model starts.
+None: dropped as before, so other games change only where such a level
+exists (Cab603's regress passes with it, 2026-12-22).
+
+### 2p. Moving water behind a title picture (2026-12-22; `ui/arcade_look.h`, `ui/title_picture.cpp`, `ui/canvas.*`, `video/shaders/ui.frag`)
+
+`ArcadeLook::title_split`, instead of `title_finish`: the game takes a plain
+backdrop out of the drawn title picture. Each pixel's share of it goes in the
+alpha, its colour is left without that share, and a light pattern (a square
+tile that repeats) is cut from the title's sheets. `Canvas::title_image`
+(the one way the title is drawn: title, main menu, `background`) then draws
+mode 4 of `ui.frag`: colour + share x water, the water made each frame from
+`ArcadeLook::title_water` (`TitleWater`: colours, horizon, repeats, squash,
+motion; 0 still) and the menus' clock: a depth gradient, light shafts that
+sway, the pattern overhead in perspective, bent by two slow swells while it
+drifts, and two layers of motes. The pattern and motes go by the share
+cubed, so what is only fogged towards the backdrop does not show them.
+- **Layers** (`ArcadeLook::title_layer`, `title_layers` up to 4): the title's
+  frame is drawn once a layer, the back one first, and each is split; mode 4
+  lays them front to back over the water, each displaced by its own slow
+  waves (`TitleWater::ripple`, and `sway`, which grows with the square of the
+  height: what is rooted in the ground). Each layer runs at its own pace, so
+  they are never in step. In a layer's scene the models in front of it are
+  left out (what they hide is drawn: no hole when they move apart); those
+  behind it are painted in the backdrop's flat colour, unlit and unfogged, so
+  where they are nearer they still hide it (a reed behind a rock).
+- The layers have a texture of their own (`VkRenderer::set_ui_title`, a 2D
+  array at the window's size, up to 2560 wide; the UI sets' binding 1): in
+  the atlas three at 1080 lines did not fit beside the fonts and came out at
+  1175x661. The parameters are push constants (`UiPC`, all the 128 bytes
+  every device has: no room for more); the light's tile lies in the atlas
+  with a texel of itself round it, so it repeats without a seam.
+- Rows near the horizon pass several texels a pixel: four taps along the
+  row's own depth, else they sparkle once they move.
+- `resample` weights colours by alpha: a split picture's colours and shares
+  are scaled apart (windows wider than 2560).
+- False from `title_split`, or no hook: the picture as before, mode 0.
+- `--arcade-pieces`' title.png is then the split picture (no water in it):
+  look at the water in the window (`M3_UI_SHOTS`).
+- Cost, an HD 620 at full clock, 1920x1080, MSAA 4: 9.8 ms of GPU a picture
+  against 6.3 still (11.5 before the motes' numbers came of one hash, the
+  powers of multiplications, and near rows of one tap); 60 a second held.
+  Three layers: 9.4 ms; made again for a new window size in ~550 ms.
+Checked: core603_tests; Cab603 on this core (no `title_split`): its tests
+and `regress.sh`'s seven races pass (2b-2p with them; the recompiler and
+poll-loop exactness runs not made), its title.png and font.png for the first
+set byte-equal with its build before. Its title.scene is made again once: an
+earlier change (`SceneViewport` bigger), which the header notices.
+
+### 2q. The mouse for a game's cabinet (2026-12-22; `ui/bindings.h`, `ui/controls.*`, `app/run.cpp`)
+
+The mouse was the menus' alone. A game's table can name one action as
+`ActionSet::mouse` (as `start`; -1, the default and the driving cabinet's:
+nothing changes). Pressed in play, it takes the mouse or lets it go;
+`ActionState::mouse` then gives `GameModule::cabinet` whether it is on, how
+far it moved since the last update and its two buttons. The window holds the
+mouse (SDL's relative mode: hidden, movement alone) only while a game is
+played: a menu frees it, resuming takes it again. Movement and clicks under
+a menu are never the cabinet's, nor is the click that chose Play.
+Tests: `M3_UI_SCRIPT` takes `T:Mouse+DX+DY`, `T:MouseLeft`,
+`T-U:MouseRight`.
+
+### 2r. A title picture after the logo, mirrored, finished by the game (2026-12-21; `ui/arcade_look.h`, `ui/logo.cpp`, `ui/title_picture.cpp`)
+
+Get Bass's title picture is the tutorial's frame 10816, after its logo's
+frame (4680); Cab603's titles (1970, 1990) come before their logos (4300,
+4400). `run_to_logo` now runs to the later of the two: a tile logo is
+taken at its own frame on the way, a 3D logo's scene and sheets there too
+(before, both were taken after the loop, at the logo's frame). `ArcadeLook`
+gains `title_mirror` (the cut picture mirrored; `title_centre_x` then in
+the mirrored picture) and `title_finish` (the game's own pass on the cut
+picture, given the title's texture sheets: Get Bass paints its plain
+backdrop). Checked: core603_tests; Cab603 built against this core, its
+`--arcade-pieces` title.png and font.png for dayto2pe and scudplus
+byte-equal with its build before; Get Bass's logo made by the window's
+PREPARE byte-equal with the one before.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
@@ -971,6 +1155,71 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   `M3_BLOOM_SELF=0.75`, `M3_BLOOM_LIT=0.05` (model.frag's push `lights.z/w`).
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
+
+#### A game's own bloom (2026-12-22)
+
+- `SceneViewport::glow_self`: the luma from which self-lit colours glow in
+  that viewport (0, the default: the renderer's 0.75; negative: nothing in
+  it glows), set by a game in `SceneExtras::built`. Why: a game whose world
+  holds a large, pale, self-lit surface (a lake) is whitened whole at 0.75,
+  and a 3D HUD in a full-size viewport escapes the "only the 4:3 picture's
+  width" rule. `M3_BLOOM_SELF` goes over a game's value, not over "nothing".
+- The lines under Settings' Lighting, Bloom, Music and Effects are the
+  game's to word: `ui::ProgramText::lighting_help`, `bloom_help`,
+  `music_help`, `effects_help` (the defaults: the racing words of before).
+
+### 5e. The water pass (2026-12-22; `video/water.cpp`, `shaders/water.frag`, `Scene::water`)
+- For a game whose reflection is the world drawn mirrored below a translucent
+  surface: **the picture just before the surface is the reflection**, so a
+  copy of it, bent by ripples, needs no second render of the world.
+- The game sets `Scene::water` in `SceneExtras::built`, flags the surface's
+  polygons `WATER_SURFACE` (bit 30; translucent, layer 0) with their place on
+  the lake in the vertices' `probe`, and may flag opaque polygons
+  `WATER_UNDER` (bit 31): under the water, not part of the reflection. The
+  first opaque vertex of a viewport decides for the viewport's pipeline, so
+  flag whole viewports. One viewport a frame may hold water (one buffer).
+- `VkRenderer::draw` ends the 3D's pass before the water, copies the resolved
+  picture, makes the depth a read-only texture that is still tested against,
+  draws the water without blending, and takes the pass up again. Targets are
+  stored between the passes only in a frame that has water.
+- **Made with the first scene that has water** (`make_water`: the targets and
+  pipelines again): a game without it draws as before. No depth textures at
+  the sample count: the surface is drawn as any translucent polygon.
+- `water.frag`: the slope of four gradient-noise waves, each fading out where
+  it is too short for the pixel; the reflected ray followed into the mirrored
+  world as far as the depth seen there (so a post's reflection stays joined
+  to it at the waterline); a sample nearer than the surface is refused;
+  Schlick's curve between two given ends; glints.
+- `WATER_UNDER` is marked by alpha 0.25 in the picture (`model.frag`), so its
+  pipeline has no alpha to coverage. Such things bend a little only.
+- `scene_between` goes between the two times: the ripples smooth too.
+- `texel.glsl`: the texel decoding shared by `model.frag` and `water.frag`.
+- `M3_WATER_PLAIN=1` (debug): the surface as `model.frag` draws it, to check
+  the pass alone: without bloom mean difference 0.0007 % (1 sample) and
+  0.03 % (4), the same on the Vulkan 1.1 path. (With bloom the water does not
+  add its own glow, by intent.) The validation layers say nothing new.
+- GPU time, HD 620, 1920x1080, one frame: 1 sample 22.1 ms without, 21.8 with
+  (noise); 4 samples 28.3 and 32.8.
+
+### 5f. Cards of words over a photograph, wide (2026-12-22; `picture_sides` in `video/tilegen.cpp`)
+
+- Get Bass's area cards (AREA 1 LODGE, CLEAR WEIGHT) are one tile layer:
+  photograph, bars and words. `picture_sides` made their sides by mirroring,
+  so words came out backwards at the edges, and took pale clouds for a
+  chequered band (torn white strips).
+- **No chequer** when no repeat agrees (>= 0.5; a true one >= 0.79) or no
+  true chequer fits half the votes: Daytona 2's GENTLEMEN fits 24287 of
+  24541, the three cards 10-17% (CAPE's repeat agrees 0.84 by chance, so
+  both tests are needed).
+- **A card**: no chequer, at least `CARD_COLOURS` (700) colours (the cards
+  871-1070), and a bar at an edge (`extend_bars`: 16 or more lines whose 12
+  edge pixels are near one strong colour; the bars are dithered from two
+  blues). Its bars go on out to the sides, the photograph is mirrored to and
+  fro over its outer 88 columns only (the bars end 89 from the edge), no
+  light fills.
+- Checked: the three cards at 16:9 and 21:9; 26 of Cab603's saved pictures
+  redrawn byte-equal, GENTLEMEN with its chequer among them. Cab603's own
+  `regress` not run.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

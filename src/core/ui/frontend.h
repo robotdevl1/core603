@@ -103,6 +103,15 @@ struct ProgramText {
     // (the game's zips; the Android app's id for its files folder)
     std::string program = "core603", headless = "core603_headless";
     std::string roms_help = "Add games from your zips (MAME's sets).";   // the main menu's ROMs row
+    // the menus' lines under Resume, Game options (the main menu's) and Controls
+    std::string resume_help = "Back to the race.";
+    std::string arcade_help = "The arcade's own settings: race, laps, difficulty, free play, region, the announcer.";
+    std::string controls_help = "See and change the keys, gamepad buttons and wheel inputs.";
+    // Settings' lines under Lighting, Bloom, Music and Effects
+    std::string lighting_help = "Enhanced: light worked out for every pixel, and the Real3D's own shine on cars and glass. Arcade: as MAME draws it.";
+    std::string bloom_help = "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.";
+    std::string music_help = "The music board: the races' music and the menu's.";
+    std::string effects_help = "The sound board: engines, crashes, the announcer.";
     std::string zips = "your game's zips (MAME's sets)";                  // "Pick the zips ...: <zips>."
     std::string zip_names;    // "... for zips named <zip_names>." (empty: the sentence left out)
     std::string app_id;       // Android: Android/data/<app_id>/files/
@@ -306,6 +315,7 @@ private:
     std::vector<float> knob_anim;   // per item: toggle knobs, slider positions
     std::vector<Hit> hits;          // last frame's clickable rows
     std::vector<Hit> tab_hits;      // last frame's tabs (index: the page's; -1 / -2 the L1 / R1 caps)
+    mutable std::vector<Item> pause_dyn;  // the pause's rows with the program's words
     mutable std::vector<Item> main_dyn;   // the main menu's rows for this game
     mutable int main_key = -1;            // what main_dyn was made for
     mutable std::string main_set;

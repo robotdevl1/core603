@@ -17,7 +17,7 @@ folder (Cab603's window `build/cab603`; its rule ui.md has its own scripts):
 ```
 timeout 40 build/cab603 --save out/s --frames 400 --size 960x540 --unthrottled --shot-at 390 --shot-dir out/w
 M3_UI_SCRIPT="2:Return,3:Return,12:Escape" M3_UI_SHOTS="1.5,10,13" timeout 20 build/cab603 --save out/s --size 960x540 --shot-dir out/ui   # --shot-dir's parent must exist (one level made)
-# M3_UI_SCRIPT: T:KEY pressed, T-U:KEY held, T:=TEXT typed, PadStart a pad's Start; no --press with it (--press replaces the inputs)
+# M3_UI_SCRIPT: T:KEY pressed, T-U:KEY held, T:=TEXT typed, PadStart a pad's Start, T:Mouse+40-25 the mouse moved (right, down), MouseLeft / MouseRight its buttons; no --press with it (--press replaces the inputs)
 M3_LOG_LATE=1 / M3_PRINT_SMOOTH_T=1 timeout 60 build/cab603 ...     # game thread late / smoothing fractions
 M3_UI_SHOTS_PREPARE=12,60 ...                                    # (first start) pictures of the PREPARE screen at 12 s, 60 s
 M3_ROMS_DROP="2:/path/x.zip" ...                                 # (first start's ROMs screen) those files dropped at 2 s
@@ -49,12 +49,15 @@ main menus and their pages are drawn in that look (`draw_arcade_menu`, `draw_gam
 start's ROMs (`alone_page`) always, Outfit standing in until the font is made; `draw_ask` as
 `draw_game_ask`; lay it out in the font's cells (`game_k`), not `s()`: the font's sizes are whole
 multiples. Glyphs the font lacks: our own row in `game_font.cpp` (`OWN`, codes 0x80 on).
+A game's own font (`ArcadeLook::font_step` / `font_cut`, its cell, colours and advances;
+docs/TECHNICAL 2j): lay out with `game_cw` / `game_line_h` / `game_rule` and `fit_g` / `wrap_g` /
+`width_g`, never `8 * k` or a character count (an 8x16 font gives the same numbers: Cab603 byte-equal).
 The pause greys the race (`UiFrame::game_desat`, read by layer.frag / model.frag `opt.x`); a list
 cut to its panel: `Canvas::clip_y` ... `clip_off()` (CPU-side, any quad). Panels: `game_panel`,
 black 0.88 over a race (`panel_black`), 0.72 else.
 A logo just made and shown plays `ui::play_pop` (made in code, its own SDL stream).
 A logo made a new way: raise `ui::logo_version(set)` (`logo.h`); the window remakes
-older ones (`data/<set>/logo.version`). Menu colours: `ACCENTS` (frontend.cpp) and the banners in `ui.frag`.
+older ones (`data/<set>/logo.version`). Menu colours: `ACCENTS` (frontend.cpp) and the banners in `ui.frag`; a game's own in the arcade look: `ArcadeLook::menu_*` (docs/TECHNICAL 2k).
 
 The first start: the ROMs screen stays (Outfit) while the zips are unpacked and until the
 starting game's font is made (a "making the menus" row with its %, `RomsView::making`;

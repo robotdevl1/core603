@@ -394,7 +394,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (!ui::run_to_logo(hg->logo_board(), data, src, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
         const double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
         plat::make_dir(arcade_dir);
-        if (!src.font.empty() && write_png((arcade_dir + "/font.png").c_str(), src.font.data(), ui::GAME_FONT_W, ui::GAME_FONT_H, true))
+        if (!src.font.empty() && ui::save_game_font(arcade_dir, src.font))
             printf("font: %s/font.png\n", arcade_dir.c_str());
         else fprintf(stderr, "font: not made\n");
         const std::string ts = ui::title_scene_path(arcade_dir);
@@ -404,9 +404,11 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (!ui::load_title_scene(ts, ttl, s0, s1)) { fprintf(stderr, "title: %s not read back\n", ts.c_str()); return 1; }
         std::vector<uint32_t> px;
         t = std::chrono::steady_clock::now();
-        if (!ui::draw_title_picture(gpu, ttl, s0, s1, gpu_w, gpu_h, board->cfg.set, px)) { fprintf(stderr, "title: not drawn\n"); return 1; }
+        int layers = 1;
+        ui::TitleLight light;   // (moving water: title.png is then the split picture, its water not drawn; in layers: one under the other)
+        if (!ui::draw_title_picture(gpu, ttl, s0, s1, gpu_w, gpu_h, board->cfg.set, px, light, layers)) { fprintf(stderr, "title: not drawn\n"); return 1; }
         const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
-        write_png((arcade_dir + "/title.png").c_str(), px.data(), gpu_w, gpu_h);
+        write_png((arcade_dir + "/title.png").c_str(), px.data(), gpu_w, gpu_h * layers);
         printf("title: %s (%zu+%zu vertices), %s/title.png %dx%d; run %.1f s, drawn in %.0f ms\n", ts.c_str(), ttl.opaque.size(), ttl.alpha.size(),
                arcade_dir.c_str(), gpu_w, gpu_h, run_s, draw_ms);
         return 0;
@@ -670,6 +672,22 @@ int app::headless(GameModule& game, int argc, char** argv) {
                 if (!v.empty() && board->frame == v[0])
                     for (size_t i = 1; i + 1 < v.size(); i += 2)
                         if (v[i] + 1 < board->ram.size()) { board->ram[v[i]] = uint8_t(v[i + 1] >> 8); board->ram[v[i] + 1] = uint8_t(v[i + 1]); }
+        }
+        if (static const char* bp = getenv("M3_BACKUP_POKE"); bp) {   // debug: as M3_RAM_POKE, into the backup SRAM at its offset in backup.bin, the 16-bit value as that file holds it (low byte first)
+            static std::vector<std::vector<uint32_t>> groups = [] {
+                std::vector<std::vector<uint32_t>> g(1);
+                for (const char* q = bp; *q;) {
+                    char* e2; g.back().push_back(uint32_t(strtoul(q, &e2, g.back().empty() ? 10 : 16)));
+                    if (e2 == q) break;
+                    if (*e2 == ';') g.emplace_back();
+                    q = *e2 == ',' || *e2 == ';' ? e2 + 1 : e2;
+                }
+                return g;
+            }();
+            for (auto& v : groups)
+                if (!v.empty() && board->frame == v[0])
+                    for (size_t i = 1; i + 1 < v.size(); i += 2)
+                        if (v[i] + 1 < board->backup.size()) { board->backup[v[i]] = uint8_t(v[i + 1]); board->backup[v[i] + 1] = uint8_t(v[i + 1] >> 8); }
         }
         if (getenv("M3_STATE_AT") && board->frame == strtoull(getenv("M3_STATE_AT"), nullptr, 0)) {   // debug
             auto& c = board->cpu;

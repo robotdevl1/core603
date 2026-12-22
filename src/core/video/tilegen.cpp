@@ -383,6 +383,50 @@ void wide_sides(uint32_t* t, int width, const int* row_lsx, bool trim) {
     }
 }
 
+// A flat coloured bar that runs off a picture's edge (Get Bass's area card:
+// AREA 1 LODGE, CLEAR WEIGHT over a photograph, one layer) goes on out to the
+// side as it is at the edge; mirrored, the words on it came out backwards.
+// Such a bar: at least BAR_LINES lines in a row whose BAR_RUN pixels at the
+// edge are all near one strong colour (near: the bar may be dithered).
+// true: there was one.
+bool extend_bars(uint32_t* t, int width) {
+    constexpr int BAR_RUN = 12, BAR_LINES = 16, NEAR = 24;
+    const int W = TileGen::W, H = TileGen::H, xoff = (width - W) / 2;
+    auto ch = [](uint32_t c, int i) { return int((c >> (8 * i)) & 0xff); };
+    auto near = [&](uint32_t a, uint32_t b) {
+        return std::abs(ch(a, 0) - ch(b, 0)) <= NEAR && std::abs(ch(a, 1) - ch(b, 1)) <= NEAR && std::abs(ch(a, 2) - ch(b, 2)) <= NEAR;
+    };
+    auto strong = [&](uint32_t c) {
+        return std::max({ch(c, 0), ch(c, 1), ch(c, 2)}) - std::min({ch(c, 0), ch(c, 1), ch(c, 2)}) >= 0x60;
+    };
+    bool found = false;
+    for (int side = 0; side < 2; side++) {
+        const int edge = side ? xoff + W - 1 : xoff, in = side ? -1 : 1;
+        auto flat = [&](int y, uint32_t c) {
+            const uint32_t* e = t + size_t(y) * width + edge;
+            for (int k = 0; k < BAR_RUN; k++) if (!near(e[in * k], c)) return false;
+            return true;
+        };
+        for (int y = 0; y < H;) {
+            const uint32_t c = t[size_t(y) * width + edge];
+            int end = y;
+            if (strong(c)) while (end < H && flat(end, c)) end++;
+            if (end - y >= BAR_LINES) {
+                found = true;
+                for (int yy = y; yy < end; yy++) {
+                    uint32_t* e = t + size_t(yy) * width + edge;
+                    for (int d = 1; d <= xoff; d++) {   // the run mirrored to and fro: a dither goes on
+                        const int m = (d - 1) % (2 * BAR_RUN);
+                        e[-in * d] = e[in * (m < BAR_RUN ? m : 2 * BAR_RUN - 1 - m)];
+                    }
+                }
+            }
+            y = std::max(end, y + 1);
+        }
+    }
+    return found;
+}
+
 // A layer that is a whole picture (drawn over 99% of the 496x384, e.g.
 // GENTLEMEN START YOUR ENGINES: flames, a chequered band and words in one
 // layer): its sides made from it (TECHNICAL.md 11). A line whose two
@@ -393,6 +437,7 @@ void wide_sides(uint32_t* t, int width, const int* row_lsx, bool trim) {
 // chequer then goes on out to the sides in each line's own two colours,
 // seamlessly. Other lines (flames, plain bands) are mirrored at the edges.
 constexpr size_t PHOTO_COLOURS = 2000;   // Daytona 2 <= 353, Scud's car select (sky, globe) ~1200, its course photo 2438 (TECHNICAL 11)
+constexpr size_t CARD_COLOURS = 700;     // words and bars over a photograph: Get Bass's area cards 871-1070, GENTLEMEN 506
 bool picture_sides(uint32_t* t, int width) {
     const int W = TileGen::W, H = TileGen::H, xoff = (width - W) / 2;
     if (xoff <= 0) return false;
@@ -401,11 +446,12 @@ bool picture_sides(uint32_t* t, int width) {
         for (int x = 0; x < W; x++) holes += t[size_t(y) * width + xoff + x] == 0;
     if (holes > size_t(W) * H / 100) return false;
     auto pic = [&](int y) { return t + size_t(y) * width + xoff; };
+    size_t colours = 0;
     {   // a photograph (Scud Race's select backgrounds): many colours; every
         // line mirrored at the edges (no chequer, no plain margins in it)
         std::vector<uint32_t> all(t, t + size_t(width) * H);
         std::sort(all.begin(), all.end());
-        size_t colours = size_t(std::unique(all.begin(), all.end()) - all.begin());
+        colours = size_t(std::unique(all.begin(), all.end()) - all.begin());
         if (getenv("M3_PRINT_SIDES")) fprintf(stderr, "sides: %zu colours\n", colours);
         if (colours >= PHOTO_COLOURS) {
             for (int y = 0; y < H; y++) {
@@ -418,6 +464,7 @@ bool picture_sides(uint32_t* t, int width) {
                     row[xoff + W - 1 + d] = p[W - 1 - m];
                 }
             }
+            extend_bars(t, width);
             return true;
         }
     }
@@ -502,6 +549,7 @@ bool picture_sides(uint32_t* t, int width) {
         if (getenv("M3_PRINT_SIDES")) fprintf(stderr, "sides: repeat %d agrees %.2f\n", cand, agree);   // debug
         if (agree > agree_best) { agree_best = agree; P = cand; }
     }
+    bool chequer = agree_best >= 0.5;   // a true repeat agrees >= 0.79
     {   // the votes again for the size chosen
         const int N = W / P;
         for (int a = 0; a < P; a++) std::fill(vote[a], vote[a] + P, 0);
@@ -533,6 +581,11 @@ bool picture_sides(uint32_t* t, int width) {
                     if (fit > best) { best = fit; bx = ox; by = oy; bs = sg; }
                 }
         if (getenv("M3_PRINT_SIDES")) fprintf(stderr, "sides: chequer fits %ld of %ld\n", best, total);   // debug
+        // no true chequer near the votes: there is none in this picture (the
+        // pale clouds of Get Bass's area cards: 10-17% fit, and CAPE's few
+        // light pixels agree by chance)
+        if (best * 2 < total) chequer = false;
+        if (!chequer) std::fill(pair.begin(), pair.end(), std::array<uint32_t, 2>{0u, 0u});
         if (total && best * 10 >= total * 7)
             for (int a = 0; a < P; a++)
                 for (int b = 0; b < P; b++) vote[a][b] = ((((a + by) / Q) + ((b + bx) / Q)) & 1) ? -bs : bs;
@@ -628,6 +681,23 @@ bool picture_sides(uint32_t* t, int width) {
             row[xoff - d] = l;
             row[xoff + W - 1 + d] = r;
         }
+    }
+    // a card of words and bars over a photograph (Get Bass's area cards): the
+    // photograph alone mirrored, no light fills (streaks in its clouds), and
+    // not so far in that the words come round backwards (21:9)
+    if (!chequer && colours >= CARD_COLOURS && extend_bars(t, width)) {
+        constexpr int REACH = 88;   // the columns beside the cards' words and bars (their last ends 89 from the edge)
+        for (int y = 0; y < H; y++) {
+            uint32_t* row = t + size_t(y) * width;
+            const uint32_t* p = pic(y);
+            for (int d = 1; d <= xoff; d++) {
+                int m = (d - 1) % (2 * REACH);
+                if (m >= REACH) m = 2 * REACH - 1 - m;
+                row[xoff - d] = p[m];
+                row[xoff + W - 1 + d] = p[W - 1 - m];
+            }
+        }
+        extend_bars(t, width);
     }
     if (getenv("M3_PRINT_SIDES")) {   // debug
         for (int y = 0; y < H; y++) fputc(in_band(y) ? '#' : '.', stderr);
