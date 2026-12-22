@@ -1259,8 +1259,16 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 - **The sides**: each line mirrored to and fro only as far in as the hole (a
   flat colour over 5% of the picture, not touching the edge), the nearest of
   the 6 lines each way. Made up: the trees and the boat come again.
+- **Where the hole comes to within 24 columns of the edge** (the English
+  title, SEGA BASS FISHING; 3 lines more for its soft outline): the good lines
+  above and below turned over, blended over 16 lines in the middle. The lines
+  from the top whose edge has the hole's colour are a white sky, left alone.
+- The layers drawn over such a photograph in the same pass show once: the
+  second title's last 45 frames have the logo's layer below the 3D too, and its
+  underline came again beside it.
 - Used for a layer whose joins are broken, or (odd hidden columns) one with
-  such a hole on an eighth of its lines. The area cards are as before.
+  such a hole on an eighth of its lines. The area cards are as before; so are 53
+  wide pictures of Cab603 (attract to race, the colour offsets off).
   `M3_PRINT_SIDES=1` prints the numbers.
 
 ## 6. The sound (stage 4; `src/core/sound/`)

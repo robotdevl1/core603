@@ -735,7 +735,7 @@ bool picture_sides(uint32_t* t, int width) {
 bool photo_sides(uint32_t* t, int width, bool need_hole) {
     constexpr int W = TileGen::W, H = TileGen::H, HIDDEN = 16;
     constexpr size_t MIN_COLOURS = 700;
-    constexpr int HOLE_RUN = 8, MARGIN = 3, NEAR_LINES = 6, MIN_REACH = 12;
+    constexpr int HOLE_RUN = 8, MARGIN = 3, NEAR_LINES = 6, MIN_REACH = 24, BLEND = 16, OUTLINE = 3;
     const int xoff = (width - W) / 2;
     if (xoff < HIDDEN) return false;
     auto pic = [&](int y) { return t + size_t(y) * width + xoff; };
@@ -775,30 +775,70 @@ bool photo_sides(uint32_t* t, int width, bool need_hole) {
     for (int side = 0; side < 2; side++) {
         int* reach = reaches[side];
         auto at = [&](int y, int d) { return pic(y)[side ? W - 1 - d : d]; };   // d columns in from the edge
+        // still in the lines from the top whose edge has the hole's colour: a white sky, the picture's own
+        bool top = true;
         for (int y = 0; y < H; y++) {
             reach[y] = W;
+            bool edge = false;
             for (int d = 0, run = 0; hole && d < W; d++) {
                 run = at(y, d) == hole ? run + 1 : 0;
                 if (run < HOLE_RUN) continue;
                 const int from = d - run + 1 - MARGIN;
-                if (from >= MIN_REACH) { reach[y] = from; cut_lines[side]++; }   // (at the edge itself it is the picture's own: a white sky)
+                edge = from <= 0;
+                if (!edge || !top) { reach[y] = from; cut_lines[side]++; }
                 break;
             }
+            top = top && edge;
         }
+    }
+    // the lines beside the narrow ones too: the shape's soft outline is not its flat colour
+    for (auto& reach : reaches) {
+        bool narrow[H];
+        for (int y = 0; y < H; y++) narrow[y] = reach[y] < MIN_REACH;
+        for (int y = 0; y < H; y++)
+            for (int yy = std::max(0, y - OUTLINE); yy <= std::min(H - 1, y + OUTLINE); yy++)
+                if (narrow[yy]) reach[y] = std::min(reach[y], MIN_REACH - 1);
     }
     if (need_hole && (cut_lines[0] < H / 8 || cut_lines[1] < H / 8)) return false;
     for (int side = 0; side < 2; side++) {
         const int* reach = reaches[side];
         auto at = [&](int y, int d) { return pic(y)[side ? W - 1 - d : d]; };
-        for (int y = 0; y < H; y++) {
+        auto beside = [&](int y, int d) {   // the colour d columns out, from line y
             int r = reach[y];   // the nearest of the lines about it: the shape's outline does not tear them
-            for (int yy = std::max(0, y - NEAR_LINES); yy <= std::min(H - 1, y + NEAR_LINES); yy++) r = std::min(r, reach[yy]);
-            uint32_t* e = pic(y) + (side ? W - 1 : 0);
-            for (int d = 1; d <= xoff; d++) {
-                int m = (d - 1) % (2 * r);
-                if (m >= r) m = 2 * r - 1 - m;
-                e[side ? d : -d] = at(y, m);
+            for (int yy = std::max(0, y - NEAR_LINES); yy <= std::min(H - 1, y + NEAR_LINES); yy++)
+                if (reach[yy] >= MIN_REACH) r = std::min(r, reach[yy]);
+            const int m = (d - 1) % (2 * r);
+            return at(y, m < r ? m : 2 * r - 1 - m);
+        };
+        for (int y = 0; y < H;) {
+            auto row = [&](int yy) { return pic(yy) + (side ? W - 1 : 0); };
+            if (reach[y] >= MIN_REACH) {
+                for (int d = 1; d <= xoff; d++) row(y)[side ? d : -d] = beside(y, d);
+                y++;
+                continue;
             }
+            // the hole comes (nearly) to the edge on lines y to end: the lines
+            // above and below them turned over, one into the other in the middle
+            int end = y;
+            while (end < H && reach[end] < MIN_REACH) end++;
+            int above = 0, below = 0;   // how many good lines there are to turn over
+            while (y - 1 - above >= 0 && reach[y - 1 - above] >= MIN_REACH && above < end - y) above++;
+            while (end + below < H && reach[end + below] >= MIN_REACH && below < end - y) below++;
+            if (!above && !below) return false;
+            auto fold = [](int k, int n) { k %= 2 * n; return k < n ? k : 2 * n - 1 - k; };
+            for (int yy = y; yy < end; yy++) {
+                int t = std::clamp((yy - (y + end) / 2) * 256 / BLEND + 128, 0, 256);   // 0 above's, 256 below's
+                if (!above) t = 256;
+                if (!below) t = 0;
+                const int ya = above ? y - 1 - fold(yy - y, above) : 0, yb = below ? end + fold(end - 1 - yy, below) : 0;
+                for (int d = 1; d <= xoff; d++) {
+                    const uint32_t a = t < 256 ? beside(ya, d) : 0, b = t > 0 ? beside(yb, d) : 0;
+                    uint32_t c = 0xff000000u;
+                    for (int i = 0; i < 24; i += 8) c |= (((a >> i) & 0xff) * uint32_t(256 - t) + ((b >> i) & 0xff) * uint32_t(t)) / 256 << i;
+                    row(yy)[side ? d : -d] = c;
+                }
+            }
+            y = end;
         }
     }
     return true;
@@ -814,6 +854,7 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
     make_palette(b.palette_ram, pal32);
     static const bool no_offset = getenv("M3_NO_COLOUR_OFFSET") != nullptr;   // debug
     const ColourOffset offset[2] = {ColourOffset(no_offset ? 0 : b.colour_offset[0]), ColourOffset(no_offset ? 0 : b.colour_offset[1])};
+    bool photo = false;   // photo_sides made a layer's sides: those over it (its logo) show once, not again beside it
     for (int i = 0; i < 4; i++) {
         int layer = order[i];
         // (the sides of a wide picture are made from the plain colours, the offset
@@ -854,7 +895,9 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
         if (hidden_columns_odd(t.data(), width)) {
             thread_local std::vector<uint32_t> first;
             if (moving_rows) first = t;
-            made = photo_sides(t.data(), width, true) || picture_sides(t.data(), width);   // a whole picture: its sides made from its edges
+            made = photo_sides(t.data(), width, true);
+            if (made) photo = true;
+            else made = picture_sides(t.data(), width);   // a whole picture: its sides made from its edges
             if (!made) {
                 std::fill(t.begin(), t.end(), 0u);
                 draw_layer(b, pal32.data(), layer, t.data(), width, 0, W);
@@ -866,9 +909,16 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
                     if (moving_rows[y]) std::copy(first.begin() + size_t(y) * width, first.begin() + size_t(y + 1) * width, t.begin() + size_t(y) * width);
         } else if (std::all_of(row_lsx, row_lsx + H, [](int l) { return l < 0; })) {
             made = photo_sides(t.data(), width, false);
+            photo = photo || made;
         }
         wide_sides(t.data(), width, row_lsx, !made);
         if (cut) cut_out(t.data());
+        if (photo && !made)
+            for (int y = 0; y < H; y++) {
+                uint32_t* row = t.data() + size_t(y) * width;
+                std::fill(row, row + (width - W) / 2, 0u);
+                std::fill(row + (width - W) / 2 + W, row + width, 0u);
+            }
         put(t);
     }
 }
