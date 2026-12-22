@@ -1671,6 +1671,29 @@ picture back. `Window::screen_hdr` asks SDL on Wayland and Windows; on X11 (game
 - Cost on the HD 620 at 1080p, 4x MSAA, bloom: 27.5 to 30.1 ms (opaque +1.1, bloom +1.2), without the last pass. SER8 not timed.
 - Known limit: an anti-aliased edge against something far past white looks harder (the average is taken before the curve).
 
+### 5n. SMAA instead of multisampling: looked at, not built (2026-12-22)
+
+The question: a filter over the finished picture (SMAA: find the edges, weigh them,
+blend; three passes) in place of 4x MSAA. HD 620, 1920x1080 wide, smooth, bloom, no
+ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's ms, two passes:
+
+| MSAA | PE BEGINNER | BotE BEGINNER | Scud MEDIUM's pack |
+|---|---|---|---|
+| off | 21.0, 20.9 | 20.1, 20.2 | 13.5, 13.1 |
+| 2x | 26.3, 26.3 | 24.8, 24.9 | 17.2, 17.0 |
+| 4x | 28.2, 28.4 | 27.2, 27.2 | 18.5, 18.3 |
+
+- 4x costs 5-7.5 ms here, most of it already at 2x (3.7-5.4): the most SMAA could save, before its own cost.
+- One full-screen pass over the 3D costs 1.8-2.1 ms (5i's, `M3_SCALE_3D=99`, no MSAA). SMAA has three,
+  its last two mostly at edges: 3-5 ms is a **guess**, so a gain of 1-4 ms of 28.
+- On the SER8 (Radeon 780M, 1080p) 4x costs about 0.8 ms of 5.9: next to nothing to gain.
+- What it would lose, from pictures without MSAA beside 4x: fence posts, thin roof bars and
+  lines, far cars a few pixels wide are broken or missing in the one sample a filter would
+  get; 4x has them whole, and alpha to coverage smooths the fences. A filter cannot bring back what
+  was not drawn, and such things flicker as the car moves (reasoned, not measured).
+- **So no**: MSAA stays. A slow GPU gains far more from 3D resolution (5i: 67% takes 26 ms to 17-18), or MSAA off.
+- Not tried: SMAA's own picture and time; phones, where MSAA with bloom is dear (17) and the app starts with it off.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound
