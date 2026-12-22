@@ -58,6 +58,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     };
     static const std::vector<Item> settings_items = {
         {"Display", "", SECTION, NONE},
+        {"Quality", "The picture's settings in one go, for your graphics card: lighting, textures, anti-aliasing, resolution, shadows and effects. Custom: changed one by one, below.", CHOICE, QUALITY},
 #ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
 #endif
@@ -240,7 +241,7 @@ void FrontEnd::show_title() {
     screen = TITLE;
     sel = 0;
     t_screen = 0;
-    title_out = -1;
+    title_out = title_in = -1;
     out_t = -1;
     music_fade = 0;
     hits.clear();
@@ -355,8 +356,11 @@ void FrontEnd::back() {
     }
     if (screen == ROMS && roms_first) return;   // nowhere to go back to
     if (screen == PREPARE) { leave_prepare(); pending = Request::PrepareLeft; return; }   // Back: on in the background
-    if (screen == MAIN) { // Back on the main menu moves to Quit
-        sel = int(items().size()) - 1;
+    if (screen == MAIN) {   // Back on the main menu closes it: the title (the music goes on)
+        const float level = music_fade;
+        show_title();
+        music_fade = level;
+        title_in = 0;
         return;
     }
     if (stack.empty()) return;
@@ -414,8 +418,36 @@ int FrontEnd::first_selectable(int from, int dir) const {
     return 0;
 }
 
+int FrontEnd::quality_level() const {
+    for (int l = 0; l < Settings::QUALITY_COUNT; l++)
+        if (settings->quality_is(l) && (!rows || rows->quality_is(l))) return l;
+    return -1;
+}
+
+// Lowest .. Highest, round; with a Custom left in this run, that one too (after Highest)
+void FrontEnd::step_quality(int dir) {
+    int at = quality_level();
+    if (at < 0) {
+        custom = *settings;
+        custom_kept = true;
+        if (rows) rows->keep_quality();
+        at = Settings::QUALITY_COUNT;
+    }
+    const int n = Settings::QUALITY_COUNT + int(custom_kept);
+    const int to = (at + dir + n) % n;
+    if (to < Settings::QUALITY_COUNT) {
+        settings->set_quality(to);
+        if (rows) rows->set_quality(to);
+        return;
+    }
+    settings->lighting = custom.lighting; settings->texture_filter = custom.texture_filter; settings->msaa = custom.msaa;
+    settings->render_height = custom.render_height; settings->scale_3d = custom.scale_3d; settings->bloom = custom.bloom; settings->ao = custom.ao;
+    if (rows) rows->restore_quality();
+}
+
 std::string FrontEnd::value_text(const Item& it) const {
     switch (it.id) {
+    case QUALITY: { const int l = quality_level(); return l < 0 ? "Custom" : Settings::QUALITIES[l].name; }
     case GAME_OWN: {
         if (!rows) return std::string();
         if (it.kind == EDIT) { const std::string* t = rows->edit_text(it.game_id); return t ? *t : std::string(); }
@@ -534,6 +566,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         const GameChoice& to = ch[size_t((at + dir + n) % n)];
         if (to.ask) {   // (Cab603: Scud's courses made first) the pop-up asks
             ask_choice = to;
+            ask_quit = false;
             ask_on = true;
             ask_sel = 0;
             ask_t = 0;
@@ -553,6 +586,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         return Request::None;
     case RESET_BINDS: settings->bind = Bindings(); return Request::ControlsChanged;
     case BACK: back(); return Request::None;
+    case QUALITY: step_quality(choice_dir(dir, mx)); return Request::SettingsChanged;
     case FULLSCREEN: settings->fullscreen = !settings->fullscreen; return Request::SettingsChanged;
     case WIDESCREEN: settings->widescreen = !settings->widescreen; return Request::SettingsChanged;
     case SHOW_FPS: settings->show_fps = !settings->show_fps; return Request::SettingsChanged;
@@ -665,13 +699,26 @@ Request FrontEnd::update(float dt, const Input& in) {
         title_out += frame_dt;
         if (title_out >= TITLE_DUR) title_out = -1;
     }
+    if (title_in >= 0) {
+        title_in += frame_dt;
+        if (title_in >= TITLE_DUR) title_in = -1;
+    }
     if (screen == OWN_SCREEN) return game_screen ? game_screen->update(in, t_screen, frame_dt) : Request::None;
     if (ask_on) return update_ask(in);
     if (screen == PREPARE && prep.done && t_screen > 0.6f) { leave_prepare(); return Request::PrepareLeft; }   // all made: on by itself
     if (screen == TITLE) {
+        // Back (Esc, B, the phone's back): asks before it quits; anything else opens the menu
+        if (std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end()) {
+            ask_quit = ask_on = true;
+            ask_sel = 1;   // on Cancel: a press too many does not quit
+            ask_t = 0;
+            ask_hits.clear();
+            return Request::None;
+        }
         if (in.any_press || in.mouse_click) {
             go(MAIN, false);
             title_out = 0;
+            title_in = -1;
         }
         return Request::None;
     }
@@ -824,12 +871,22 @@ void FrontEnd::rebuild_live() {
     item_anim.resize(v.size(), 0.0f);
     knob_anim.resize(v.size(), -1.0f);
 }
-// the Courses pop-up (Daytona USA 2 + Scud chosen, Scud Race's courses not
+AskText FrontEnd::ask_words() const {
+    if (ask_quit) return {"Quit?", {"Leave " + program.name + "?"}};
+    return rows ? rows->ask_text(ask_choice) : AskText{};
+}
+
+// the pop-up: the title's Quit?, or the Courses one (Daytona USA 2 + Scud chosen, Scud Race's courses not
 // made yet): OK makes them now (and Daytona's board, if Scud's was running)
 Request FrontEnd::update_ask(const Input& in) {
     ask_t += frame_dt;
     auto choose = [&](int k) -> Request {
         ask_on = false;
+        if (ask_quit) {
+            ask_quit = false;
+            if (k == 0) start_out(Request::Quit, OUT_QUIT, true);
+            return Request::None;
+        }
         if (k != 0) return Request::None;   // Cancel: the Game stays as it was
         const Request r = rows ? rows->ask_accept(ask_choice) : Request::None;
         if (game != ask_choice.set) { game = ask_choice.set; settings->game_set = game; }
@@ -853,7 +910,7 @@ Request FrontEnd::update_ask(const Input& in) {
 }
 
 void FrontEnd::draw_ask(Canvas& c) {
-    if (arcade_menu(c)) { draw_game_ask(c); return; }
+    if (arcade_menu(c) || (screen == TITLE && c.game_font_ok())) { draw_game_ask(c); return; }
     const float s = c.s(), a = ease_out(ask_t / 0.25f);
     c.rect(0, 0, c.W(), c.H(), Color(0.0f, 0.0f, 0.02f, 0.6f * a));
     const float w = std::min(1000 * s, c.W() - 80 * s), h = 400 * s;
@@ -861,7 +918,7 @@ void FrontEnd::draw_ask(Canvas& c) {
     c.shadow(x, y + 14 * s, w, h, 26 * s, 46 * s, Color(0, 0, 0, 0.5f * a));
     c.rect(x, y, w, h, Color::hex(0x0B1222, 0.96f * a), 26 * s);
     c.rect(x, y, w, h, Color(1, 1, 1, 0.1f * a), 26 * s, 1.2f * s);
-    const AskText at = rows ? rows->ask_text(ask_choice) : AskText{};
+    const AskText at = ask_words();
     c.text(HEADING, x + 48 * s, y + 40 * s, at.heading, INK.alpha(a));
     const std::vector<std::string>& lines = at.lines;
     float ty = y + 40 * s + c.line_h(HEADING) + 24 * s;
@@ -1389,6 +1446,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     const float pad = std::round(16 * s);
     float content = pad * 2;
     for (const Item& i : it) content += height(i);
+    bool dense = false;   // every label at the hints' size, for a list that must not scroll
     const float view = h - (binds ? std::round(hh * 1.5f) : 0.0f);
     if (content > view && alone_page()) {
         // ROMs and PREPARE alone: the rows closer together so all of it shows (no scrolling)
@@ -1399,6 +1457,15 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         sec_h = std::max(std::round(hh * 1.2f), std::round(sec_h - less * 0.5f));
         content = pad * 2;
         for (const Item& i : it) content += height(i);
+        if (content > view && c.game_font_ok()) {   // still too long (PREPARE with every job): the hints' size, as close as it takes
+            dense = true;
+            const float most = std::round(hh * 1.4f), least = std::round(hh * 1.05f);
+            for (row_h = most; ; row_h--) {
+                content = pad * 2;
+                for (const Item& i : it) content += height(i);
+                if (content <= view || row_h <= least) break;
+            }
+        }
     }
     float sel_top = pad, sel_hh = row_h;
     for (size_t i = 0; i < it.size(); i++) {
@@ -1426,7 +1493,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
     const float vcol = right - 14 * cw;
     // every label at the hints' size: the columns further right (the game's font only: Outfit, standing in, is too small so)
-    const bool small = own_look && own_look->menu_labels_small && c.game_font_ok();
+    const bool small = dense || (own_look && own_look->menu_labels_small && c.game_font_ok());
     const float key_x = x + w * (small ? 0.54f : 0.48f), pad_x = x + w * (small ? 0.73f : 0.74f);
     float head = 0;   // Controls: the two columns' names, kept at the panel's top
     if (binds) {
@@ -1465,7 +1532,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         const float ty = std::round(yy + (row_h - gh) * 0.5f);
         if (on) {
             sel_bar(c, x + 8 * s, yy + 2 * s, w - 16 * s, row_h - 4 * s, (live ? 0.92f : 0.5f) * alpha);
-            c.game_text(GAME_ROW, lx - 2 * cw, ty, "▶", WHITE.alpha(alpha));
+            c.game_text(dense ? GAME_HINT : GAME_ROW, lx - 2 * cw, dense ? std::round(yy + (row_h - hh) * 0.5f) : ty, "▶", WHITE.alpha(alpha));
         }
         const Color body = (on && live ? WHITE : AMBER).alpha(alpha);
         // the value's text and where it starts, so the label stops before it
@@ -1710,13 +1777,21 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     }
     // the keys
     std::string keys;
+#ifdef __ANDROID__
+    const bool touch = !pad_hints;   // no pad in use: fingers, and the phone's own back
+#else
+    const bool touch = false;
+#endif
     const bool adjust = sel < int(items().size()) && (items()[size_t(sel)].kind == SLIDER || items()[size_t(sel)].kind == CHOICE || items()[size_t(sel)].kind == TOGGLE);
-    if (capture >= 0) keys = pad_hints ? "START CANCEL   DEL UNBIND" : "ESC CANCEL   DEL UNBIND";
+    if (touch) keys = capture >= 0 ? "PHONE'S BACK: CANCEL" : screen == ROMS && roms_first ? "TAP TO SELECT" : "TAP TO SELECT   PHONE'S BACK: GO BACK";
+    else if (capture >= 0) keys = pad_hints ? "START CANCEL   DEL UNBIND" : "ESC CANCEL   DEL UNBIND";
     else {
         keys = "↑↓ MOVE   ";
         if (adjust) keys += "◀▶ CHANGE   ";
         const bool play_row = sel < int(items().size()) && items()[size_t(sel)].id == GAME;
         keys += pad_hints ? (play_row ? "A PLAY   B BACK" : "A SELECT   B BACK") : (play_row ? "ENTER PLAY   ESC BACK" : "ENTER SELECT   ESC BACK");
+        if (screen == ROMS && roms_first)   // nowhere to go back to
+            keys.resize(keys.rfind("   "));
         if (!pages().empty()) keys += pad_hints ? "   L1/R1 PAGE" : "   Q/E PAGE";
     }
     c.game_text(GAME_HINT, hx, keys_y, keys, GREY.alpha(enter));
@@ -1729,7 +1804,7 @@ void FrontEnd::draw_game_ask(Canvas& c) {
     const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW), hw = c.game_cw(GAME_HINT), hl = std::round(c.game_line_h(GAME_HINT) * 1.3f);
     c.rect(0, 0, W, H, Color(0, 0, 0, 0.6f * a));
     const float w = std::round(std::min(W - 8 * cw, std::max(34 * cw, 720 * s)));
-    const AskText at = rows ? rows->ask_text(ask_choice) : AskText{};
+    const AskText at = ask_words();
     std::string text;
     for (const std::string& l : at.lines) text += (text.empty() ? "" : " ") + l;
     const std::vector<std::string> lines = wrap_g(c, GAME_HINT, text, int((w - 4 * cw) / hw));
@@ -1804,8 +1879,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         // attract's picture edge to edge, the logo in its sky, a chequered
         // band, PRESS START BUTTON in the game's font; going to the main
         // menu, the picture fades and the logo moves to the menu's place
-        float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
-        const bool arcade = screen == MAIN && arcade_menu(c);   // the picture stays behind the menu, darker
+        float p = screen != TITLE ? ease_in_out(title_out / TITLE_DUR) : title_in >= 0 ? 1 - ease_in_out(title_in / TITLE_DUR) : 0.0f;
+        const bool arcade = c.game_font_ok() && (screen == MAIN || title_in >= 0);   // the picture stays behind the menu, darker
         if (c.title.ok) c.title_image(arcade ? 1.0f : 1 - p);
         if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
@@ -1843,7 +1918,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
             draw_hints(c, a);
         }
     } else if (screen == TITLE || title_out >= 0) {
-        float p = screen == TITLE ? 0.0f : ease_in_out(title_out / TITLE_DUR);
+        float p = screen != TITLE ? ease_in_out(title_out / TITLE_DUR) : title_in >= 0 ? 1 - ease_in_out(title_in / TITLE_DUR) : 0.0f;
         // the logo moves from the middle of the title screen to the menu's top right
         float tw = 780 * s, mw = MENU_LOGO_W * s;
         float ratio = c.logo_ok() ? float(c.logo.h) / float(c.logo.w) : 0.45f;

@@ -318,7 +318,7 @@ static void test_settings() {
     const std::string path = (temp_dir() / "settings.ini").string();
     ui::Settings a;
     a.fullscreen = false; a.widescreen = false; a.show_fps = true; a.lighting = 0; a.texture_filter = 2;
-    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.smooth = false; a.bloom = false;
+    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.smooth = false; a.bloom = true;
     a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65;
     a.max_aspect = 2; a.menu_colour = 1; a.dead_zone = 7; a.wheel_range = 60;
     a.force_strength = 25; a.game_set = "someset";
@@ -328,7 +328,16 @@ static void test_settings() {
     CHECK(b.load(path));
     CHECK(!b.fullscreen); CHECK(!b.widescreen); CHECK(b.show_fps);
     CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300);
-    CHECK(!b.smooth); CHECK(!b.bloom);
+    CHECK(!b.smooth); CHECK(b.bloom);
+    // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
+    { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
+    for (int l = 0; l < ui::Settings::QUALITY_COUNT; l++) {
+        ui::Settings c; c.set_quality(l);
+        CHECK(c.save(path)); ui::Settings r; CHECK(r.load(path));
+        for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK_EQ(int(r.quality_is(m)), int(l == m));
+        r.bloom = !r.bloom;
+        for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK(!r.quality_is(m));
+    }
     CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65);
     b.first_engine_volume(); CHECK_EQ(b.engine_volume, 65);   // chosen: kept
     { ui::Settings c; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); }

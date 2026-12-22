@@ -135,6 +135,12 @@ public:
     virtual bool toggle(const std::string& set, int id) const = 0;
     // a row pressed (dir 0) or stepped (-1 / 1; a CHOICE: never 0); `move`: a page to open, ...
     virtual Request activate(const std::string& set, int id, int action, int dir, PageMove& move) = 0;
+    // Settings' Quality (Settings::QUALITIES, 0 Lowest .. 4 Highest): the game's own picture
+    // rows set to a level, whether they stand at it; kept (a player's Custom) and put back
+    virtual void set_quality(int level) { (void)level; }
+    virtual bool quality_is(int level) const { (void)level; return true; }
+    virtual void keep_quality() {}
+    virtual void restore_quality() {}
     // the main menu: free play (Play's line), the Game's entries, which is on, choose one
     virtual bool free_play(const std::string& set) const = 0;
     virtual std::vector<GameChoice> choices(const GameList& games) const = 0;
@@ -249,7 +255,7 @@ private:
     using Kind = GameRow::Kind;
     using enum GameRow::Kind;
     enum Id { PLAY, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, HDR, HDR_WHITE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              QUALITY, FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, HDR, HDR_WHITE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
     struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; };   // lit: GameRow::lit
@@ -286,6 +292,9 @@ private:
     void draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha);
     void draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, float x, float y, float w, float h, float alpha, bool live);
     void draw_credits(Canvas& c, float x, float y, float w, float alpha);
+    int quality_level() const;                 // Settings::QUALITIES' one the settings stand at, -1 Custom
+    void step_quality(int dir);
+    AskText ask_words() const;                 // the pop-up's: quitting, or the game's (GameRows::ask_text)
     Request update_ask(const Input& in);
     void draw_ask(Canvas& c);
     void draw_game_ask(Canvas& c);   // the same in the arcade look
@@ -308,6 +317,7 @@ private:
     float t_screen = 0;      // seconds on this screen
     float t_total = 0;
     float title_out = -1;    // title -> main transition time (-1: not started)
+    float title_in = -1;     // main -> title (Back): seconds since (-1: not)
     float out_t = -1;        // closing fade (Play / Quit / Resume): seconds since
     Request out_req = Request::None;
     float out_dur = 0;       // its length
@@ -325,6 +335,8 @@ private:
     mutable std::string arcade_key;
     mutable std::vector<Item> settings_dyn;   // Settings with the game's rows and the GPU driver rows (DriverView::shown)
     mutable std::string settings_key;
+    Settings custom;                // Quality left Custom: what it was, to step back to (this run)
+    bool custom_kept = false;
     GameChoice ask_choice;          // the Game entry the Courses pop-up is asking for
     bool pad_hints = false;
     float music_fade = 0;
@@ -336,6 +348,7 @@ private:
     std::vector<Item> live_items;   // a game page, ROMS and PREPARE: rebuilt every frame
     bool roms_first = false;        // ROMS: no game made yet
     bool ask_on = false;            // the Courses pop-up over the page
+    bool ask_quit = false;          // the pop-up is the title's: quit?
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown
     std::vector<Hit> ask_hits;      // its buttons, last frame

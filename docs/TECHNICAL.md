@@ -1197,7 +1197,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 #### Bloom
 
 - **Bloom** (lighting 4a, 2026-12-07; `src/core/video/bloom.cpp`,
-  `shaders/bloom.*`; Settings > Bloom, **on by default** (the maintainer, after a look on the 780M PC); headless
+  `shaders/bloom.*`; Settings > Bloom, **off by default** since 2026-12-22 (the maintainer; on from 2026-12-07 till then; a saved `bloom = 1` stays on); headless
   `--bloom`): a glow round the brightest things. `model.frag` writes a
   glow mask as a second colour output (R8 `glow`, `glow_ms` resolved into
   it with MSAA; alpha the polygon's own, so translucent polygons blend
@@ -1228,7 +1228,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   MSAA 1 too: the second write per fragment over the hall's overdraw, not
   the multisampled memory), the split pass + chain + composite ~2 ms (a
   half-size chain and a 9-tap full-size composite were 1.4 ms more). Over
-  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default. Debug: `M3_BLOOM_STRENGTH=K`,
+  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default until 2026-12-22 (`ui::Settings`; `RenderSettings::bloom`, the headless tool's, stays on). Debug: `M3_BLOOM_STRENGTH=K`,
   `M3_BLOOM_SELF=0.75`, `M3_BLOOM_LIT=0.05` (model.frag's push `lights.z/w`).
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
@@ -1693,6 +1693,36 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   was not drawn, and such things flicker as the car moves (reasoned, not measured).
 - **So no**: MSAA stays. A slow GPU gains far more from 3D resolution (5i: 67% takes 26 ms to 17-18), or MSAA off.
 - Not tried: SMAA's own picture and time; phones, where MSAA with bloom is dear (17) and the app starts with it off.
+
+### 5o. Settings' Quality, and Back to the title (2026-12-22; `ui/settings.*`, `ui/frontend.*`)
+
+- **Quality**, the first row of Settings' Display: Lowest, Low, Medium, High, Highest
+  (`Settings::QUALITIES`), each setting every row that costs the graphics card:
+
+  | | Lighting | Textures | MSAA | Resolution | Bloom | AO |
+  |---|---|---|---|---|---|---|
+  | Lowest | Arcade | Arcade | off | 540p | off | Off |
+  | Low | Enhanced | Arcade | off | 720p | off | Off |
+  | Medium | Enhanced | Smooth | 4x | Full | off | Off |
+  | High | Enhanced | Smooth | 4x | Full | on | Medium |
+  | Highest | Enhanced | Sharp | 8x | Full | on | High |
+
+  3D resolution is 100% in all. **Medium is the PC's default**, Low the phone's (`Settings()`).
+  A game adds its own rows through `GameRows::set_quality` / `quality_is`.
+- Left alone, as matters of taste or of the screen: Fullscreen, Widescreen, Picture width, Smooth motion,
+  HDR and its white, the frame rate, the menu colour.
+- **Custom** is shown when the rows fit no level. The level is not saved but read back from the rows, so
+  an older `settings.ini` keeps all it had. Stepping off Custom keeps it for the run
+  (`FrontEnd::custom`, `keep_quality`): it is one more step after Highest.
+- **Chosen, not measured, as whole levels**: from the costs in 5d-5n; High is near what a 780M held at 60
+  pictures a second (Cab603's TECHNICAL 5d); Highest is not expected to hold 60 there at 1080p.
+- **Back on the main menu** goes to the title (the logo and the picture move back, the music goes on);
+  Back on the title asks "Quit?" (`ask_quit`, on Cancel at first). Quit in the menus quits at once, as before.
+- **A list that must not scroll** (PREPARE, the first start's ROMs) and is still too long with its rows
+  closed up: every label at the hints' size (`dense` in `draw_game_rows`). Cab603's PREPARE with nine jobs lost
+  its first rows before.
+- **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
+  (was the keyboard's); on the first start's ROMs no Back, which does nothing there.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 
