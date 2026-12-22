@@ -36,7 +36,7 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
 // spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
 // 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
-layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; } vw;
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[30]; } vw;
 // live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
 // the map's place and depth; shsun: towards the sun; shhow: x strength (0: none in
 // this viewport), y the units its depth spans, z gone at this depth from the eye;
@@ -174,7 +174,24 @@ vec4 bicubic(vec2 uv, ivec2 base, ivec2 size, uint page, uint fmt) {
     return clamp(c, lo, hi);
 }
 
-// The light a live shadow leaves here (1: none). Every texel within the
+// The light left right under the casters, whatever the sun: a soft patch over
+// each one's foot, fainter the higher it stands (a car in the air)
+float contact_shadow() {
+    int n = int(vw.shhow.w);
+    float dark = 0.0;
+    for (int i = 0; i < n; i++) {
+        vec3 d = i_vpos - vw.shfeet[3 * i].xyz;
+        vec4 a = vw.shfeet[3 * i + 1], b = vw.shfeet[3 * i + 2];
+        vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w);
+        if (max(q.x, q.y) > 0.35) continue;
+        float up = abs(dot(d, cross(a.xyz, b.xyz)));
+        float edge = length(max(q + 0.45, vec2(0.0)));   // from 0.45 inside the edge to 0.35 outside it
+        dark = max(dark, (1.0 - smoothstep(0.0, 0.8, edge)) * (1.0 - smoothstep(0.25, 1.2, up)));
+    }
+    return 1.0 - fract(vw.shhow.w) * dark * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
+}
+
+// The light a live shadow leaves here (1: none), and what is left under a caster. Every texel within the
 // filter's reach weighed by its distance (a tent), so an edge is soft and
 // moves smoothly; one hidden from the sun by a caster far above it (a bridge
 // over this road) does not count.
@@ -186,8 +203,9 @@ float sun_shadow() {
     uvec2 cell = min(uvec2(q.xy * 64.0), uvec2(63u));   // most of the map is empty road
     uint word = cell.y * 2u + (cell.x >> 5);
     if ((vw.shcells[word >> 2][word & 3u] >> (cell.x & 31u) & 1u) == 0u) return 1.0;
+    float under = contact_shadow();
     float facing = smoothstep(0.0, 0.25, dot(normalize(i_normal), vw.shsun.xyz));   // what faces away has no sun to lose
-    if (facing <= 0.0) return 1.0;
+    if (facing <= 0.0) return under;
     const int N = SHADOW == 2 ? 4 : 3;   // gathers each way: 2N texels
     float size = float(textureSize(sunmap, 0).x), reach = float(N);
     vec2 st = q.xy * size, c0 = floor(st + 0.5);   // the texel corner nearest: gathers stand on corners
@@ -205,7 +223,7 @@ float sun_shadow() {
         }
     // less where the baked light says there is little sun (Scud's tunnels), and towards its end
     float k = vw.shhow.x * mix(0.4, 1.0, clamp(i_probe.x, 0.0, 1.0)) * facing * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
-    return 1.0 - k * sum / all;
+    return under * (1.0 - k * sum / all);
 }
 
 void main() {

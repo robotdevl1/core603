@@ -244,7 +244,7 @@ private:
     Image shadow_map;
     VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
     VkPipeline pipe_shadow = VK_NULL_HANDLE;
-    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, range; uint32_t cells[128]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range; uint32_t cells[128]; uint32_t feet_count; float feet[10][3][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
     void create_shadow_map();
     bool create_shadow_pipeline(std::string& err);
     void destroy_shadow();                                      // shutdown

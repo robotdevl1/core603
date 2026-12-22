@@ -1531,6 +1531,21 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         bool cut = false;
         for (const SceneInstance& c : cur.instances)
             cut = cut || (c.caster && c.viewport < cur.viewports.size() && vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]);
+        if (!cut)   // each foot between its two places, as its caster
+            for (SceneShadow::Foot& f : out.shadow.feet) {
+                const SceneShadow::Foot* from = nullptr;
+                float bd = 4.0f * 4.0f;
+                for (const SceneShadow::Foot& p : prev.shadow.feet) {
+                    const float x = p.at[0] - f.at[0], y = p.at[1] - f.at[1], z = p.at[2] - f.at[2], d = x * x + y * y + z * z;
+                    if (d < bd) { bd = d; from = &p; }
+                }
+                if (!from) continue;
+                for (int j = 0; j < 3; j++) {
+                    f.at[j] = from->at[j] + (f.at[j] - from->at[j]) * t;
+                    f.side[j] = from->side[j] + (f.side[j] - from->side[j]) * t;
+                    f.along[j] = from->along[j] + (f.along[j] - from->along[j]) * t;
+                }
+            }
         if (!cut)
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;

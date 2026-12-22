@@ -93,12 +93,17 @@ struct SceneInstance {
 // and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
 // eye space the full-width viewports below the HUD's share.
 constexpr uint32_t SHADOW_CASTER = 1u << 7;
+constexpr int SHADOW_FEET = 10;   // (model.frag's too)
 struct SceneShadow {
     int level = 0;           // 0 none, 1 on, 2 high (the map's size, the filter); kept from picture to picture
     bool on = false;         // this picture has casters
     float world[4][3] = {};  // world -> view space (row vectors: p = v * m, row 3 the translation)
     float sun[3] = {};       // towards the sun, world space
     float strength = 0;      // how much of the light it takes (0..1)
+    float contact = 0;       // the light lost right under a caster, whatever the sun: soft, over its foot
+    // where casters stand (the first SHADOW_FEET are drawn): the middle on the ground, the unit axes across and along, half its size each way; world space
+    struct Foot { float at[3], side[3], along[3], half[2]; };
+    std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
 };
 

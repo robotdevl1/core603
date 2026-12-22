@@ -1521,6 +1521,13 @@ stands in the descriptor, and the picture is the old one to the byte.
 - **The filter**: every texel within 3 (level 2: 4) weighed by a tent, by
   `textureGather`. No compare sampler, no noise. A caster more than 5-8 units above a
   place does not shade it (a bridge over this road).
+- **A soft patch under each caster** (2026-12-22, `contact_shadow`; the maintainer: the cars still
+  looked a little lifted). The sun's shadow is one grey all over, but a real car's is darkest
+  where it nearly touches the road. A game lists where its casters stand (`SceneShadow::feet`: place,
+  axes, half its size; the nearest 10 drawn) and how dark (`contact`): over the foot, gone
+  0.35 units outside it and as the caster rises 1.2; whatever the sun. `scene_between` moves the feet as
+  the casters. `M3_SHADOW_CONTACT=C` (0: none). Tried first and dropped: the map keeping the *lowest*
+  surface, darker the nearer it is: car models have no floor, so a dark rim round a paler hollow.
 - **Not shaded**: casters themselves, self-lit polygons, faces turned from the sun,
   viewports that are not full width or are the HUD's. Less where the vertices'
   baked sun (`probe`) is low, to 0.4 of it.
@@ -1546,6 +1553,9 @@ HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:
   1, 15 at 2, in PE). `fit_shadow` marks a 64 x 64 grid of where casters
   are (each triangle's box, wider by the filter's reach), and the shader looks there
   first: the same picture to the byte in three frames.
+- The patch under each caster: +3 ms with every road pixel asking every foot, 0.5-0.8 ms with the feet
+  in the same grid (PE; frame 3980 the same to the byte; in 4040 the feet
+  take the map one size step up, so the shadows' edges change by up to 8 of 255).
 
 #### Checked
 

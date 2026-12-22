@@ -120,6 +120,35 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
         }
     }
     if (!(lo[0] <= hi[0])) return false;
+    static const float contact = getenv("M3_SHADOW_CONTACT") ? float(atof(getenv("M3_SHADOW_CONTACT"))) : -1.0f;   // debug
+    out.contact = std::clamp(contact >= 0 ? contact : s.contact, 0.0f, 1.0f);
+    // the casters' feet, into view space (row vectors)
+    static_assert(sizeof out.feet / sizeof out.feet[0] == SHADOW_FEET);
+    out.feet_count = out.contact > 0 ? uint32_t(std::min(s.feet.size(), size_t(SHADOW_FEET))) : 0;
+    for (uint32_t i = 0; i < out.feet_count; i++) {
+        const SceneShadow::Foot& f = s.feet[i];
+        for (int j = 0; j < 3; j++) {
+            out.feet[i][0][j] = f.at[0] * s.world[0][j] + f.at[1] * s.world[1][j] + f.at[2] * s.world[2][j] + s.world[3][j];
+            out.feet[i][1][j] = f.side[0] * s.world[0][j] + f.side[1] * s.world[1][j] + f.side[2] * s.world[2][j];
+            out.feet[i][2][j] = f.along[0] * s.world[0][j] + f.along[1] * s.world[1][j] + f.along[2] * s.world[2][j];
+        }
+        out.feet[i][0][3] = 0;
+        out.feet[i][1][3] = f.half[0];
+        out.feet[i][2][3] = f.half[1];
+    }
+    // a foot's corners, a little wider than its soft edge, count for the map's place too
+    auto corner = [&](uint32_t f, int c, float* p) {
+        const auto& F = out.feet[f];
+        const float x = (c & 1 ? 1.0f : -1.0f) * (F[1][3] + 0.6f), z = (c & 2 ? 1.0f : -1.0f) * (F[2][3] + 0.6f);
+        for (int j = 0; j < 3; j++) p[j] = F[0][j] + x * F[1][j] + z * F[2][j];
+    };
+    for (uint32_t f = 0; f < out.feet_count; f++)
+        for (int c = 0; c < 4; c++) {
+            float p[3];
+            corner(f, c, p);
+            const float q[3] = {dot3(p, U), dot3(p, V), -dot3(p, L)};
+            for (int j = 0; j < 3; j++) { lo[j] = std::min(lo[j], q[j]); hi[j] = std::max(hi[j], q[j]); }
+        }
     float size = 24.0f;   // units the map is wide; steps of a quarter (never less: an edge would turn sharp when a car is alone)
     const float need = std::max(hi[0] - lo[0], hi[1] - lo[1]) * (1.0f + 16.0f / float(shadow_size));   // (the filter's reach at the edges)
     while (size < need && size < 4096.0f) size *= 1.25f;
@@ -135,25 +164,35 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
     for (int j = 0; j < 3; j++) { out.m[2][j] = -L[j] / span; out.sun[j] = L[j]; }
     out.m[2][3] = -(lo[2] - 0.1f) / span;
     out.span = span;
-    // where the map holds anything: each caster triangle's box, wider by the filter's reach
+    // where there is anything to look at: each caster triangle's box, wider by the filter's reach, and the feet
     std::fill(std::begin(out.cells), std::end(out.cells), 0u);
     const float reach = 6.0f / float(shadow_size);
+    auto mark = [&](const float* p0, const float* p1, const float* p2, float wider) {
+        const float* p[3] = {p0, p1, p2};
+        int c0[2], c1[2];
+        for (int a = 0; a < 2; a++) {
+            float l = 1e30f, h = -1e30f;
+            for (int k = 0; k < 3; k++) {
+                const float x = dot3(p[k], out.m[a]) + out.m[a][3];
+                l = std::min(l, x); h = std::max(h, x);
+            }
+            c0[a] = std::clamp(int(std::floor((l - wider) * 64)), 0, 63);
+            c1[a] = std::clamp(int(std::floor((h + wider) * 64)), 0, 63);
+        }
+        for (int y = c0[1]; y <= c1[1]; y++)
+            for (int x = c0[0]; x <= c1[0]; x++) out.cells[y * 2 + (x >> 5)] |= 1u << (x & 31);
+    };
     for (const SceneInstance& in : scene.instances) {
         if (!in.caster) continue;
         for (uint32_t i = in.first_opaque; i + 2 < in.first_opaque + in.opaque_count; i += 3) {
-            int c0[2], c1[2];
-            for (int a = 0; a < 2; a++) {
-                float l = 1e30f, h = -1e30f;
-                for (int k = 0; k < 3; k++) {
-                    const float x = dot3(scene.opaque[i + k].pos, out.m[a]) + out.m[a][3];
-                    l = std::min(l, x); h = std::max(h, x);
-                }
-                c0[a] = std::clamp(int(std::floor((l - reach) * 64)), 0, 63);
-                c1[a] = std::clamp(int(std::floor((h + reach) * 64)), 0, 63);
-            }
-            for (int y = c0[1]; y <= c1[1]; y++)
-                for (int x = c0[0]; x <= c1[0]; x++) out.cells[y * 2 + (x >> 5)] |= 1u << (x & 31);
+            mark(scene.opaque[i].pos, scene.opaque[i + 1].pos, scene.opaque[i + 2].pos, reach);
         }
+    }
+    for (uint32_t f = 0; f < out.feet_count; f++) {
+        float p[4][3];
+        for (int c = 0; c < 4; c++) corner(f, c, p[c]);
+        mark(p[0], p[1], p[2], 0);   // (two halves: a turned foot's box is not all the map)
+        mark(p[3], p[1], p[2], 0);
     }
     static const float strength = getenv("M3_SHADOW_STRENGTH") ? float(atof(getenv("M3_SHADOW_STRENGTH"))) : -1.0f;   // debug
     out.strength = std::clamp(strength >= 0 ? strength : s.strength, 0.0f, 1.0f);
