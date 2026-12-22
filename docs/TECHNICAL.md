@@ -350,6 +350,16 @@ drawn or smoothed. It runs on the scene thread, on that scene alone; empty by
 default, so a game without one draws as before. First user: Reel603's
 Settings > Water: Clear (the lake surface's alpha, the viewports' fog).
 
+### 2o. A model that starts with shared vertices (2026-12-22; `video/scene.cpp`)
+A model's first polygon may take vertices from "the polygon before it"
+(header 0 bits 0-3). The walk dropped such models as bad addresses (as MAME
+does). Get Bass has real ones: pieces of a bass's body, whose shared vertex
+is the last polygon's of the model stored just before in VROM, their own
+lower detail level. `Walker::model` now looks for it among the other levels
+of the node's table (`lod`): one that ends exactly where the model starts.
+None: dropped as before, so other games change only where such a level
+exists (Cab603's regress not yet run with it).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
