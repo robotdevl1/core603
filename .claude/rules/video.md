@@ -13,7 +13,7 @@ draw get a `SceneDraw`); the HUD's layout through `WideLayout`
 `VkRenderer::set_layout`). Cab603's are `RaceExtras` and `HudSpread`
 (Cab603's TECHNICAL 11, 12, 18 "step 3a"-"step 4"); a game's walks of its
 own (a light bake) use `walk_node`.
-Files: `bloom.cpp` (Settings > Bloom: the glow chain), `vk_passes.cpp` (the
+Files: `water.cpp` (Scene::water: the water pass, TECHNICAL 5e), `bloom.cpp` (Settings > Bloom: the glow chain), `vk_passes.cpp` (the
 Vulkan 1.1 path: render passes in place of dynamic rendering; TECHNICAL 17).
 
 The headless tool is `app::headless` (`src/core/tools/headless.cpp`); a

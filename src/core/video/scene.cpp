@@ -1038,6 +1038,7 @@ void Scene::build(const Real3D& r, int dump) {
     viewports.clear();
     instances.clear();
     point_lights.clear();
+    water.on = false;
     models = polygons = nodes = 0;
     Walker w{&r, *this};
     w.own_rp = &r;
@@ -1400,6 +1401,9 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.mirror = cur.mirror;
+    out.water = cur.water;
+    if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
+        out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];

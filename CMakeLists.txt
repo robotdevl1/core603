@@ -230,18 +230,32 @@ find_program(GLSLC glslc REQUIRED)
 set(SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SHADER_DIR})
 set(SHADER_INCS)
+set(SHADER_SRC_TEXEL ${CORE603_DIR}/src/core/video/shaders/texel.glsl)   # included by model.frag and water.frag
 foreach(s model.vert model.frag layer.vert layer.frag ui.vert ui.frag bloom.vert bloom.frag)
   set(src ${CORE603_DIR}/src/core/video/shaders/${s})
   set(out ${SHADER_DIR}/${s}.inc)
   add_custom_command(OUTPUT ${out}
     COMMAND ${GLSLC} -O --target-env=vulkan1.1 -mfmt=num -o ${out} ${src}
-    DEPENDS ${src} COMMENT "glslc ${s}")
+    DEPENDS ${src} ${SHADER_SRC_TEXEL} COMMENT "glslc ${s}")
+  list(APPEND SHADER_INCS ${out})
+endforeach()
+# water.frag twice: the depth it reads with one sample, or several (MS)
+foreach(v water water_ms)
+  set(src ${CORE603_DIR}/src/core/video/shaders/water.frag)
+  set(out ${SHADER_DIR}/${v}.frag.inc)
+  set(def)
+  if(v STREQUAL water_ms)
+    set(def -DMS)
+  endif()
+  add_custom_command(OUTPUT ${out}
+    COMMAND ${GLSLC} -O --target-env=vulkan1.1 -mfmt=num ${def} -o ${out} ${src}
+    DEPENDS ${src} ${SHADER_SRC_TEXEL} COMMENT "glslc ${v}.frag")
   list(APPEND SHADER_INCS ${out})
 endforeach()
 add_custom_target(shaders DEPENDS ${SHADER_INCS})
 
 # ---- the picture: the Real3D scene and our Vulkan renderer
-add_library(core603_video STATIC src/core/video/scene.cpp src/core/video/vk_renderer.cpp src/core/video/vk_passes.cpp src/core/video/bloom.cpp src/core/video/wide_layout.cpp ${volk_SOURCE_DIR}/volk.c)
+add_library(core603_video STATIC src/core/video/scene.cpp src/core/video/vk_renderer.cpp src/core/video/vk_passes.cpp src/core/video/bloom.cpp src/core/video/water.cpp src/core/video/wide_layout.cpp ${volk_SOURCE_DIR}/volk.c)
 add_dependencies(core603_video shaders)
 target_include_directories(core603_video PUBLIC ${VULKAN_HEADER_DIR} ${volk_SOURCE_DIR} ${SHADER_DIR})
 target_compile_definitions(core603_video PUBLIC VK_NO_PROTOTYPES)

@@ -1047,6 +1047,39 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
 
+### 5e. The water pass (2026-12-22; `video/water.cpp`, `shaders/water.frag`, `Scene::water`)
+- For a game whose reflection is the world drawn mirrored below a translucent
+  surface: **the picture just before the surface is the reflection**, so a
+  copy of it, bent by ripples, needs no second render of the world.
+- The game sets `Scene::water` in `SceneExtras::built`, flags the surface's
+  polygons `WATER_SURFACE` (bit 30; translucent, layer 0) with their place on
+  the lake in the vertices' `probe`, and may flag opaque polygons
+  `WATER_UNDER` (bit 31): under the water, not part of the reflection. The
+  first opaque vertex of a viewport decides for the viewport's pipeline, so
+  flag whole viewports. One viewport a frame may hold water (one buffer).
+- `VkRenderer::draw` ends the 3D's pass before the water, copies the resolved
+  picture, makes the depth a read-only texture that is still tested against,
+  draws the water without blending, and takes the pass up again. Targets are
+  stored between the passes only in a frame that has water.
+- **Made with the first scene that has water** (`make_water`: the targets and
+  pipelines again): a game without it draws as before. No depth textures at
+  the sample count: the surface is drawn as any translucent polygon.
+- `water.frag`: the slope of four gradient-noise waves, each fading out where
+  it is too short for the pixel; the reflected ray followed into the mirrored
+  world as far as the depth seen there (so a post's reflection stays joined
+  to it at the waterline); a sample nearer than the surface is refused;
+  Schlick's curve between two given ends; glints.
+- `WATER_UNDER` is marked by alpha 0.25 in the picture (`model.frag`), so its
+  pipeline has no alpha to coverage. Such things bend a little only.
+- `scene_between` goes between the two times: the ripples smooth too.
+- `texel.glsl`: the texel decoding shared by `model.frag` and `water.frag`.
+- `M3_WATER_PLAIN=1` (debug): the surface as `model.frag` draws it, to check
+  the pass alone: without bloom mean difference 0.0007 % (1 sample) and
+  0.03 % (4), the same on the Vulkan 1.1 path. (With bloom the water does not
+  add its own glow, by intent.) The validation layers say nothing new.
+- GPU time, HD 620, 1920x1080, one frame: 1 sample 22.1 ms without, 21.8 with
+  (noise); 4 samples 28.3 and 32.8.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

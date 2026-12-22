@@ -26,7 +26,8 @@ struct SceneVertex {
                        // 24 lit by the sun (not fixed shading, lighting on), 25 smooth shading,
                        // 26 texture inverted, 27 the light not capped at 1 (Step 1.5+),
                        // 28 lit (sun or fixed shading: the spotlight adds to its light),
-                       // 29 translucency layer 1 (only the nearest of a pixel drawn)
+                       // 29 translucency layer 1 (only the nearest of a pixel drawn),
+                       // 30 water (WATER_SURFACE), 31 seen through it (WATER_UNDER): Scene::water
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)
@@ -47,6 +48,25 @@ struct SceneViewport {
     uint32_t first_alpha, alpha_count;   // ranges in Scene::alpha (drawn last to first)
     uint32_t first_light, light_count;   // point lights (Scene::point_lights) lighting this viewport
     bool course_map = false;             // PE's HUD map (or a Scud course's in its place) is drawn in it
+};
+
+// Water drawn with moving ripples (TECHNICAL 5e "The water pass"): off unless a
+// game sets it (SceneExtras::built). Its polygons (translucent, layer 0, flat,
+// seen from above) have flags WATER_SURFACE and their place on the lake (x, z,
+// in units) in the vertices' `probe`; whole viewports of opaque polygons under
+// the water may have WATER_UNDER, and keep their own strength (under).
+constexpr uint32_t WATER_SURFACE = 1u << 30, WATER_UNDER = 1u << 31;
+struct SceneWater {
+    bool on = false;
+    float time = 0; // seconds; scene_between goes between
+    float axis_x[3] = {}, axis_z[3] = {}, up[3] = {}; // the lake's axes and its normal, view space, unit
+    float sun[3] = {}; // towards the sun, view space, unit
+    float body[3] = {}; // the water's own colour
+    float texture = 0; // how much of the polygons' own picture is in it (0..1)
+    float wave = 1, slope = 0, speed = 0; // the ripples: the longest wave (units), their steepness and speed
+    float reflect_down = 0, reflect_far = 1; // how much is reflected: looking straight down, at a grazing angle
+    float under = 1; // how strongly what is marked WATER_UNDER shows (0..1)
+    float glint = 0; // the sun's glints
 };
 
 // one model drawn: what it is (for matching the same one in the next
@@ -120,6 +140,7 @@ struct Scene {
     // point lights (SceneExtras::lights; Scud's flames, TECHNICAL 5d): 8 floats each, view space
     // position, radius, colour (intensity in it), 0; per viewport ranges
     std::vector<float> point_lights;
+    SceneWater water;
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)
     static void record(const Real3D& r, SectionRecord& rec);

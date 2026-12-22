@@ -15,6 +15,7 @@
 
 namespace m3 {
 struct Scene;
+struct SceneWater;
 struct Real3D;
 
 // the front end's 2D (src/ui/): pixel positions, y down
@@ -196,6 +197,23 @@ private:
     void destroy_bloom_targets();
     void destroy_bloom();                                       // shutdown
     void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    // the water pass (TECHNICAL 5e; water.cpp): made with the first scene that has Scene::water
+    bool water_made = false, water_tried = false;
+    Image water_copy;              // the picture before the water, one sample
+    Buffer water_data;             // water.frag's numbers
+    VkDescriptorSetLayout water_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool water_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet water_dset = VK_NULL_HANDLE;
+    VkPipelineLayout water_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_water = VK_NULL_HANDLE, pipe_water_g = VK_NULL_HANDLE;     // the water's polygons (_g: with the glow mask)
+    VkPipeline pipe_under = VK_NULL_HANDLE, pipe_under_g = VK_NULL_HANDLE;     // opaque ones marked WATER_UNDER: no alpha to coverage
+    std::vector<uint32_t> alpha_water;                          // per viewport: where its water vertices start (up to alpha_layer1)
+    bool create_water(std::string& err);
+    void make_water();
+    void create_water_targets();                                // with create_targets (the size)
+    void destroy_water_targets();
+    void destroy_water();                                       // shutdown
+    void fill_water(const SceneWater& s, float vw, float vh);
     Image sheets;                  // 4 layers 2048x1024 R16_UINT: the game's 2, then a graft's 2 (stage 9)
     Image layer_img[2];            // below/above RGBA8
     int layer_w = 0, layer_alloc_w = 0;
