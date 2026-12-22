@@ -735,6 +735,27 @@ yet (stage 7).
 - Not done: Supermodel also darkens the tile layers by the fog ambient when depth
   fog is on without scroll fog (its own notes call that unsure).
 
+#### The tile layers' colour offsets
+
+- (2026-12-22, found with Get Bass: at the end of its attract's catch the 3D
+  went white and the sky and words did not.) Registers `0xF1180040` (layers 0
+  and 1) and `0xF1180044` (2 and 3): bytes 00 RR GG BB, each **signed**, added
+  to every drawn pixel's colour. 0x7C takes black to white (31 of the
+  palette's 5 bits, x 4), 0x80 white to black. MAME stores them and does not
+  use them; Supermodel applies them (read only; which pair is which layers is
+  its notes' "best guess": the games here set both alike nearly always).
+- The fades: Get Bass 0 -> 0x7C -> 0 (frames 1620-1900, 4340-4490, headless);
+  Daytona USA 2 from white into GENTLEMEN START YOUR ENGINES and to black
+  (0x80) after it.
+- A 32-bit write sets one register: the board used to take each write as both
+  and lost the first (`model3.cpp`, the write mask).
+- In a wide picture the sides are made from the plain colours and the offset
+  added last (`ColourOffset` in `tilegen.cpp`), so what a layer is taken for
+  does not change through a fade. `M3_NO_COLOUR_OFFSET=1` (debug): not applied.
+- Checked: test `tile_layers`; Get Bass's RAM the same; Cab603's
+  `regress.sh`: five of seven the same, `sb` and `scud_medium` differ in frame
+  3000 alone, which is the fade to black (its recording has to be accepted).
+
 #### Translucency layers
 
 - **Translucency layers** (2026-12-08; the maintainer's report after bug 9: the
@@ -1224,6 +1245,23 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 - Checked: the three cards at 16:9 and 21:9; 26 of Cab603's saved pictures
   redrawn byte-equal, GENTLEMEN with its chequer among them. Cab603's own
   `regress` not run.
+
+### 5g. A photograph with a hole for its logo, wide (2026-12-22; `photo_sides` in `video/tilegen.cpp`)
+
+- Get Bass's title photograph (layer 2, 3320 colours) has a white shape where
+  the logo of the layer above goes. `hidden_columns_odd` compares means only
+  and missed it on the first title (frame 4500): the sides showed the map's
+  16 junk columns, then the photograph again with the white shape; on the
+  second (8200) `picture_sides` mirrored the shape into view.
+- **The joins** are measured: the step from the picture to the hidden columns
+  against the steps between its own columns at that edge. The title: 126 and
+  122 against 3 and 6; the same game's sky, which does go on: 21 against 21.
+- **The sides**: each line mirrored to and fro only as far in as the hole (a
+  flat colour over 5% of the picture, not touching the edge), the nearest of
+  the 6 lines each way. Made up: the trees and the boat come again.
+- Used for a layer whose joins are broken, or (odd hidden columns) one with
+  such a hole on an eighth of its lines. The area cards are as before.
+  `M3_PRINT_SIDES=1` prints the numbers.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

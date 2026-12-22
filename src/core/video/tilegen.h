@@ -23,6 +23,8 @@ struct TileSrc {
     // layer left out (arcade pixels, x0 <= x < x1, y0 <= y < y1; layer -1 none)
     uint8_t layers_off = 0;
     struct Cut { int layer = -1; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; } cut;
+    // the colour offsets of layers 0/1 and 2/3, as the board has them (docs/TECHNICAL 5)
+    uint32_t colour_offset[2] = {0, 0};
     static TileSrc of(const Model3& b);
 };
 
@@ -33,8 +35,9 @@ struct TileMem {
     uint64_t layer_scroll[2] = {};
     uint8_t layers_off = 0;   // as TileSrc's (set by the game thread, not by copy_from)
     TileSrc::Cut cut;
+    uint32_t colour_offset[2] = {0, 0};
     void copy_from(const Model3& b);
-    TileSrc src() const { return {char_ram.data(), tile_ram.data(), palette_ram.data(), layer_priority, {layer_scroll[0], layer_scroll[1]}, layers_off, cut}; }
+    TileSrc src() const { return {char_ram.data(), tile_ram.data(), palette_ram.data(), layer_priority, {layer_scroll[0], layer_scroll[1]}, layers_off, cut, {colour_offset[0], colour_offset[1]}}; }
 };
 
 struct TileGen {

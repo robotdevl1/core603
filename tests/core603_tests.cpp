@@ -7,6 +7,7 @@
 // The game-level checks (races run with the player's ROMs) are
 // tools/dev/regress.sh; this file covers the parts that are plain logic.
 #include "test_main.h"
+#include "core/video/tilegen.h"
 #include "core/cpu/ppc.h"
 #include "core/recomp/jit.h"
 #include "core/platform/fs.h"
@@ -486,6 +487,37 @@ static void test_scroll_fog() {
     CHECK(scroll_fog_of({a, b, c, d}).alpha == 0.2f);
 }
 
+// the tile layers' colour offsets and a photograph's sides (TECHNICAL 5)
+static void test_tile_layers() {
+    using namespace m3;
+    TileMem m;
+    auto put32 = [](std::vector<uint8_t>& v, size_t at, uint32_t x) { for (int i = 0; i < 4; i++) v[at + i] = uint8_t(x >> (8 * i)); };
+    // layer 0, 8 bits a pixel, every tile pattern 0, whose pixels are all colour 1 (mid grey)
+    std::fill(m.char_ram.begin(), m.char_ram.begin() + 64, 1);
+    put32(m.palette_ram, 0, 0x8000);
+    put32(m.palette_ram, 4, 16 | 16 << 5 | 16 << 10);
+    m.layer_scroll[0] = m.layer_scroll[1] = 0;
+    reinterpret_cast<uint8_t*>(&m.layer_scroll[0])[7] = 0x80;   // enable, whichever half is layer 0's
+    reinterpret_cast<uint8_t*>(&m.layer_scroll[0])[3] = 0x80;
+    reinterpret_cast<uint8_t*>(&m.layer_scroll[0])[4] = 0x80;
+    reinterpret_cast<uint8_t*>(&m.layer_scroll[0])[0] = 0x80;
+    auto pixel = [&](int width) {
+        std::vector<uint32_t> out(size_t(width) * TileGen::H, 0);
+        TileGen::draw(m.src(), false, out.data(), width);
+        return out[size_t(200) * width + width / 2];
+    };
+    for (int width : {TileGen::W, 768}) {
+        m.colour_offset[0] = m.colour_offset[1] = 0;
+        CHECK(pixel(width) == 0xff848484u);
+        m.colour_offset[0] = m.colour_offset[1] = 0x7c7c7c00u;   // white
+        CHECK(pixel(width) == 0xffffffffu);
+        m.colour_offset[0] = m.colour_offset[1] = 0x80808000u;   // black, still drawn
+        CHECK(pixel(width) == 0xff000000u);
+        m.colour_offset[0] = m.colour_offset[1] = 0x00007c00u;   // red alone: the lowest byte but one
+        CHECK(pixel(width) == 0xff8484ffu);
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
@@ -494,6 +526,7 @@ int main(int argc, char** argv) {
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},
+        {"tile_layers", test_tile_layers},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},

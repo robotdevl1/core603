@@ -732,7 +732,11 @@ void Model3::write64(uint32_t a, uint64_t data, uint64_t mask) {
         case 0x00: vid_reg0 = (vid_reg0 & ~mask) | (data & mask); break;
         case 0x10: set_irq(uint8_t(data >> 56), false); break; // VBL IRQ acknowledge
         case 0x20: layer_priority = uint16_t(data >> 48); break;
-        case 0x40: layer_mod1 = uint32_t(data >> 32); layer_mod2 = uint32_t(data); break;
+        case 0x40: {   // the layers' colour offsets (docs/TECHNICAL 5 "The tile layers' colour offsets"); a 32-bit write sets one
+            const uint64_t v = (((uint64_t(layer_mod1) << 32) | layer_mod2) & ~mask) | (data & mask);
+            layer_mod1 = uint32_t(v >> 32); layer_mod2 = uint32_t(v);
+            break;
+        }
         case 0x60: layer_scroll[0] = (layer_scroll[0] & ~mask) | (data & mask); break;
         case 0x68: layer_scroll[1] = (layer_scroll[1] & ~mask) | (data & mask); break;
         }

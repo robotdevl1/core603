@@ -44,6 +44,22 @@ void make_palette(const uint8_t* pal, std::vector<uint32_t>& out) {
     }
 }
 
+// A pair of layers' colour offset (docs/TECHNICAL 5 "The tile layers' colour
+// offsets"): 00 RR GG BB in the board's byte order, each signed and added to
+// the colour; 0x7c (31 of the palette's 5 bits, x 4) takes black to white.
+struct ColourOffset {
+    int add[3];   // red, green, blue, in 8 bits
+    explicit ColourOffset(uint32_t reg) {
+        for (int i = 0; i < 3; i++) add[i] = int(int8_t(uint8_t(reg >> (8 + 8 * i)))) * 255 / 124;
+    }
+    bool any() const { return add[0] || add[1] || add[2]; }
+    uint32_t operator()(uint32_t c) const {   // (a transparent pixel, 0, stays so)
+        if (!c) return 0;
+        auto ch = [&](int i) { return uint32_t(std::clamp(int((c >> (8 * i)) & 0xff) + add[i], 0, 255)) << (8 * i); };
+        return (c & 0xff000000u) | ch(0) | ch(1) | ch(2);
+    }
+};
+
 // A line moved by line scroll, drawn across a wide window with the map's 512
 // repeat: a banner that fills most of the map (ROLLING START!!, 456 of 512)
 // is a marquee and keeps every copy; a shorter one (THE HEAT IS's words
@@ -288,7 +304,7 @@ void draw_layer(const TileSrc& b, const uint32_t* pal32, int layer, uint32_t* rg
 }
 
 TileSrc TileSrc::of(const Model3& b) {
-    return {b.char_ram.data(), b.tile_ram.data(), b.palette_ram.data(), b.layer_priority, {b.layer_scroll[0], b.layer_scroll[1]}, 0, {}};
+    return {b.char_ram.data(), b.tile_ram.data(), b.palette_ram.data(), b.layer_priority, {b.layer_scroll[0], b.layer_scroll[1]}, 0, {}, {b.layer_mod1, b.layer_mod2}};
 }
 
 void TileMem::copy_from(const Model3& b) {
@@ -298,6 +314,8 @@ void TileMem::copy_from(const Model3& b) {
     layer_priority = b.layer_priority;
     layer_scroll[0] = b.layer_scroll[0];
     layer_scroll[1] = b.layer_scroll[1];
+    colour_offset[0] = b.layer_mod1;
+    colour_offset[1] = b.layer_mod2;
 }
 
 namespace {
@@ -705,6 +723,86 @@ bool picture_sides(uint32_t* t, int width) {
     }
     return true;
 }
+
+// A photograph over the whole picture whose tile map does not go on with it:
+// the hidden columns (496-511) look like it in the mean (hidden_columns_odd
+// says no) but do not join it (docs/TECHNICAL 5 "A photograph with a hole
+// for its logo, wide"). Its sides are its own edges mirrored, line by line
+// only as far in as the hole: a large shape of one flat colour left for the
+// logo a layer above draws there, which must not come out beside the picture.
+// true: it was one, its sides made. need_hole: only one with such a hole,
+// whatever its joins (the hidden columns are known not to go on with it).
+bool photo_sides(uint32_t* t, int width, bool need_hole) {
+    constexpr int W = TileGen::W, H = TileGen::H, HIDDEN = 16;
+    constexpr size_t MIN_COLOURS = 700;
+    constexpr int HOLE_RUN = 8, MARGIN = 3, NEAR_LINES = 6, MIN_REACH = 12;
+    const int xoff = (width - W) / 2;
+    if (xoff < HIDDEN) return false;
+    auto pic = [&](int y) { return t + size_t(y) * width + xoff; };
+    auto diff = [](uint32_t a, uint32_t b) {
+        int d = 0;
+        for (int i = 0; i < 3; i++) d += std::abs(int((a >> (8 * i)) & 0xff) - int((b >> (8 * i)) & 0xff));
+        return d;
+    };
+    // the step across each join against the steps beside it, inside the picture
+    long join[2] = {0, 0}, inside[2] = {0, 0};
+    for (int y = 0; y < H; y++) {
+        const uint32_t* p = pic(y);
+        join[0] += diff(p[-1], p[0]);
+        join[1] += diff(p[W - 1], p[W]);
+        for (int k = 0; k < HIDDEN; k++) {
+            inside[0] += diff(p[k], p[k + 1]);
+            inside[1] += diff(p[W - 1 - k], p[W - 2 - k]);
+        }
+    }
+    auto broken = [&](int s) { return join[s] > 24L * H && join[s] * HIDDEN > 3 * inside[s]; };
+    static const bool print = getenv("M3_PRINT_SIDES") != nullptr;   // debug
+    if (print) fprintf(stderr, "joins: %ld %ld, inside %ld %ld a line\n", join[0] / H, join[1] / H, inside[0] / HIDDEN / H, inside[1] / HIDDEN / H);
+    if (!need_hole && (!broken(0) || !broken(1))) return false;
+    thread_local std::unordered_map<uint32_t, int> count;
+    count.clear();
+    int drawn = 0;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) if (uint32_t c = pic(y)[x]) { count[c]++; drawn++; }
+    if (print) fprintf(stderr, "photo: %zu colours, %d drawn\n", count.size(), drawn);
+    if (drawn < W * H / 100 * 99 || count.size() < MIN_COLOURS) return false;
+    uint32_t hole = 0;
+    int most = 0;
+    for (auto& [c, n] : count) if (n > most) { most = n; hole = c; }
+    if (most < W * H / 20) hole = 0;   // (no such shape)
+    if (need_hole && !hole) return false;
+    int reaches[2][H], cut_lines[2] = {0, 0};
+    for (int side = 0; side < 2; side++) {
+        int* reach = reaches[side];
+        auto at = [&](int y, int d) { return pic(y)[side ? W - 1 - d : d]; };   // d columns in from the edge
+        for (int y = 0; y < H; y++) {
+            reach[y] = W;
+            for (int d = 0, run = 0; hole && d < W; d++) {
+                run = at(y, d) == hole ? run + 1 : 0;
+                if (run < HOLE_RUN) continue;
+                const int from = d - run + 1 - MARGIN;
+                if (from >= MIN_REACH) { reach[y] = from; cut_lines[side]++; }   // (at the edge itself it is the picture's own: a white sky)
+                break;
+            }
+        }
+    }
+    if (need_hole && (cut_lines[0] < H / 8 || cut_lines[1] < H / 8)) return false;
+    for (int side = 0; side < 2; side++) {
+        const int* reach = reaches[side];
+        auto at = [&](int y, int d) { return pic(y)[side ? W - 1 - d : d]; };
+        for (int y = 0; y < H; y++) {
+            int r = reach[y];   // the nearest of the lines about it: the shape's outline does not tear them
+            for (int yy = std::max(0, y - NEAR_LINES); yy <= std::min(H - 1, y + NEAR_LINES); yy++) r = std::min(r, reach[yy]);
+            uint32_t* e = pic(y) + (side ? W - 1 : 0);
+            for (int d = 1; d <= xoff; d++) {
+                int m = (d - 1) % (2 * r);
+                if (m >= r) m = 2 * r - 1 - m;
+                e[side ? d : -d] = at(y, m);
+            }
+        }
+    }
+    return true;
+}
 }
 
 void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint8_t* moving_rows) {
@@ -714,8 +812,18 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
     const int* order = above ? above_order : below_order;
     thread_local std::vector<uint32_t> pal32;
     make_palette(b.palette_ram, pal32);
+    static const bool no_offset = getenv("M3_NO_COLOUR_OFFSET") != nullptr;   // debug
+    const ColourOffset offset[2] = {ColourOffset(no_offset ? 0 : b.colour_offset[0]), ColourOffset(no_offset ? 0 : b.colour_offset[1])};
     for (int i = 0; i < 4; i++) {
         int layer = order[i];
+        // (the sides of a wide picture are made from the plain colours, the offset
+        // added last: what they are must not change through a fade)
+        const ColourOffset& off = offset[layer >> 1];
+        const bool shifted = off.any();
+        auto put = [&](const std::vector<uint32_t>& t) {
+            if (shifted) { for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = off(t[i]); }
+            else for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = t[i];
+        };
         bool layer_above = (b.layer_priority & (1 << layer)) != 0;
         if (layer_above != above || (b.layers_off & (1 << layer))) continue;
         const bool cut = b.cut.layer == layer;
@@ -724,13 +832,13 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
             for (int y = std::max(0, b.cut.y0); y < std::min(H, b.cut.y1); y++)
                 for (int x = std::max(0, b.cut.x0 + ox); x < std::min(width, b.cut.x1 + ox); x++) p[size_t(y) * width + x] = 0;
         };
-        if (width <= W && !cut) { draw_layer(b, pal32.data(), layer, rgba, width, 0, 512, moving_rows); continue; }
+        if (width <= W && !cut && !shifted) { draw_layer(b, pal32.data(), layer, rgba, width, 0, 512, moving_rows); continue; }
         if (width <= W) {
             thread_local std::vector<uint32_t> t;
             t.assign(size_t(width) * H, 0);
             draw_layer(b, pal32.data(), layer, t.data(), width, 0, 512, moving_rows);
-            cut_out(t.data());
-            for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = t[i];
+            if (cut) cut_out(t.data());
+            put(t);
             continue;
         }
         // widescreen: the sides go on with the tile map, unless its hidden
@@ -746,7 +854,7 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
         if (hidden_columns_odd(t.data(), width)) {
             thread_local std::vector<uint32_t> first;
             if (moving_rows) first = t;
-            made = picture_sides(t.data(), width);   // a whole picture: its sides made from its edges
+            made = photo_sides(t.data(), width, true) || picture_sides(t.data(), width);   // a whole picture: its sides made from its edges
             if (!made) {
                 std::fill(t.begin(), t.end(), 0u);
                 draw_layer(b, pal32.data(), layer, t.data(), width, 0, W);
@@ -756,10 +864,12 @@ void TileGen::draw(const TileSrc& b, bool above, uint32_t* rgba, int width, uint
             if (moving_rows)
                 for (int y = 0; y < H; y++)
                     if (moving_rows[y]) std::copy(first.begin() + size_t(y) * width, first.begin() + size_t(y + 1) * width, t.begin() + size_t(y) * width);
+        } else if (std::all_of(row_lsx, row_lsx + H, [](int l) { return l < 0; })) {
+            made = photo_sides(t.data(), width, false);
         }
         wide_sides(t.data(), width, row_lsx, !made);
         if (cut) cut_out(t.data());
-        for (size_t i = 0; i < t.size(); i++) if (t[i]) rgba[i] = t[i];
+        put(t);
     }
 }
 
