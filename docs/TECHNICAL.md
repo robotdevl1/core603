@@ -1704,8 +1704,8 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   | Lowest | Arcade | Arcade | off | 540p | off | Off |
   | Low | Enhanced | Arcade | off | 720p | off | Off |
   | Medium | Enhanced | Smooth | 4x | Full | off | Off |
-  | High | Enhanced | Smooth | 4x | Full | on | Medium |
-  | Highest | Enhanced | Sharp | 8x | Full | on | High |
+  | High | Enhanced | Smooth | 4x | Full | off | Medium |
+  | Highest | Enhanced | Sharp | 8x | Full | off | High |
 
   3D resolution is 100% in all. **Medium is the PC's default**, Low the phone's (`Settings()`).
   A game adds its own rows through `GameRows::set_quality` / `quality_is`.
@@ -1715,9 +1715,11 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   an older `settings.ini` keeps all it had. Stepping off Custom keeps it for the run
   (`FrontEnd::custom`, `keep_quality`): it is one more step after Highest.
 - **Chosen, not measured, as whole levels**: from the costs in 5d-5n; High is near what a 780M held at 60
-  pictures a second (Cab603's TECHNICAL 5d); Highest is not expected to hold 60 there at 1080p.
+  pictures a second (Cab603's TECHNICAL 5d); Highest was expected not to hold 60 there, but
+  the maintainer finds it fine on the 780M PC (2026-12-22).
+- **Bloom is off at every level** (the maintainer, 2026-12-22): turned on by hand, Quality reads Custom.
 - **The same levels on a phone** (the maintainer, 2026-12-22: a name means the same everywhere). A Pixel 3
-  (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3;
+  (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3 (the last two with bloom, off there since);
   an old phone, and it starts at Low.
 - **Back on the main menu** goes to the title (the logo and the picture move back, the music goes on);
   Back on the title asks "Quit?" (`ask_quit`, on Cancel at first).

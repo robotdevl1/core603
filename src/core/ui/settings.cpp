@@ -75,8 +75,8 @@ const Settings::Quality Settings::QUALITIES[QUALITY_COUNT] = {
     {"Lowest", 0, 0, 1, 540, 100, false, 0},
     {"Low", 1, 0, 1, 720, 100, false, 0},
     {"Medium", 1, 1, 4, 0, 100, false, 0},
-    {"High", 1, 1, 4, 0, 100, true, 2},
-    {"Highest", 1, 2, 8, 0, 100, true, 3},
+    {"High", 1, 1, 4, 0, 100, false, 2},
+    {"Highest", 1, 2, 8, 0, 100, false, 3},
 };
 
 void Settings::set_quality(int level) {
