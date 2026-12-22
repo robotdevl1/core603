@@ -1007,6 +1007,7 @@ void Scene::build(const Real3D& r, int dump) {
     w.extras = extras.get();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
+    if (extras) extras->built(*this);
 }
 
 namespace {

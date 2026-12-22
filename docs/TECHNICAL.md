@@ -343,6 +343,13 @@ game's lures (its TECHNICAL 13).
 By reading, a program that sets none of these is unchanged (Cab603's
 regress not run).
 
+### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
+`SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
+the game may change the finished triangles and viewports before they are
+drawn or smoothed. It runs on the scene thread, on that scene alone; empty by
+default, so a game without one draws as before. First user: Reel603's
+Settings > Water: Clear (the lake surface's alpha, the viewports' fog).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
