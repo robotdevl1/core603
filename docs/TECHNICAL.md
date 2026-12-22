@@ -728,6 +728,10 @@ yet (stage 7).
   `regress.sh`, 6 of 7 runs unchanged, `bote` 0.20-0.37% of the pixels: the sky
   between the dome's roof bars hazed as the sky beside it, and the picture's last
   column. Not compared with Supermodel's picture there.
+- Get Bass (Reel603) sets it over much of the game: the sky and its reflection
+  take the haze the scenery has (12 of 18 pictures of a 5400-frame run, 15-54%
+  of the pixels; RAM the same). Not compared with Supermodel, nor judged by eye
+  on the player's screen: look at it when Reel603 takes this core.
 - Not done: Supermodel also darkens the tile layers by the fog ambient when depth
   fog is on without scroll fog (its own notes call that unsure).
 
