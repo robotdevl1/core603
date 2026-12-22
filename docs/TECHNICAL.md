@@ -1528,7 +1528,7 @@ stands in the descriptor, and the picture is the old one to the byte.
   0.35 units outside it and as the caster rises 1.2; whatever the sun. `scene_between` moves the feet as
   the casters. `M3_SHADOW_CONTACT=C` (0: none). Tried first and dropped: the map keeping the *lowest*
   surface, darker the nearer it is: car models have no floor, so a dark rim round a paler hollow.
-- **Not shaded**: casters themselves, self-lit polygons, faces turned from the sun,
+- **Not shaded**: casters themselves, self-lit polygons (but level ones, below), faces turned from the sun,
   viewports that are not full width or are the HUD's. Less where the vertices'
   baked sun (`probe`) is low, to 0.4 of it.
 - **A strength, not the sun's term**: with the ambient at 0.92 on Daytona's ovals
@@ -1570,6 +1570,13 @@ by eye in the window.
 Report: no live shadows on Scud's BEGINNER NIGHT. Its road is drawn self-lit (flags bit 28 off, a light of 2.198, normals as
 any road's), and `sun_shadow` left out all that is self-lit, meant for lamps and signs. Now a self-lit polygon takes one when it is
 solid and level with the casters' feet (within 45 degrees). Found with `M3_PICK`; seen in a race there.
+
+#### Paint on the road takes them (2026-12-22)
+
+Report: Daytona's START / FINISH line stays bright under the AI cars. The line is self-lit *and* see-through (`M3_PICK`: flags
+02007071), which the rule above left out for the sake of smoke and spray. Those are cards that face the eye, so a see-through self-lit
+polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
+is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
 
 ### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
 

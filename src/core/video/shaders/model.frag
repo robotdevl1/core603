@@ -196,10 +196,14 @@ float contact_shadow() {
 // moves smoothly; one hidden from the sun by a caster far above it (a bridge
 // over this road) does not count.
 float sun_shadow() {
+    vec3 face = cross(dFdx(i_vpos), dFdy(i_vpos));   // the surface's own way up (before any return: derivatives)
     if (vw.shhow.x <= 0.0 || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
-    if ((i_flags & (1u << 28)) == 0u) {   // self-lit: a lamp or a sign takes none, a road drawn so (Scud's night) does: solid, and level as the cars stand
-        if ((i_flags & 32u) != 0u || vw.shhow.w < 1.0) return 1.0;
-        if (abs(dot(normalize(i_normal), cross(vw.shfeet[1].xyz, vw.shfeet[2].xyz))) < 0.7) return 1.0;
+    if ((i_flags & (1u << 28)) == 0u) {   // self-lit: a lamp or a sign takes none; a road drawn so (Scud's night) and paint on one (Daytona's start line) do: level as the cars stand
+        if (vw.shhow.w < 1.0) return 1.0;
+        vec3 up = cross(vw.shfeet[1].xyz, vw.shfeet[2].xyz);
+        if (abs(dot(normalize(i_normal), up)) < 0.7) return 1.0;
+        // see-through: smoke and spray are cards facing the eye, whatever their normals say
+        if ((i_flags & 32u) != 0u && abs(dot(face, up)) < 0.7 * length(face)) return 1.0;
     }
     vec4 p = vec4(i_vpos, 1.0);
     vec3 q = vec3(dot(vw.sh[0], p), dot(vw.sh[1], p), dot(vw.sh[2], p));
