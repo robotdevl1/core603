@@ -55,16 +55,18 @@ struct ArcadeLook {
     // Settings' Menu colour row is not shown
     std::vector<uint32_t> menu_band;
     uint32_t menu_edge = 0, menu_bar_l = 0, menu_bar_r = 0;
-    bool menu_labels_small = false;
+    bool menu_labels_small = false;   // a page's labels all at the hints' size (else a too long one only)
     // the title's strip (GameFont::strip, cut by font_cut with the font):
     // drawn across in place of the chequered band, its pixels strip_k
     // output pixels each at 1080 lines (a whole multiple, nearest)
-    float strip_k = 2.0f;   // a page's labels all at the hints' size (else a too long one only)
+    float strip_k = 2.0f;
 };
 
 // at start-up, before any thread reads them (written once, read-only after)
 void set_arcade_look(const std::string& set, const ArcadeLook& look);
 // a set not registered: the defaults (no logo, font or title picture made)
+// (set "": no game made yet, the first start's ROMs screen: a program may
+// register its menus' colours there)
 const ArcadeLook& arcade_look(const std::string& set);
 
 } // namespace ui

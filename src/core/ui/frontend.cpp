@@ -41,17 +41,17 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Play", PLAY_HELP, BUTTON, PLAY},
         {"", "", SLOT, NONE, int(GameRows::Slot::Main)},   // the game's (Cab603: Link play)
         {"Settings", "Display and sound.", BUTTON, OPEN_SETTINGS},
-        {"Game options", "The arcade's own settings: race, laps, difficulty, free play, region, the announcer.", BUTTON, OPEN_ARCADE},
-        {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
+        {"Game options", "", BUTTON, OPEN_ARCADE},   // ProgramText::arcade_help
+        {"Controls", "", BUTTON, OPEN_CONTROLS},   // ProgramText::controls_help
         {"ROMs", "", BUTTON, OPEN_ROMS},   // its line: the game's (ProgramText::roms_help)
         {"Credits", "Who made what, and the licences.", BUTTON, OPEN_CREDITS},
         {"Quit", QUIT_HELP, BUTTON, QUIT},
     };
     static const std::vector<Item> pause_items = {
-        {"Resume", "Back to the race.", BUTTON, RESUME},
+        {"Resume", "", BUTTON, RESUME},   // ProgramText::resume_help
         {"Settings", "Display and sound.", BUTTON, OPEN_SETTINGS},
         {"Game options", "The arcade's own settings (they apply when the board next starts: Main menu).", BUTTON, OPEN_ARCADE},
-        {"Controls", "See and change the keys, gamepad buttons and wheel inputs.", BUTTON, OPEN_CONTROLS},
+        {"Controls", "", BUTTON, OPEN_CONTROLS},   // ProgramText::controls_help
         {"Main menu", "Leave this game: the board starts again behind the menu.", BUTTON, QUIT_TO_MENU},
         {"Quit game", QUIT_HELP, BUTTON, QUIT},
     };
@@ -80,7 +80,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     };
     static const std::vector<Item> arcade_items = {{"", "", SLOT, NONE, int(GameRows::Slot::Arcade)}};   // the game's page
     static const std::vector<Item> controls_items = [] {
-        const char* bind_hint = "Select, then press the key or the button (or move a stick, wheel or pedal). Esc cancels, Delete unbinds.";
+        const char* bind_hint = driving_actions() ? "Select, then press the key or the button (or move a stick, wheel or pedal). Esc cancels, Delete unbinds."
+                                                  : "Select, then press the key or the button (or move a stick). Esc cancels, Delete unbinds.";
         std::vector<Item> v;
         auto sec = [&](const char* name) { v.push_back({name, "", SECTION, NONE}); };
         auto bind = [&](int a) { v.push_back({action_label(a), bind_hint, BIND, BIND_ACTION, a}); };
@@ -144,10 +145,20 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
             main_dyn.push_back(i);
             if (i.id == PLAY && free) main_dyn.back().hint = PLAY_FREE_HELP;
             if (i.id == OPEN_ROMS) main_dyn.back().hint = program.roms_help;
+            if (i.id == OPEN_ARCADE) main_dyn.back().hint = program.arcade_help;
+            if (i.id == OPEN_CONTROLS) main_dyn.back().hint = program.controls_help;
         }
         return main_dyn;
     }
-    case PAUSE: return pause_items;
+    case PAUSE:
+        if (pause_dyn.empty()) {   // the game's own words (ProgramText), once: the program's text never changes
+            pause_dyn = pause_items;
+            for (Item& i : pause_dyn) {
+                if (i.id == RESUME) i.hint = program.resume_help;
+                if (i.id == OPEN_CONTROLS) i.hint = program.controls_help;
+            }
+        }
+        return pause_dyn;
     case SETTINGS: {
         const std::string key = game + '\x01' + std::to_string(rows ? rows->rows_key(game, games) : -1) + '\x01' + std::to_string(int(drivers.shown))
             + '\x01' + drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver;
@@ -1371,13 +1382,14 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     const float right = x + w - 2 * cw, lx = x + 3 * cw;
     // the values' column: 14 characters from the right (◀, 10, ▶ and spaces)
     const float vcol = right - 14 * cw;
-    const bool small = own_look && own_look->menu_labels_small;   // every label at the hints' size: the columns further right
+    // every label at the hints' size: the columns further right (the game's font only: Outfit, standing in, is too small so)
+    const bool small = own_look && own_look->menu_labels_small && c.game_font_ok();
     const float key_x = x + w * (small ? 0.54f : 0.48f), pad_x = x + w * (small ? 0.73f : 0.74f);
     float head = 0;   // Controls: the two columns' names, kept at the panel's top
     if (binds) {
         head = std::round(hh * 1.5f);
         c.game_text(GAME_HINT, key_x, y + pad, "KEYBOARD", AMBER.alpha(alpha));
-        c.game_text(GAME_HINT, pad_x, y + pad, "PAD OR WHEEL", AMBER.alpha(alpha));
+        c.game_text(GAME_HINT, pad_x, y + pad, driving_actions() ? "PAD OR WHEEL" : "PAD", AMBER.alpha(alpha));
     }
     float yy = y + pad + head - off;
     c.clip_y(top, bottom);
@@ -1431,7 +1443,8 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         case STATUS:
             val = upper(item.hint);
-            vx = std::max(lx + 12 * cw, right - std::max(float(chars(val)) * cw, c.game_measure(GAME_ROW, val)));   // (Outfit standing in: its own width)
+            if (small) vx = std::max(lx + 12 * cw, right - width_g(c, GAME_HINT, val));   // at the labels' size: the row's name keeps the room
+            else vx = std::max(lx + 12 * cw, right - std::max(float(chars(val)) * cw, c.game_measure(GAME_ROW, val)));   // (Outfit standing in: its own width)
             break;
         default: break;
         }
@@ -1487,7 +1500,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         }
         case STATUS:
-            c.game_text(GAME_ROW, vx, ty, val, (item.action ? AMBER : GREY).alpha(alpha));
+            c.game_text(small ? GAME_HINT : GAME_ROW, vx, small ? std::round(yy + (row_h - hh) * 0.5f) : ty, val, (item.action ? AMBER : GREY).alpha(alpha));
             break;
         default: break;
         }
@@ -1635,8 +1648,10 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     // under the panels: a page's hint for its row, the main menu's jobs in
     // the background, the keys (a pause's race HUD darker there)
     if (base == PAUSE) {
-        c.rect_v(0, py + ph - 40 * s, W, 40 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.45f * enter));
-        c.rect(0, py + ph, W, H - py - ph, Color(0, 0, 0, 0.45f * enter));
+        // (a full-colour font has no tint to stand out by: nearly black)
+        const float dark = own_colours() ? 0.82f : 0.45f;
+        c.rect_v(0, py + ph - 40 * s, W, 40 * s, Color(0, 0, 0, 0), Color(0, 0, 0, dark * enter));
+        c.rect(0, py + ph, W, H - py - ph, Color(0, 0, 0, dark * enter));
     }
     const float hx = lx, hw = rx + rw - lx;
     float hy = py + ph + 20 * s;

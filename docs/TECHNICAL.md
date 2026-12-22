@@ -322,6 +322,27 @@ nearest (`Canvas::image_px`, the shader's mode 3). A game raises its
 chequered band as before (Cab603 makes none). Reel603's is a row of the
 game's lures (its TECHNICAL 13).
 
+### 2m. The rest of the menus in a game's own look (2026-12-22; `ui/frontend.*`, `ui/arcade_look.h`)
+
+- **Before any game is made** (the first start's ROMs screen) the set is
+  empty: a program may register its colours for the set `""`
+  (`set_arcade_look`); none registered: the chequered band as before.
+- `menu_labels_small` counts only once the game's font is there: Outfit,
+  standing in on ROMs / PREPARE, was too small at the hints' size. With
+  it a STATUS row's value (ROMs: READY, 26%) is at the labels' size, so
+  the row's name is whole.
+- **The words**: `ProgramText::resume_help`, `arcade_help`,
+  `controls_help` (the lines for Resume, Game options, Controls); their
+  defaults are the old racing texts. With a game's own actions (not
+  `driving_actions()`) the Controls page says "PAD", not "PAD OR WHEEL",
+  and its hint names no wheel or pedal.
+- **The pause's foot** (hints and keys) is darkened by 0.82, not 0.45,
+  with `menu_edge` set: a full-colour font has no tint to stand out from
+  the game's own text there.
+
+By reading, a program that sets none of these is unchanged (Cab603's
+regress not run).
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
