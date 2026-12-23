@@ -897,6 +897,17 @@ yet (stage 7).
   recording** (`regress.sh --accept scudplus` at Cab603's bump): the yellow
   car's far window no longer shows as a white wedge through its windscreen.
 
+### A Step 2.x game's light past white (2026-12-23)
+- The board does not cap a polygon's light (sun x N.L + ambient) at 1 from Step
+  1.5 on (Supermodel, read only). Ours lifts the cap for Step 1.5 memories; for a
+  Step 2.x game only if it sets `Real3D::light_past_white` (default off; carried
+  by `refresh_from` to the scene thread's copy), because Daytona 2's look with the
+  cap was kept by the maintainer. `M3_SM_LIGHT=2` still turns it on for any game.
+- Found with Emergency Call Ambulance: the patient's picture has sun 1.0 and
+  ambient 0.6, so skin is lit up to 1.6; capped, it was plain tan where
+  Supermodel's is nearly white. Cab603 does not set it: its races as before
+  (six ok, `scudplus` at its known 0.23%).
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread

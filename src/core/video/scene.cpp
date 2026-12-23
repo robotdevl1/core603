@@ -804,10 +804,11 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // Step 1.5+ light (TECHNICAL 5d "Step 1.5+ light"): the light is not
         // capped at 1 (Step 1.0 boards cap it), and on Step 1.5 polygons
         // without lighting are brightened. On for Step 1.5 memories (Scud and
-        // its packs); M3_SM_LIGHT=0 off, =2 Daytona's Step 2.x too (not yet
-        // compared with Supermodel's Daytona: the maintainer likes its look now)
+        // its packs); M3_SM_LIGHT=0 off, =2 every Step 2.x too; a Step 2.x game
+        // that wants it sets Real3D::light_past_white (Daytona's does not: not yet
+        // compared with Supermodel's, and the maintainer likes its look now)
         static const int sm_mode = getenv("M3_SM_LIGHT") ? atoi(getenv("M3_SM_LIGHT")) : 1;
-        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || (sm_mode >= 2 && rp->step > 0x15));
+        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || ((sm_mode >= 2 || rp->light_past_white) && rp->step > 0x15));
         if (uncapped) flags |= 1u << 27;
         if (smooth) flags |= 1u << 25;
         if (!(h[6] & 0x10000) && !full_light) flags |= 1u << 28;

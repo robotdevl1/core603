@@ -19,6 +19,7 @@ struct Real3D {
     std::vector<uint16_t> texture_ram[2] = {std::vector<uint16_t>(2048 * 1024), std::vector<uint16_t>(2048 * 1024)};
     uint32_t texture_fifo_pos = 0;
     int step = 0x10;                  // the board's step (BCD): node and vertex formats differ before 1.5
+    bool light_past_white = false;    // Step 2.x: the scene's light may pass 1, as Step 1.5's always does (a game's choice; TECHNICAL 5d)
     const uint32_t* vrom = nullptr;   // word address 0 = MAME's m_vrom[0]
     uint32_t vrom_words = 0;
     uint64_t frames = 0;              // display lists ended
