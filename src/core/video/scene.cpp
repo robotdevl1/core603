@@ -1554,7 +1554,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         if (!cut)   // each foot between its two places, as its caster
             for (SceneShadow::Foot& f : out.shadow.feet) {
                 const SceneShadow::Foot* from = nullptr;
-                float bd = 4.0f * 4.0f;
+                float bd = 16.0f * cur.shadow.unit * cur.shadow.unit;
                 for (const SceneShadow::Foot& p : prev.shadow.feet) {
                     const float x = p.at[0] - f.at[0], y = p.at[1] - f.at[1], z = p.at[2] - f.at[2], d = x * x + y * y + z * z;
                     if (d < bd) { bd = d; from = &p; }

@@ -38,8 +38,8 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
 layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[30]; } vw;
 // live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
-// the map's place and depth; shsun: towards the sun; shhow: x strength (0: none in
-// this viewport), y the units its depth spans, z gone at this depth from the eye;
+// the map's place and depth; shsun: towards the sun, w metres in a unit; shhow: x strength (0: none in
+// this viewport), y the metres its depth spans, z gone at this depth from the eye;
 // shcells: 64 x 64 bits, where the map holds anything within the filter's reach.
 // SHADOW: 0 not compiled in, 1 on, 2 high
 layout(set = 0, binding = 4) uniform sampler2D sunmap;
@@ -180,9 +180,9 @@ float contact_shadow() {
     int n = int(vw.shhow.w);
     float dark = 0.0;
     for (int i = 0; i < n; i++) {
-        vec3 d = i_vpos - vw.shfeet[3 * i].xyz;
+        vec3 d = (i_vpos - vw.shfeet[3 * i].xyz) * vw.shsun.w;   // metres
         vec4 a = vw.shfeet[3 * i + 1], b = vw.shfeet[3 * i + 2];
-        vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w);
+        vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w) * vw.shsun.w;
         if (max(q.x, q.y) > 0.35) continue;
         float up = abs(dot(d, cross(a.xyz, b.xyz)));
         float edge = length(max(q + 0.45, vec2(0.0)));   // from 0.45 inside the edge to 0.35 outside it
@@ -224,7 +224,7 @@ float sun_shadow() {
             vec4 d = textureGather(sunmap, corner / size);   // (-,+) (+,+) (+,-) (-,-)
             vec2 a = max(reach - abs(corner - 0.5 - st), 0.0), b = max(reach - abs(corner + 0.5 - st), 0.0);
             vec4 w = vec4(a.x * b.y, b.x * b.y, b.x * a.y, a.x * a.y);
-            vec4 over = (q.z - d) * vw.shhow.y;   // units it stands over this place
+            vec4 over = (q.z - d) * vw.shhow.y;   // metres it stands over this place
             vec4 hit = step(d, vec4(0.99999)) * step(vec4(0.01), over) * (1.0 - smoothstep(vec4(5.0), vec4(8.0), over));
             sum += dot(w, hit);
             all += w.x + w.y + w.z + w.w;

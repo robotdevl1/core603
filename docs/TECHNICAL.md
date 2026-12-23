@@ -1661,6 +1661,14 @@ Report: Daytona's START / FINISH line stays bright under the AI cars. The line i
 polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
 is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
 
+#### A game of another scale (2026-12-23)
+
+The lengths above are metres: a unit is one in Daytona's and Scud's worlds, but 0.1 m in Emergency Call
+Ambulance's, whose shadows came out with a tenth of the soft edge and lost any caster over half a metre up.
+`SceneShadow::unit` (units in a metre, 1 unless the game says) scales them: the map's least width, the
+feet's soft edge, the height a caster counts to, how far a foot is looked for between two pictures. `range` and
+the feet stay in the game's units. With 1 the pictures are the same to the byte.
+
 ### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
 
 #### What was slow

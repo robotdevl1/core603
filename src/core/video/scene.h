@@ -105,6 +105,7 @@ struct SceneShadow {
     struct Foot { float at[3], side[3], along[3], half[2]; };
     std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
+    float unit = 1;          // the game's units in a metre: the shadows' own lengths (soft edges, the map's least width, the height a caster counts to) are metres
 };
 
 

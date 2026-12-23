@@ -1432,8 +1432,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (shadows && v.priority < 3 && v.x <= 1.0f && v.x + v.w >= 495.0f) {   // (the eye space the casters are in)
             memcpy(vd.shadow, sun_map.m, sizeof vd.shadow);
             memcpy(vd.shadow_sun, sun_map.sun, sizeof sun_map.sun);
+            vd.shadow_sun[3] = 1.0f / sun_map.unit;
             memcpy(vd.shadow_cells, sun_map.cells, sizeof vd.shadow_cells);
-            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
+            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span / sun_map.unit; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
         const uint32_t view_at = uint32_t(vi * view_stride);
