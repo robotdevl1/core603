@@ -495,7 +495,9 @@ int app::headless(GameModule& game, int argc, char** argv) {
                 fprintf(stderr, "draw: %.2f ms a picture (%dx%d, %s); the CPU's part %.2f ms\n", ms, gpu_w, gpu_h,
                         no_read ? "read back once" : "read back included", cpu / std::max(n, 1));
             }
-            write_png(name, rgba.data(), gpu_w, gpu_h);
+            int shot_w = gpu_w, shot_h = gpu_h;
+            gpu.shot_size(shot_w, shot_h);   // (M3_CRT_SCREEN)
+            write_png(name, rgba.data(), shot_w, shot_h);
             if (variants) {
                 // the scene again from the same memories, with the walker's debug switches
                 std::string base(name, strlen(name) - 4);

@@ -16,6 +16,7 @@
 #include "core/video/scene.h"
 #include "miniz.h"
 #include "core/ui/settings.h"
+#include "core/video/vk_renderer.h"
 #include "core/ui/logo.h"
 #include "core/ui/game_font.h"
 #include "core/ui/title_picture.h"
@@ -311,6 +312,31 @@ static void test_fuzz(int count = 300, uint32_t first = 1) {
     printf("  fuzz: %d programs, %llu instructions run translated\n", count, (unsigned long long)translated);
 }
 
+// ---------------------------------------------------------------- the CRT look
+
+static void test_crt() {
+    CHECK_EQ(m3::crt_lines(1080), 384); CHECK_EQ(m3::crt_lines(960), 384); CHECK_EQ(m3::crt_lines(720), 240);
+    CHECK_EQ(m3::crt_lines(1080, 480), 360); CHECK_EQ(m3::crt_lines(2160, 480), 480);
+    m3::RenderSettings s;
+    s.height = 2160; s.crt = 1;
+    CHECK_EQ(m3::crt_look(s, 2160).lines, 384); CHECK(!m3::crt_look(s, 2160).rows);
+    s.crt = 3;
+    CHECK_EQ(m3::crt_look(s, 2160).lines, 240);
+    CHECK(m3::crt_look(s, 2160).curve_y == 0);
+    s.crt_curve = 2;   // a Trinitron's sides stay upright
+    CHECK(m3::crt_look(s, 2160).curve_x == 0); CHECK(m3::crt_look(s, 2160).curve_y > 0);
+    s.height = 384;    // a low picture: a line a row, whatever the tube
+    CHECK_EQ(m3::crt_look(s, 2160).lines, 384); CHECK(m3::crt_look(s, 2160).rows);
+    s.crt_count = 240;
+    CHECK_EQ(m3::crt_look(s, 2160).lines, 240); CHECK(!m3::crt_look(s, 2160).rows);
+    // no look and no thickness takes a beam below black (crt.frag: 1 - a + b)
+    for (s.crt = 1; s.crt < m3::CRT_STYLES; s.crt++)
+        for (s.crt_gaps = 0; s.crt_gaps < 3; s.crt_gaps++) {
+            const float g = m3::crt_look(s, 2160).gap_dark;
+            CHECK(1.0f - g + std::max(g - 0.75f, 0.0f) * 0.571f > -0.001f);
+        }
+}
+
 // ---------------------------------------------------------------- settings
 
 // the core's lines of settings.ini: written, read back, a hand-edited file
@@ -318,7 +344,7 @@ static void test_settings() {
     const std::string path = (temp_dir() / "settings.ini").string();
     ui::Settings a;
     a.fullscreen = false; a.widescreen = false; a.show_fps = true; a.lighting = 0; a.texture_filter = 2;
-    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.smooth = false; a.bloom = true;
+    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
     a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65;
     a.max_aspect = 2; a.menu_colour = 1; a.dead_zone = 7; a.wheel_range = 60;
     a.force_strength = 25; a.game_set = "someset";
@@ -327,7 +353,7 @@ static void test_settings() {
     ui::Settings b;
     CHECK(b.load(path));
     CHECK(!b.fullscreen); CHECK(!b.widescreen); CHECK(b.show_fps);
-    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300);
+    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
     CHECK(!b.smooth); CHECK(b.bloom);
     // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
     { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
@@ -578,6 +604,7 @@ int main(int argc, char** argv) {
     return run_tests(argc, argv, {
         {"ppc", test_ppc},
         {"fuzz", [&] { if (only == "fuzz" && argc > 2) test_fuzz(atoi(argv[2]), argc > 3 ? uint32_t(strtoul(argv[3], nullptr, 0)) : 1); else test_fuzz(); }},
+        {"crt", test_crt},
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},

@@ -1854,7 +1854,7 @@ Off by default; off, nothing changed (formats, pictures).
 - `hdr_on`: the picture's targets are 16-bit floats (`color_fmt()`, all that were `COLOR_FMT`), so what goes past 1 is kept.
 - `sc_hdr`: the swapchain is 10-bit `HDR10_ST2084` (`VK_EXT_swapchain_colorspace`, asked for with a window), and `present`
   draws `hdr.frag` in place of the blit: gamma 2.2 to linear, 1.0 = `hdr_white` nits (200), from there a soft
-  shoulder to 1000 nits by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
+  shoulder to 1000 nits (twice the white from 500 up, `hdr_peak`) by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
   is sent where there is one. `hdr10_code` is the same sum on the CPU.
 - `present` compares `sc_hdr` with what is asked and makes the swapchain again; a plain picture made on the way (the
   title's, `rs.hdr = false`) does not.
@@ -1946,6 +1946,46 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   its first rows before.
 - **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
   (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
+
+### 5p. The CRT look (2026-12-23; `video/crt.cpp`, `shaders/crt.frag`, Settings > CRT look)
+
+Off (the default), Scanlines, Colour stripes, Trinitron or JVC; under it Scanline count, Scanline gaps and Curved screen
+(shown with a look on). One pass over the finished picture, menus included, in `present()`: in place of the blit, or of
+HDR's own pass (`hdr10.glsl` is their common last step). Our own sums; in no Quality level. `crt_look()` makes the numbers.
+
+- **In Settings** (2026-12-23) the rows have their own section, CRT screen; what was one long Display list is now Graphics
+  (Quality first), Light and shadow (the game's own rows in it), Display (the screen, HDR, the GPU driver last) and CRT screen.
+- **Scanlines**: a cosine about 1 down each line, in linear light, so the mean brightness stays; shallower where the
+  picture is bright (0.75 to 0.35), as a strong beam is wider. The wave's mean over the pixel's height is taken, not its
+  value at a point: no moire seen at 1080p, where a line has 2.8 pixels. Held to white without HDR (the hue kept).
+- **Gaps** (Thin, Normal, Thick: the depth times 0.55, 1, 1.5): past 0.75 a second cosine at twice the pitch narrows the
+  line, to all but black between at 4/3; the mean stays 1.
+- **Lines**: Auto is a line a row for a picture of 384 lines or fewer, else the look's own (384, the arcade's; 240 on the
+  two televisions). Or 240, 288, 384, 480. A line needs 2.5 pixels; with fewer, one every 3 pixels (`crt_lines`), or they would beat.
+- **Low pictures** (Resolution 384p and 240p, `render_height`): with a line a row (`rows`), each line takes its own row's
+  colours, blended only close to the next: crisp down, soft across, as a tube. At 240 the 2D layers are averaged over
+  the pixel (`layer.frag` `reduced`, only where a picture is over a tenth smaller): one sample a pixel dropped rows out of the letters.
+- **Masks**: stripes, red, green, blue, each a pixel wide (two at 4K), their mean 1; slots, the same with a bar across each
+  triad every sixth row, every other triad's half way.
+- **Trinitron and JVC** are after the kinds of tube, not measured from a set. Trinitron: a fine beam, deep stripes, a
+  cylinder of glass (top and bottom bow, the sides upright). JVC: a softer beam, slots, both ways curved.
+- **Curve** (Slight, Full): x grows with y squared and y with x squared, most at the edges; round corners, black past them.
+- **HDR**: HDR white goes to 800 nits; the peak is 1000, from 500 up twice the white (`hdr_peak`), so the lines keep room above it.
+- **The swapchain**: made again with images that can be drawn into when the look goes on; where the surface has none,
+  the blit stays (`sc_crt_no`). Off again: the blit, on the same swapchain.
+- Pictures the window saves are without it. `M3_CRT=0..4`, `M3_CRT_LINES`, `M3_CRT_GAPS`, `M3_CRT_CURVE` are over the
+  settings, and show it in headless pictures; `M3_CRT_SCREEN=3840x2160` with a small `--gpu` is a low picture on that screen.
+
+Checked (first two looks): off, a race frame byte-equal with the build before; HD 620 at 1080p, the last step on the GPU:
+0.9 ms the blit, 1.5 Scanlines, 2.0 Colour stripes (one reading, the laptop busy). Scanlines and stripes approved on the SER8 on a TV.
+Checked (the rest): Scanlines and stripes within 1 of 255 of before, on under 0.2% of the pixels; off and 496x384 byte-equal;
+all looks at 4K from 384, 240 and 2160 lines, and 1080p; the rows in the window; HDR10's swapchain at 384p with a
+Trinitron under the validation layer: nothing new. Mean linear light of that frame at 4K: 0.317 off, 0.298 Scanlines, 0.26-0.28 the
+televisions (what white cuts off without HDR). HD 620, a 1920x1080 window, curve Slight, 4x MSAA (one reading each):
+the last step 0.7 ms the blit, 2.9 Trinitron, 2.7 JVC at 384p; the picture itself 46 ms at full size, 9.7 at 384p.
+Checked (the Windows build under Wine, HD 620): one race frame, off and all four looks at 1080p, all four at 384p and the televisions
+at 240p on a 1080p screen: byte-equal with Linux's; the window at 384p with each look, slightly curved, captured from the screen: the look is there.
+Not checked: a real HDR screen, a phone, real Windows and its drivers. Not built: the menus kept clean.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 
@@ -3514,7 +3554,7 @@ After the fixes: no errors on either path, window or headless.
   answers `VK_SUBOPTIMAL_KHR` every time; that is not taken as a reason to
   remake the swapchain when we chose not to pre-rotate (`sc_turned`).
 - **Render scale**: `render_height` (settings.ini; the Display menu's
-  "Resolution": Full, 1080, 720, 540): the picture drawn that many lines high
+  "Resolution": Full, 1080, 720, 540, and 384 and 240 for the CRT look, 5p): the picture drawn that many lines high
   and scaled up by the present's blit; the menus are laid out at that size
   too, pointer positions scaled (`ui_k`). Phone defaults (`Settings()` on
   Android): 720 lines, no MSAA, no bloom, the arcade's texture filter.

@@ -300,6 +300,7 @@ int run(GameModule& module, int argc, char** argv) {
         rs.bloom = settings.bloom;
         rs.ao = settings.ao;
         rs.hdr = settings.hdr && screen_hdr(); rs.hdr_white = settings.hdr_white;
+        rs.crt = settings.crt; rs.crt_count = settings.crt_lines; rs.crt_gaps = settings.crt_gaps; rs.crt_curve = settings.crt_curve;
         rs.scale_3d = float(settings.scale_3d) / 100.0f;
         rs.game_layout = true;   // the game's WideLayout (set at init)
         gpu.set_output(rs);
