@@ -1,6 +1,7 @@
 // The Model 3 sound board (see sound_board.h).
 #include "sound_board.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -57,6 +58,16 @@ void SoundBoard::reset() {
     memcpy(ram1.data(), prog.data(), 16); // the vector table seen at address 0 (MAME does the same)
     scsp1.ram = ram1.data();
     scsp2.ram = ram2.data();
+    from1.assign(ram1.size() >> Scsp::SRC_SHIFT, ~0u);
+    from2.assign(ram2.size() >> Scsp::SRC_SHIFT, ~0u);
+    engine1.assign(from1.size(), 0);
+    engine2.assign(from2.size(), 0);
+    scsp1.engine = engine1.data();
+    scsp2.engine = engine2.data();
+    last_sample = ~0u;
+    scsp1.source = from1.data();
+    scsp2.source = from2.data();
+    scsp2.source_id = 2;
     scsp1.reset();
     scsp2.reset();
     scsp1.irq = [this](int level) { irq_level = level; m68k_set_irq(unsigned(level)); };
@@ -75,6 +86,13 @@ void SoundBoard::reset() {
     m68k_pulse_reset();
     cpu_context.resize(m68k_context_size());
     m68k_get_context(cpu_context.data());
+}
+
+void SoundBoard::set_mix(float engine, float other) {
+    for (Scsp* c : {&scsp1, &scsp2}) {
+        c->engine_gain = int(std::lround(engine * 4096));
+        c->other_gain = int(std::lround(other * 4096));
+    }
 }
 
 void SoundBoard::run(int n, std::vector<int16_t>& out) {
@@ -146,14 +164,14 @@ uint16_t SoundBoard::read16(uint32_t a) {
     if (a >= 0x200000 && a < 0x280000) return be16(ram2, a - 0x200000);
     if (a >= 0x300000 && a < 0x301000) return scsp2.read16(a & 0xfff);
     if (a >= 0x600000 && a < 0x680000) return be16(prog, a - 0x600000);
-    if (a >= 0x800000) return be16(samples, a - 0x800000 + bank);
+    if (a >= 0x800000) { last_sample = a - 0x800000 + bank; return be16(samples, last_sample); }
     return 0;
 }
 
 void SoundBoard::write8(uint32_t a, uint8_t v) {
     a &= 0xffffff;
-    if (a < 0x080000) { ram1[a] = v; return; }
-    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = v; return; }
+    if (a < 0x080000) { ram1[a] = v; tag(from1, engine1, a); return; }
+    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = v; tag(from2, engine2, a - 0x200000); return; }
     uint16_t w = (a & 1) ? v : uint16_t(v << 8);
     uint16_t mask = (a & 1) ? 0x00ff : 0xff00;
     if (a >= 0x100000 && a < 0x101000) scsp1.write16(a & 0xffe, w, mask);
@@ -163,8 +181,8 @@ void SoundBoard::write8(uint32_t a, uint8_t v) {
 
 void SoundBoard::write16(uint32_t a, uint16_t v) {
     a &= 0xffffff;
-    if (a < 0x080000) { ram1[a] = uint8_t(v >> 8); ram1[a + 1] = uint8_t(v); return; }
-    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = uint8_t(v >> 8); ram2[a - 0x200000 + 1] = uint8_t(v); return; }
+    if (a < 0x080000) { ram1[a] = uint8_t(v >> 8); ram1[a + 1] = uint8_t(v); tag(from1, engine1, a); return; }
+    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = uint8_t(v >> 8); ram2[a - 0x200000 + 1] = uint8_t(v); tag(from2, engine2, a - 0x200000); return; }
     if (a >= 0x100000 && a < 0x101000) scsp1.write16(a & 0xffe, v);
     else if (a >= 0x300000 && a < 0x301000) scsp2.write16(a & 0xffe, v);
     else if (a >= 0x400000 && a < 0x400002) set_ctrl(v);

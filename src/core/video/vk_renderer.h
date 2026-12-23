@@ -48,9 +48,19 @@ struct RenderSettings {
     int msaa = 4;                     // anti-aliasing samples: 1 (off), 2, 4, 8 (as the GPU allows)
     bool bloom = true;                // a glow round the brightest things: lamps, flames, glints (TECHNICAL 5d "Bloom")
     float bloom_strength = 1.0f;      // how much of the glow is added
+    float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
+    int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
+    bool hdr = false;                 // HDR10 output where the window's screen offers it (VkRenderer::hdr_offered; TECHNICAL 5m)
+    int hdr_white = 200;              // its brightness for the HUD's white, nits
     float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
                                       // viewports filling all of it (captures: the whole logo)
 };
+
+// HDR10's code (0..1, BT.2020) for a picture's colour (gamma 2.2, 1 the HUD's white):
+// hdr.frag's sum, for tests and M3_HDR_CHECK
+constexpr float HDR_PEAK = 1000.0f;   // nits: light past white goes no further
+float half_float(uint16_t h);
+void hdr10_code(const float rgb[3], float white, float out[3]);
 
 class VkRenderer {
 public:
@@ -71,6 +81,8 @@ public:
 
     void set_output(const RenderSettings& s);
     const RenderSettings& output() const { return settings; }
+    int width_3d() const { return w3; }     // the 3D's own size (scale_3d, as far as the GPU allows)
+    int height_3d() const { return h3; }
     // the game's widescreen layout (wide_layout.h), used while game_layout is on; null: plain widescreen
     void set_layout(std::unique_ptr<WideLayout> l) { layout = std::move(l); }
     // the 2D layers' width for this output (496: 4:3; wider for widescreen)
@@ -78,7 +90,7 @@ public:
     // the 4:3 area the arcade picture (its 496x384 layers' middle) fills in
     // the output, in output pixels (our course select draws at the game's
     // pixels there: TECHNICAL 15 "Our course select in the window")
-    void game_area(float& x, float& y, float& w, float& h) const;
+    void game_area(float& x, float& y, float& w, float& h) const { game_area(float(settings.width), float(settings.height), x, y, w, h); }
 
     // the 2D layers below and above the 3D: RGBA8 (0xAABBGGRR), layer_w x 384;
     // layer_w > 496 for widescreen (centred, the extra on both sides)
@@ -88,6 +100,9 @@ public:
     // by the same rules but never with the game's banner rows (TECHNICAL 11)
     void set_layers(const uint32_t* below, const uint32_t* above, int layer_w, const uint8_t* moving_rows = nullptr,
                     const uint32_t* overlay = nullptr);
+    // two frames in work (TECHNICAL 5l): wait until the next picture can be made, so
+    // that what it shows is chosen after the wait; draw() waits itself if not called
+    void wait_ready();
     // draw one frame; textures are updated from r's dirty cells.
     // scene/r null: no game picture (the menu); ui: drawn over everything
     void draw(const Scene* scene, Real3D* r, const UiFrame* ui);
@@ -108,15 +123,24 @@ public:
     void read_back(std::vector<uint32_t>& rgba);
     // after draw(): show it on the window (letterboxed to the swapchain)
     void present();
+    bool hdr_offered = false;     // the window's surface takes HDR10 (asked with each swapchain)
+    bool hdr_now() const { return sc_hdr; }   // the window shows HDR10
+    bool hdr_rows() const { return hdr_offered || hdr_on; }   // the menu's rows of it shown (M3_HDR=1: to test them)
     std::string device_name;
     uint32_t vendor_id = 0;       // the GPU's PCI vendor (0x5143 Qualcomm: Android's custom drivers, TECHNICAL 17)
     std::string driver_info;      // the driver's name and version as it gives them (VkPhysicalDeviceDriverProperties), or its version number
     bool vulkan11() const { return rp_path; }
     // M3_LOG_GPU_TIME: the GPU's mean time on draw()'s work since the last call (0: not measured); restarts the mean
-    double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; return m; }
+    double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
+    // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
+    // before gpu_draw_mean, which restarts both
+    enum GpuMark { GT_START, GT_UPLOADS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
 private:
+    void game_area(float W, float H, float& x, float& y, float& w, float& h) const;   // in a picture of W x H
     struct Image { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
     struct Buffer { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
 
@@ -137,6 +161,7 @@ private:
                  VkPipelineStageFlags src, VkAccessFlags srca, VkPipelineStageFlags dst, VkAccessFlags dsta, uint32_t layers = 1);
     void create_swapchain(int w, int h);
     void destroy_swapchain();
+    void destroy_sc_views();
     // Vulkan 1.1 (vk_passes.cpp; TECHNICAL 17): render passes in place of
     // dynamic rendering. rp_path: a GPU without 1.3, or M3_VK11=1 (testing)
     bool rp_path = false;
@@ -160,33 +185,58 @@ private:
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t qfamily = 0;
     VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkFence fence = VK_NULL_HANDLE;
-    bool frame_pending = false;
+    // Two frames in work (TECHNICAL 5l): what the CPU writes for a picture while the
+    // GPU may still read the one before's, and what tells that a picture is done. The
+    // targets and textures are one of each: the GPU writes them, in order.
+    static constexpr int MAX_FRAMES = 2;
+    struct Frame {
+        VkCommandBuffer cmd = VK_NULL_HANDLE, cmd_blit = VK_NULL_HANDLE;   // draw()'s, present()'s
+        VkFence fence = VK_NULL_HANDLE, fence_blit = VK_NULL_HANDLE;
+        bool pending = false, blit_pending = false;     // submitted, not yet waited for
+        VkSemaphore sem_acquire = VK_NULL_HANDLE;       // free again once fence_blit is waited
+        Buffer staging, vertices, ui_vertices;
+        Buffer lights;                                  // point lights (flame light, TECHNICAL 5d), binding 2
+        Buffer views;                                   // ViewData, binding 3
+        Buffer water_data;                              // water.frag's numbers
+        VkDescriptorSet dset = VK_NULL_HANDLE, water_dset = VK_NULL_HANDLE;   // (they name the buffers above)
+        bool draw_q = false, blit_q = false;            // M3_LOG_GPU_TIME: queries written, not yet read
+        double t_begin = 0;                             // the same: when its picture was begun
+    } frames[MAX_FRAMES];
+    int frames_used = MAX_FRAMES;           // M3_FRAMES_IN_WORK=1: one, as before 5l
+    int frame_at = 0;
+    Frame* fr = &frames[0];                 // the one being made, or the last made
+    VkCommandBuffer cmd = VK_NULL_HANDLE;   // fr->cmd
+    bool frame_ready = false;               // fr is waited for and not yet drawn
+    void wait_frame(Frame& f);
+    void wait_all();                        // nothing in work: before a shared image is freed or a set rewritten
     // M3_LOG_GPU_TIME=1 (TECHNICAL 17 "Phase 5c"): where a picture's time goes,
     // a line every 5 s: the GPU's own time by timestamps, the CPU's waits
     struct GpuTiming {
         bool on = false;
         VkQueryPool pool = VK_NULL_HANDLE;
         double period_ns = 1;
-        bool draw_q = false, blit_q = false;   // queries written in the pending submit
-        double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0;
-        uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0;
+        double t_start = -1, wait_draw = 0, record = 0, wait_present = 0, acquire = 0, present_call = 0, gpu_draw = 0, gpu_blit = 0, delay = 0;
+        double gpu_pass[GT_MARKS - 1] = {};    // draw()'s, between its marks
+        uint64_t draws = 0, presents = 0, sheet_uploads = 0, gpu_draws = 0, gpu_blits = 0, delays = 0;
     } gt;
-    void gt_collect();          // after the fence: the finished submit's timestamps
+    void gt_mark(GpuMark m);    // in draw(), each once and in order
+    static constexpr uint32_t GT_QUERIES = GT_MARKS + 2;   // a frame's: draw()'s, then the blit's two
+    uint32_t gt_first(const Frame& f) const { return uint32_t(&f - frames) * GT_QUERIES; }
+    void gt_collect(Frame& f);  // after its fences: the finished submits' timestamps
     void gt_report();
 
     RenderSettings settings;
     Image color, depth;
     Image color_ms;                // msaa > 1: the multisampled picture, resolved into color
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-    VkSampleCountFlagBits samples_for(int want) const;
+    VkSampleCountFlagBits samples_for(int want, bool hdr) const;
     void destroy_pass_pipelines();
     // bloom (TECHNICAL 5d "Bloom"; bloom.cpp): with it on, the frame is drawn
     // in two passes: A the background layer and the 3D with a glow mask (a
     // second colour target), the chain below, then B the glow added, the HUD
     // layer and the UI. Off: one pass, as before (the pipelines above).
-    static constexpr VkFormat GLOW_FMT = VK_FORMAT_R8_UNORM, BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    static constexpr VkFormat BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    VkFormat glow_fmt() const { return ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask
     static constexpr int BLOOM_LEVELS = 5;   // a quarter of the size, then 4 times halved
     Image glow, glow_ms;           // the glow mask (glow_ms when msaa > 1, resolved into glow)
     Image bloom_lv[BLOOM_LEVELS];
@@ -204,13 +254,60 @@ private:
     void destroy_bloom_targets();
     void destroy_bloom();                                       // shutdown
     void draw_bloom(VkCommandBuffer cb);                        // the chain, between passes A and B
+    // ambient occlusion (TECHNICAL 5j; ao.cpp): drawn at "opaque done"
+    static constexpr VkFormat AO_DIST_FMT = VK_FORMAT_R32_SFLOAT, AO_FMT = VK_FORMAT_R16G16_SFLOAT;
+    static constexpr float AO_RADIUS = 2.5f, AO_POWER = 2.0f;   // units of the game's world; > 1: darker
+    int ao_level = 0;              // the level the targets and pipelines are made for
+    int ao_for(const RenderSettings& s, VkSampleCountFlagBits smp) const;
+    int ao_w = 0, ao_h = 0;
+    Image ao_img[3];               // the distance, the occlusion, the same smoothed
+    VkDescriptorSetLayout ao_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool ao_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet ao_dset = VK_NULL_HANDLE;
+    VkPipelineLayout ao_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_ao[4] = {};
+    // the viewport it is worked out for: its place (3D pixels), its projection
+    // (as model.vert's: scale, shift) and what of the picture it covers
+    struct AoView { float x, y, w, h, sx, sy, ox, oy, near_z; VkRect2D clip; };
+    bool create_ao_pipelines(std::string& err);
+    void create_ao_targets();
+    void destroy_ao_targets();
+    void destroy_ao();                                          // shutdown
+    void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
+    // live shadows (TECHNICAL 5k; shadow.cpp): the casters' depth from the sun, read by model.frag
+    int shadow_level = 0;          // the map and the pipelines are made for (Scene::shadow's, the last asked for)
+    uint32_t shadow_size = 0;
+    bool shadow_ready = false;     // the map is readable
+    Image shadow_map;
+    VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_shadow = VK_NULL_HANDLE;
+    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range; uint32_t cells[128]; uint32_t feet_count; float feet[10][3][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    void create_shadow_map();
+    bool create_shadow_pipeline(std::string& err);
+    void destroy_shadow();                                      // shutdown
+    bool fit_shadow(const Scene& scene, ShadowView& out) const;
+    void draw_shadow_map(VkCommandBuffer cb, const Scene& scene, const ShadowView* fit);
+    // the 3D's own resolution (TECHNICAL 5i; scale.cpp): color_ms, depth, the
+    // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
+    // color's place in the 3D's pass
+    int w3 = 992, h3 = 768;
+    bool scaled() const { return w3 != settings.width || h3 != settings.height; }
+    void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
+    Image color_3d;
+    Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
+    VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
+    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
+    bool create_scale_pipelines(std::string& err);
+    void create_scale_targets();
+    void destroy_scale_targets();
+    void destroy_scale();                                       // shutdown
+    uint32_t fb_w = 0, fb_h = 0;   // the 1.1 path: the framebuffer's size while a pass draws a part of it (0: the pass's area)
     // the water pass (TECHNICAL 5e; water.cpp): made with the first scene that has Scene::water
     bool water_made = false, water_tried = false;
     Image water_copy;              // the picture before the water, one sample
-    Buffer water_data;             // water.frag's numbers
     VkDescriptorSetLayout water_dsl = VK_NULL_HANDLE;
     VkDescriptorPool water_dpool = VK_NULL_HANDLE;
-    VkDescriptorSet water_dset = VK_NULL_HANDLE;
     VkPipelineLayout water_layout = VK_NULL_HANDLE;
     VkPipeline pipe_water = VK_NULL_HANDLE, pipe_water_g = VK_NULL_HANDLE;     // the water's polygons (_g: with the glow mask)
     VkPipeline pipe_under = VK_NULL_HANDLE, pipe_under_g = VK_NULL_HANDLE;     // opaque ones marked WATER_UNDER: no alpha to coverage
@@ -234,7 +331,6 @@ private:
     int title_w = 0, title_h = 0, title_layers = 0;
     bool title_dirty = false;
     void write_title_sets();
-    Buffer ui_vertices;
     VkDescriptorSetLayout ui_dsl = VK_NULL_HANDLE;
     VkDescriptorPool ui_dpool = VK_NULL_HANDLE;
     VkDescriptorSet ui_dset = VK_NULL_HANDLE;
@@ -244,9 +340,14 @@ private:
     int bg_w = 0, bg_h = 0;
     VkDescriptorSet bg_dset = VK_NULL_HANDLE;
     bool create_ui_pipeline(std::string& err);
-    Buffer staging, vertices, readback;
-    Buffer lights;                       // point lights (flame light, TECHNICAL 5d), binding 2
+    Buffer readback;
     static constexpr uint32_t MAX_LIGHTS = 256;
+    // what a viewport's shaders read beyond the push constants (ViewData in
+    // vk_renderer.cpp, model.frag's View): binding 3, a dynamic offset a viewport
+    static constexpr uint32_t MODEL_PC_BYTES = 96;
+    VkDeviceSize view_stride = 0;
+    void ensure_views(Frame& f, size_t n);   // room for n viewports (f not in work)
+    bool split_3d = false;               // M3_SPLIT_3D (debug): the 3D's pass ended and taken up again at "opaque done"
     bool sheets_ready = false;
     std::vector<uint32_t> pending_below, pending_above;
     std::vector<uint8_t> pending_moving;
@@ -258,7 +359,6 @@ private:
 
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
-    VkDescriptorSet dset = VK_NULL_HANDLE;
     VkPipelineLayout model_layout = VK_NULL_HANDLE, layer_layout = VK_NULL_HANDLE;
     VkPipeline pipe_opaque = VK_NULL_HANDLE, pipe_alpha = VK_NULL_HANDLE, pipe_layer = VK_NULL_HANDLE;
     // translucent contour polygons: blended, and writing depth where they pass the
@@ -273,7 +373,25 @@ private:
     // per scene instance: where its opaque vertices went in the vertex buffer
     // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")
     std::vector<uint32_t> inst_opaque_at;
-    static constexpr VkFormat COLOR_FMT = VK_FORMAT_R8G8B8A8_UNORM;
+    // HDR output (TECHNICAL 5m; hdr.cpp). hdr_on: the targets hold light past white
+    // (16-bit floats); sc_hdr: the swapchain is HDR10 and present() draws into it
+    bool hdr_on = false, sc_hdr = false;
+    VkFormat color_fmt() const { return hdr_on ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM; }
+    bool hdr_for(const RenderSettings& s) const;                // hdr_on for these settings
+    bool hdr_metadata = false;                                  // the device has VK_EXT_hdr_metadata
+    float hdr_white_sent = 0;                                   // the white the swapchain's metadata was made for
+    void send_hdr_metadata();
+    std::vector<VkImageView> sc_views;                          // sc_hdr: one per swapchain image
+    VkFormat hdr_pipe_fmt = VK_FORMAT_UNDEFINED;                // the target pipe_hdr was made for
+    VkPipeline pipe_hdr = VK_NULL_HANDLE;                       // (bloom's layout: two samplers, 16 bytes)
+    VkDescriptorPool hdr_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet hdr_set = VK_NULL_HANDLE;                   // reads color
+    bool create_hdr(VkFormat target);                           // the pipeline, once per target format
+    void write_hdr_set();                                       // with the targets
+    void draw_hdr(VkCommandBuffer cb, VkImageView to, const VkRect2D& whole, const VkRect2D& box);   // color (TRANSFER_SRC, and left so) as HDR10
+    void check_hdr(const std::vector<uint16_t>& halves);        // debug, M3_HDR_CHECK: the pass's codes against hdr10_code's
+    VkImageView hdr_test_view = VK_NULL_HANDLE;                 // check_hdr's target
+    void destroy_hdr();                                         // shutdown
     static constexpr VkFormat DEPTH_FMT = VK_FORMAT_D32_SFLOAT;
 
     // window
@@ -285,10 +403,10 @@ private:
     VkFormat sc_format = VK_FORMAT_UNDEFINED;
     VkExtent2D sc_extent{};
     // sem_done: one per swapchain image (the presentation may still hold the last one: Vulkan's
-    // validation layer, 2026-12-11); sem_acquire is free again once the frame's fence is waited
-    VkSemaphore sem_acquire = VK_NULL_HANDLE;
+    // validation layer, 2026-12-11); Frame::sem_acquire is a frame's
     std::vector<VkSemaphore> sem_done;
     bool swapchain_bad = false;
+    int sc_w = 0, sc_h = 0;   // the window's size it was made for
     int want_w = 0, want_h = 0;
 };
 

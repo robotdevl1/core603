@@ -20,8 +20,8 @@ struct GameLines {
 struct Settings {
 #ifdef __ANDROID__
     // a phone's GPU (the Pixel 3's Adreno 630, TECHNICAL 17 "Phase 2: the Pixel 3's frame
-    // time"): drawn at 720 lines, no multisampling, no bloom, the arcade's texture filter
-    Settings() { texture_filter = 0; msaa = 1; render_height = 720; bloom = false; }
+    // time"): drawn at 720 lines, no multisampling, the arcade's texture filter: QUALITIES' Low
+    Settings() { set_quality(1); }
 #endif
     bool fullscreen = true;
     bool widescreen = true;
@@ -30,11 +30,29 @@ struct Settings {
     int texture_filter = 1;    // 0 the arcade's bilinear, 1 smooth (less shimmer far away), 2 sharp (smooth + close textures upscaled, bicubic)
     int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
     int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (0: the window's own; 540, 720, 1080)
+    int scale_3d = 100;        // the 3D's resolution, percent of the picture's each way (SCALES_3D); the HUD and the menus always whole (RenderSettings::scale_3d, TECHNICAL 5i)
+    static constexpr int SCALES_3D[] = {50, 67, 75, 85, 100, 125, 150, 200};
+    static int nearest_scale_3d(int percent);
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
-    bool bloom = true;         // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom")
+    bool bloom = false;        // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom"); off by default (the maintainer, 2026-12-22)
+    int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
+    bool hdr = false;          // HDR10 output, where the screen offers it (RenderSettings::hdr, TECHNICAL 5m)
+    int hdr_white = 200;       // its white, nits (HDR_WHITES)
+    static constexpr int HDR_WHITES[] = {100, 150, 200, 250, 300, 400};
+    static int nearest_hdr_white(int nits);
+    // Settings' Quality: each sets the rows below it that cost the graphics card (the game's
+    // own with them: GameRows::set_quality). Not saved: read back from the settings themselves,
+    // so a file from before keeps its own. 3D resolution is the player's alone, in no level (TECHNICAL 5o)
+    struct Quality { const char* name; int lighting, texture_filter, msaa, render_height; bool bloom; int ao; };
+    static constexpr int QUALITY_COUNT = 5;
+    static const Quality QUALITIES[QUALITY_COUNT];   // Lowest .. Highest; Medium the PC's defaults, Low the phone's
+    void set_quality(int level);
+    bool quality_is(int level) const;
     int volume = 80;           // 0..100: everything
     int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
     int sfx_volume = 80;       // 0..100: the sound board (engines, voices, effects); 80 by default (the maintainer, 2026-12-16)
+    int engine_volume = -1;    // 0..100: the player's engine, where the game marks it (BoardHooks::engine_samples); -1: not chosen yet (first_engine_volume)
+    void first_engine_volume();
     int max_aspect = 0;        // widescreen at most: 0 the whole screen, 1 16:9, 2 21:9
     static float aspect_of(int m) { return m == 1 ? 16.0f / 9.0f : m == 2 ? 21.0f / 9.0f : 0.0f; }
     int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)

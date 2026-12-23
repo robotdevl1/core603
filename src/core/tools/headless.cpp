@@ -187,7 +187,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     bool log_io = false, sound = true;
     int bloom_opt = -1;   // --bloom / --no-bloom (-1: RenderSettings' default)
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
-    int music_vol = 100, sfx_vol = 100;   // --music-volume / --sfx-volume N: the window's sliders (0..200)
+    int music_vol = 100, sfx_vol = 100, engine_vol = -1;   // --music-volume / --sfx-volume / --engine-volume N: the window's sliders (0..200)
     int dsb_track = -1;              // --dsb-track N: the music board alone plays music N (DSB2 AE 10 N, DSBZ80 AF 6F N) for --seconds
     double seconds = 60;
     std::vector<int16_t> wav;
@@ -223,6 +223,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--wav") wav_path = next();
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
         else if (a == "--sfx-volume") sfx_vol = atoi(next().c_str());
+        else if (a == "--engine-volume") engine_vol = atoi(next().c_str());
         else if (a == "--dsb-track") dsb_track = int(strtol(next().c_str(), nullptr, 0));
         else if (a == "--seconds") seconds = atof(next().c_str());
         else if (a == "--pc-hist") pc_hist_from = strtoull(next().c_str(), nullptr, 0);
@@ -283,6 +284,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     board->sound_enabled = sound;
     board->dsb.volume = board->dsbz.volume = float(music_vol) / 100.0f;
     board->sfx_volume = float(sfx_vol) / 100.0f;
+    board->engine_volume = engine_vol < 0 ? -1.0f : float(engine_vol) / 100.0f;
     if (!hg->before_power(*board)) return 1;   // the game's settings poked, a link gathered
     board->power_on();
     if (!getenv("M3_NO_JIT")) {
@@ -479,7 +481,16 @@ int app::headless(GameModule& game, int argc, char** argv) {
                     if (gap_ms) std::this_thread::sleep_for(std::chrono::milliseconds(gap_ms));
                 }
                 (void)gpu_ms;
-                if (const double g = gpu.gpu_draw_mean()) fprintf(stderr, "draw: the GPU's own time %.2f ms a picture (%d ms gaps; M3_LOG_GPU_TIME)\n", g, gap_ms);
+                std::string by_pass;   // (the first picture left out, as in the mean)
+                for (int p = 0; p + 1 < m3::VkRenderer::GT_MARKS; p++) {
+                    char t[64];
+                    snprintf(t, sizeof t, "%s%s %.2f", p ? ", " : "", m3::VkRenderer::GPU_PASS[p], gpu.gpu_pass_mean(p));
+                    by_pass += t;
+                }
+                if (const double g = gpu.gpu_draw_mean()) {
+                    fprintf(stderr, "draw: the GPU's own time %.2f ms a picture (%d ms gaps; M3_LOG_GPU_TIME)\n", g, gap_ms);
+                    fprintf(stderr, "draw: by pass: %s ms\n", by_pass.c_str());
+                }
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / std::max(n, 1);
                 fprintf(stderr, "draw: %.2f ms a picture (%dx%d, %s); the CPU's part %.2f ms\n", ms, gpu_w, gpu_h,
                         no_read ? "read back once" : "read back included", cpu / std::max(n, 1));

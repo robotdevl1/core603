@@ -11,6 +11,8 @@ build/cab603_headless --frames 3000 --out out/a --save out/s --wav out/a.wav
 build/cab603_headless ... --music-volume 0 --wav F     # effects alone (--sfx-volume 0: music alone; the sliders in %)
 build/cab603_headless --dsb-track 0x0a --seconds 60 --out out/a --wav out/a.wav   # one DSB2 tune
 build/cab603_headless --data data/scudplus --dsb-track 6 --seconds 60 --out out/a --wav out/a.wav   # one DSBZ80 tune (AF 6F n)
+build/cab603_headless ... --engine-volume 0             # without the player's engine (TECHNICAL 6 "The engine's own volume")
+M3_VOICE_LOG=0.25 build/cab603_headless ...            # each voice: its sample ROM range, pitch, loudness
 M3_AUDIO_WAV=out/ui/a.wav M3_UI_SCRIPT=... timeout 20 build/cab603 ...            # what reached the device
 ```
 - MAME's DSB2 takes some serial bytes twice and plays attract music the game

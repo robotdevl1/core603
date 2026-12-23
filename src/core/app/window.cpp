@@ -178,6 +178,15 @@ VkSurfaceKHR Window::make_surface() {
 #endif
 }
 
+// A desktop may take HDR10 pictures for a plain screen too (GNOME's Wayland does, and
+// makes them plain): there SDL tells the screen's own state. Elsewhere (X11, so gamescope)
+// it knows nothing, and the Vulkan surface's offer is all there is (TECHNICAL 5m)
+bool Window::screen_hdr() const {
+    const char* d = SDL_GetCurrentVideoDriver();
+    if (!d || (strcmp(d, "wayland") && strcmp(d, "windows"))) return true;
+    return SDL_GetBooleanProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+}
+
 void Window::driver_drew(double now) {
 #ifdef __ANDROID__
     if (driver_trial && now > 8) {   // the new driver has drawn for a while: no longer on trial

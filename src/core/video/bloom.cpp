@@ -22,7 +22,10 @@ struct BloomPC { float texel[2]; float strength; uint32_t mode; };
 }
 
 bool VkRenderer::create_bloom_pipelines(std::string& err) {
-    if (pipe_bloom) return true;   // the chain's pipelines do not depend on the sample count: once
+    // the chain's pipelines do not depend on the sample count: once; the last, onto
+    // the picture, again with its format (destroy_pass_pipelines)
+    if (pipe_bloom && pipe_bloom_comp) return true;
+  if (!bloom_layout) {
     VkDescriptorSetLayoutBinding b[2]{};
     for (int i = 0; i < 2; i++) {
         b[i].binding = uint32_t(i); b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -48,6 +51,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount = 1; pl.pSetLayouts = &bloom_dsl; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;
     vkCreatePipelineLayout(dev, &pl, nullptr, &bloom_layout);
+  }
 
     auto module = [&](const uint32_t* code, size_t bytes) {
         VkShaderModuleCreateInfo c{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -95,7 +99,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
         gp.layout = bloom_layout;
         return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
-    bool ok = build(BLOOM_FMT, false, pipe_bloom) && build(BLOOM_FMT, true, pipe_bloom_add) && build(COLOR_FMT, true, pipe_bloom_comp);
+    bool ok = (pipe_bloom || (build(BLOOM_FMT, false, pipe_bloom) && build(BLOOM_FMT, true, pipe_bloom_add))) && build(color_fmt(), true, pipe_bloom_comp);
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
     if (!ok) err = "Vulkan: bloom's pipelines could not be created";
@@ -103,14 +107,15 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
 }
 
 void VkRenderer::create_bloom_targets() {
-    const uint32_t W = uint32_t(settings.width), H = uint32_t(settings.height);
-    glow = make_image(W, H, 1, GLOW_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    const uint32_t W = uint32_t(w3), H = uint32_t(h3);
+    glow = make_image(W, H, 1, glow_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
-        glow_ms = make_image(W, H, 1, GLOW_FMT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+        glow_ms = make_image(W, H, 1, glow_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (ao_level ? VK_IMAGE_USAGE_SAMPLED_BIT : water_made || split_3d ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
                              VK_IMAGE_ASPECT_COLOR_BIT, samples);
     // level 0 a quarter of the picture's size (the prefilter's 4 taps cover
-    // its 4x4 pixels), then each halved
-    int w = std::max(1, (int(W) + 3) / 4), h = std::max(1, (int(H) + 3) / 4);
+    // its 4x4 pixels), then each halved. The output's size, not the 3D's own
+    // (TECHNICAL 5i): the glow as wide on the screen at every resolution
+    int w = std::max(1, (settings.width + 3) / 4), h = std::max(1, (settings.height + 3) / 4);
     for (int i = 0; i < BLOOM_LEVELS; i++) {
         if (i) { w = std::max(1, (w + 1) / 2); h = std::max(1, (h + 1) / 2); }
         bloom_w[i] = w; bloom_h[i] = h;
@@ -128,7 +133,7 @@ void VkRenderer::create_bloom_targets() {
         wr[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wr[n].pImageInfo = &ii[n];
         n++;
     };
-    put(bloom_prefilter, 0, color.view);
+    put(bloom_prefilter, 0, scaled() ? color_3d.view : color.view);
     put(bloom_prefilter, 1, glow.view);
     for (int i = 0; i < BLOOM_LEVELS; i++) { put(bloom_read[i], 0, bloom_lv[i].view); put(bloom_read[i], 1, bloom_lv[i].view); }
     vkUpdateDescriptorSets(dev, uint32_t(n), wr, 0, nullptr);
@@ -152,7 +157,7 @@ void VkRenderer::destroy_bloom() {
     bloom_layout = VK_NULL_HANDLE; bloom_dpool = VK_NULL_HANDLE; bloom_dsl = VK_NULL_HANDLE;
 }
 
-// color and glow are in SHADER_READ_ONLY (pass A resolved them); the levels
+// the 3D's picture and glow are in SHADER_READ_ONLY (pass A resolved them); the levels
 // are left in SHADER_READ_ONLY, level 0 holding the glow to add
 void VkRenderer::draw_bloom(VkCommandBuffer cb) {
     auto pass = [&](int level, VkPipeline pipe, VkDescriptorSet set, float tw, float th, float strength, uint32_t mode, bool load) {

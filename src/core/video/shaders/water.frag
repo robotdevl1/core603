@@ -29,7 +29,7 @@ layout(location = 4) flat in uint i_flags;
 layout(location = 5) in float i_depth;
 layout(location = 7) in vec2 i_lake;      // the place on the lake (x, z), in the probe's slot
 layout(location = 8) in vec3 i_vpos;
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 lights; } pc;
 layout(location = 0) out vec4 o;
 layout(location = 1) out vec4 o_glow;
 #include "texel.glsl"
@@ -144,6 +144,6 @@ void main() {
         c += glint * mix(vec3(1.0), seen.rgb / max(max(seen.r, max(seen.g, seen.b)), 0.05), 0.6);   // (a sunset's is gold)
     }
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);
-    o = vec4(c, 1.0);
+    o = vec4(min(c, vec3(2.5)), 1.0);   // (model.frag: HDR's most)
     o_glow = vec4(clamp(glint - 0.5, 0.0, 1.0) * step(pc.lights.z, 50.0), 0.0, 0.0, 1.0);
 }

@@ -19,9 +19,7 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
 // 2 sharp: smooth, and close textures upscaled by a bicubic filter),
 // y 1: anti-aliased with alpha to coverage (opaque polygons' alpha test),
-// z, w the spotlight's start and extent (depth); spot: its ellipse's centre
-// (output pixels) and 1 / radii; spotc: its colour, w 1 when on, + 2 * its
-// colour on fog (0-7: 4 red, 2 green, 1 blue) + 16 * its level there (0-255)
+// z HDR (TECHNICAL 5m): how much further than white self-lit things shine (0: off), w the most a colour may reach (1 the HUD's)
 // lights: x the viewport's first point light, y the eye's height in an off-centre frustum (model.vert),
 // z, w bloom's glow thresholds: self-lit colour (luma), lit light above 1 (TECHNICAL 5d "Bloom")
 // the texture filter fixed when the pipelines are made: only
@@ -29,16 +27,30 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // the Adreno 630 take 1.6-3 times as long with the arcade filter; TECHNICAL 17 "Phase 5c")
 layout(constant_id = 0) const int FILTER = 0;
 // a depth-only pass's least alpha for a translucent texel to count (1/32 as
-// drawn; layer 0's nearest: its nearly solid texels, TECHNICAL 5
-// "Translucency layers: layer 0 too")
+// drawn; layer 0's nearest: a soft texture's nearly solid texels, TECHNICAL 5
+// "Translucency layers: layer 0 too", "layer 0's glass")
 layout(constant_id = 1) const float DEPTH_ALPHA = 1.0 / 32.0;
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 lights; } pc;
+// the viewport's numbers beyond the push constants (128 bytes are all Vulkan
+// promises; vk_renderer.cpp ViewData, one a viewport by a dynamic offset).
+// spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
+// spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
+// 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[30]; } vw;
+// live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
+// the map's place and depth; shsun: towards the sun; shhow: x strength (0: none in
+// this viewport), y the units its depth spans, z gone at this depth from the eye;
+// shcells: 64 x 64 bits, where the map holds anything within the filter's reach.
+// SHADOW: 0 not compiled in, 1 on, 2 high
+layout(set = 0, binding = 4) uniform sampler2D sunmap;
+layout(constant_id = 2) const int SHADOW = 0;
 // point lights: per light its view-space place and radius, its colour
 layout(set = 0, binding = 2) uniform Lights { vec4 l[512]; } lt;
 layout(location = 0) out vec4 o;
 // bloom's glow mask (TECHNICAL 5d "Bloom"): how much this pixel glows, in r;
 // a the same as o's (translucent polygons blend their glow as their colour).
-// Written always; kept only when the frame is drawn with bloom.
+// g: how much of the ambient occlusion it takes (TECHNICAL 5j): lit polygons, less in fog.
+// Written always; kept only when the frame is drawn with bloom or ambient occlusion.
 layout(location = 1) out vec4 o_glow;
 
 #include "texel.glsl"
@@ -52,22 +64,22 @@ layout(location = 1) out vec4 o_glow;
 // the start depth on, full to start + extent, then falling as
 // 1 / (1 + beyond / (1 + extent))^2. Added to a lit polygon's light.
 vec3 spotlight() {
-    if ((uint(pc.spotc.w + 0.5) & 1u) == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
-    vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
+    if ((uint(vw.spotc.w + 0.5) & 1u) == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
+    vec2 e = (gl_FragCoord.xy - vw.spot.xy) * vw.spot.zw;
     float lobe = max(1.0 - dot(e, e), 0.0);
-    if (lobe <= 0.0 || i_depth < pc.opt.z || pc.opt.w == 0.0) return vec3(0.0);
-    float ext = abs(pc.opt.w);
-    float beyond = max(i_depth - pc.opt.z - ext, 0.0);
+    if (lobe <= 0.0 || i_depth < vw.spotd.x || vw.spotd.y == 0.0) return vec3(0.0);
+    float ext = abs(vw.spotd.y);
+    float beyond = max(i_depth - vw.spotd.x - ext, 0.0);
     float r = 1.0 + beyond / (1.0 + ext);
-    return pc.spotc.rgb * (lobe / (r * r));
+    return vw.spotc.rgb * (lobe / (r * r));
 }
 
 // The spotlight on fog: the fog brighter inside the same ellipse, from the
 // start depth on, at any distance (times the fog's own colour)
 vec3 spot_on_fog() {
-    uint word = uint(pc.spotc.w + 0.5), rgb = (word >> 1) & 7u;
-    if (rgb == 0u || i_depth < pc.opt.z) return vec3(0.0);
-    vec2 e = (gl_FragCoord.xy - pc.spot.xy) * pc.spot.zw;
+    uint word = uint(vw.spotc.w + 0.5), rgb = (word >> 1) & 7u;
+    if (rgb == 0u || i_depth < vw.spotd.x) return vec3(0.0);
+    vec2 e = (gl_FragCoord.xy - vw.spot.xy) * vw.spot.zw;
     return vec3(float((rgb >> 2) & 1u), float((rgb >> 1) & 1u), float(rgb & 1u)) * (float(word >> 4) / 255.0 * max(1.0 - dot(e, e), 0.0));
 }
 
@@ -162,6 +174,66 @@ vec4 bicubic(vec2 uv, ivec2 base, ivec2 size, uint page, uint fmt) {
     return clamp(c, lo, hi);
 }
 
+// The light left right under the casters, whatever the sun: a soft patch over
+// each one's foot, fainter the higher it stands (a car in the air)
+float contact_shadow() {
+    int n = int(vw.shhow.w);
+    float dark = 0.0;
+    for (int i = 0; i < n; i++) {
+        vec3 d = i_vpos - vw.shfeet[3 * i].xyz;
+        vec4 a = vw.shfeet[3 * i + 1], b = vw.shfeet[3 * i + 2];
+        vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w);
+        if (max(q.x, q.y) > 0.35) continue;
+        float up = abs(dot(d, cross(a.xyz, b.xyz)));
+        float edge = length(max(q + 0.45, vec2(0.0)));   // from 0.45 inside the edge to 0.35 outside it
+        dark = max(dark, (1.0 - smoothstep(0.0, 0.8, edge)) * (1.0 - smoothstep(0.25, 1.2, up)));
+    }
+    return 1.0 - fract(vw.shhow.w) * dark * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
+}
+
+// The light a live shadow leaves here (1: none), and what is left under a caster. Every texel within the
+// filter's reach weighed by its distance (a tent), so an edge is soft and
+// moves smoothly; one hidden from the sun by a caster far above it (a bridge
+// over this road) does not count.
+float sun_shadow() {
+    vec3 face = cross(dFdx(i_vpos), dFdy(i_vpos));   // the surface's own way up (before any return: derivatives)
+    if (vw.shhow.x <= 0.0 || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
+    if ((i_flags & (1u << 28)) == 0u) {   // self-lit: a lamp or a sign takes none; a road drawn so (Scud's night) and paint on one (Daytona's start line) do: level as the cars stand
+        if (vw.shhow.w < 1.0) return 1.0;
+        vec3 up = cross(vw.shfeet[1].xyz, vw.shfeet[2].xyz);
+        if (abs(dot(normalize(i_normal), up)) < 0.7) return 1.0;
+        // see-through: smoke and spray are cards facing the eye, whatever their normals say
+        if ((i_flags & 32u) != 0u && abs(dot(face, up)) < 0.7 * length(face)) return 1.0;
+    }
+    vec4 p = vec4(i_vpos, 1.0);
+    vec3 q = vec3(dot(vw.sh[0], p), dot(vw.sh[1], p), dot(vw.sh[2], p));
+    if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return 1.0;
+    uvec2 cell = min(uvec2(q.xy * 64.0), uvec2(63u));   // most of the map is empty road
+    uint word = cell.y * 2u + (cell.x >> 5);
+    if ((vw.shcells[word >> 2][word & 3u] >> (cell.x & 31u) & 1u) == 0u) return 1.0;
+    float under = contact_shadow();
+    float facing = smoothstep(0.0, 0.25, dot(normalize(i_normal), vw.shsun.xyz));   // what faces away has no sun to lose
+    if (facing <= 0.0) return under;
+    const int N = SHADOW == 2 ? 4 : 3;   // gathers each way: 2N texels
+    float size = float(textureSize(sunmap, 0).x), reach = float(N);
+    vec2 st = q.xy * size, c0 = floor(st + 0.5);   // the texel corner nearest: gathers stand on corners
+    float sum = 0.0, all = 0.0;
+    for (int j = 0; j < N; j++)
+        for (int i = 0; i < N; i++) {
+            vec2 corner = c0 + vec2(float(2 * i - N + 1), float(2 * j - N + 1));
+            vec4 d = textureGather(sunmap, corner / size);   // (-,+) (+,+) (+,-) (-,-)
+            vec2 a = max(reach - abs(corner - 0.5 - st), 0.0), b = max(reach - abs(corner + 0.5 - st), 0.0);
+            vec4 w = vec4(a.x * b.y, b.x * b.y, b.x * a.y, a.x * a.y);
+            vec4 over = (q.z - d) * vw.shhow.y;   // units it stands over this place
+            vec4 hit = step(d, vec4(0.99999)) * step(vec4(0.01), over) * (1.0 - smoothstep(vec4(5.0), vec4(8.0), over));
+            sum += dot(w, hit);
+            all += w.x + w.y + w.z + w.w;
+        }
+    // less where the baked light says there is little sun (Scud's tunnels), and towards its end
+    float k = vw.shhow.x * mix(0.4, 1.0, clamp(i_probe.x, 0.0, 1.0)) * facing * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
+    return under * (1.0 - k * sum / all);
+}
+
 void main() {
     vec4 c;
     bool translucent = (i_flags & 32u) != 0u;
@@ -171,6 +243,11 @@ void main() {
     if (sp != vec3(0.0)) {
         shade += sp;
         if ((i_flags & (1u << 27)) == 0u) shade = min(shade, vec3(1.0));   // Step 1.0 / Daytona's: capped
+    }
+    if (SHADOW > 0) {
+        float s = sun_shadow();
+        shade *= s;
+        spec *= s;
     }
     if ((i_flags & 1u) != 0u) {
         ivec2 base = ivec2(int(i_tex0 & 63u) * 32, int((i_tex0 >> 6) & 31u) * 32);
@@ -219,12 +296,16 @@ void main() {
     } else {
         c = vec4(i_color.rgb * shade, translucent ? i_color.a : 1.0);
     }
+    if (translucent && c.a < 1.0 / 32.0) discard;   // (before the highlight: none where the texture is clear)
     if (spec > 0.0) {
         c.rgb += spec;
-        if (translucent) c.a = max(c.a, min(spec, 1.0));   // a highlight shows on glass
+        // a highlight shows on glass: a polygon see-through by its own colour,
+        // not by its texture's alpha (words on a clear card; TECHNICAL 5c)
+        if (translucent && i_color.a < 0.998) c.a = max(c.a, min(spec, 1.0));
     }
-    if (translucent && c.a < 1.0 / 32.0) discard;
-    if (translucent && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;   // (layer 0's depth-only pipeline)
+    // layer 0's depth-only pipeline: soft textures (fire, spray) count where nearly
+    // solid; glass, see-through by its own colour alone, counts whole
+    if (translucent && (i_flags & 65u) == 65u && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;
     // fog: by the distance along the view axis, scaled by the polygon's light modifier
     float lm = float((i_flags >> 8) & 31u) / 16.0;
     float f = lm * clamp(pc.fogp.y + i_depth * pc.fogp.x, 0.0, 1.0);
@@ -239,7 +320,9 @@ void main() {
         float m = max(c.r, max(c.g, c.b));
         g = smoothstep(1.0 + pc.lights.w, 1.0 + pc.lights.w + 0.5, m);
     }
-    o_glow = vec4(g * (1.0 - f), 0.0, 0.0, c.a);
+    o_glow = vec4(g * (1.0 - f), (i_flags & (1u << 28)) != 0u ? 1.0 - f : 0.0, 0.0, c.a);
+    if (pc.opt.z > 0.0 && (i_flags & (1u << 28)) == 0u) c.rgb *= 1.0 + pc.opt.z * g;   // HDR: lamps, flames, signs
+    c = min(c, vec4(vec3(pc.opt.w), 1.0));   // (an 8-bit target stops at 1 by itself; HDR's holds more)
     c.rgb = mix(c.rgb, pc.fog.rgb * (pc.fog.a + spot_on_fog()), f);
     c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.opt.x);   // the pause menu: towards grey
     if ((i_flags & (1u << 31)) != 0u) c.a = 0.25;   // under the water: marked for water.frag (its pipeline has no alpha to coverage)

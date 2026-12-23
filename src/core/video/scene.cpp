@@ -1044,6 +1044,8 @@ void Scene::build(const Real3D& r, int dump) {
     instances.clear();
     point_lights.clear();
     water.on = false;
+    shadow.on = false;
+    shadow.level = 0;
     models = polygons = nodes = 0;
     Walker w{&r, *this};
     w.own_rp = &r;
@@ -1052,6 +1054,12 @@ void Scene::build(const Real3D& r, int dump) {
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
     if (extras) extras->built(*this);
+}
+
+void Scene::mark_caster(SceneInstance& in) {
+    in.caster = true;
+    for (uint32_t i = in.first_opaque; i < in.first_opaque + in.opaque_count; i++) opaque[i].flags |= SHADOW_CASTER;
+    for (uint32_t i = in.first_alpha; i < in.first_alpha + in.alpha_count; i++) alpha[i].flags |= SHADOW_CASTER;
 }
 
 // Which viewport's scroll fog a picture shows, and whether it shows (what
@@ -1409,6 +1417,81 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     // as in the game's own frames
     static const float slide = [] { const char* e = getenv("M3_SMOOTH_SLIDE"); return e ? float(atof(e)) : 12.0f; }();   // world units in a frame (cars, smoke: under 9; MEDIUM's flames 32-60)
     static const bool print_slide = getenv("M3_PRINT_SMOOTH_FAR") != nullptr;
+    // a viewport of moving things only (the cars') has no still scenery to
+    // tell the camera's motion by: it borrows the fullest viewport's, if by
+    // that at least half its pairs moved as far as things do. Unchecked, two
+    // far cars of one model were paired with each other's place as one of
+    // them left the game's list or came back, and one was drawn 7-33 units
+    // off for a refresh (TECHNICAL 5b "Smoothing: far cars warped")
+    static const bool no_borrow = getenv("M3_SMOOTH_NO_BORROW") != nullptr;   // debug: as before
+    constexpr float MOVER = 4.0f;   // world units in a frame: a car at 310 km/h 1.5
+    thread_local std::vector<uint8_t> borrowed;
+    borrowed.assign(cur.viewports.size(), 0);
+    auto moved = [&](const SceneInstance& c, const SceneInstance& p, int32_t by) {
+        float k[4][3], pred[4][3];
+        std::memcpy(k, back[size_t(by)].data(), sizeof k);
+        affine_mul(c.m, k, pred);
+        return std::hypot(p.m[3][0] - pred[3][0], p.m[3][1] - pred[3][1], p.m[3][2] - pred[3][2]);
+    };
+    int32_t camera = -1;
+    size_t fullest = 0;
+    for (size_t v = 0; v < cur.viewports.size() && !no_borrow; v++)
+        if (vp_back[v] >= 0 && cur.viewports[v].priority == 0 && vp_list[v].size() > fullest) { fullest = vp_list[v].size(); camera = vp_back[v]; }
+    for (size_t v = 0; v < cur.viewports.size() && camera >= 0; v++) {
+        if (vp_back[v] >= 0 || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
+        size_t fits = 0;
+        for (uint32_t i : vp_list[v]) fits += moved(cur.instances[i], prev.instances[size_t(match[i])], camera) < MOVER;
+        if (fits * 2 < vp_list[v].size()) continue;
+        borrowed[v] = 1;
+    }
+    thread_local std::vector<uint32_t> wrong;
+    wrong.clear();
+    for (uint32_t i = 0; i < cur.instances.size(); i++) {
+        const SceneInstance& c = cur.instances[i];
+        if (match[i] < 0 || c.viewport >= cur.viewports.size() || !borrowed[c.viewport]) continue;
+        if (moved(c, prev.instances[size_t(match[i])], camera) < MOVER) continue;
+        taken[size_t(match[i])] = 0;
+        match[i] = -1; spin[i] = 0;
+        wrong.push_back(i);
+    }
+    for (uint32_t i : wrong) {   // paired again, by the world's place this time
+        const SceneInstance& c = cur.instances[i];
+        float best = MOVER;
+        for (uint32_t j = 0; j < prev.instances.size(); j++) {
+            if (taken[j] || prev.instances[j].key != c.key) continue;
+            const float e = moved(c, prev.instances[j], camera);
+            if (e < best) { best = e; match[i] = int32_t(j); }
+        }
+        if (match[i] < 0) continue;
+        taken[size_t(match[i])] = 1;
+        const int jump = jumped(prev.instances[size_t(match[i])].m, c.m);
+        if (jump == 2) match[i] = -1;
+        else spin[i] = jump == 1;
+    }
+    if (print_slide && !wrong.empty()) {
+        size_t again = 0;
+        for (uint32_t i : wrong) again += match[i] >= 0;
+        fprintf(stderr, "smooth: %zu movers paired wrong, %zu paired again\n", wrong.size(), again);
+    }
+    // the motion of the nearest mover that only moved (a wheel turns too)
+    auto beside = [&](const SceneInstance& c) {
+        int32_t best = camera;
+        float bd = INFINITY;
+        for (uint32_t i : vp_list[c.viewport]) {
+            if (match[i] < 0 || spin[i]) continue;
+            const float* q = cur.instances[i].m[3];
+            const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
+            if (d >= bd) continue;
+            float inv[4][3], b[4][3], turn = 0;
+            if (!affine_inverse(cur.instances[i].m, inv)) continue;
+            affine_mul(inv, prev.instances[size_t(match[i])].m, b);
+            for (int k = 0; k < 9; k++) turn = std::max(turn, std::fabs(b[k / 3][k % 3] - back[size_t(camera)][size_t(k)]));
+            if (turn > 0.02f) continue;
+            std::memcpy(back[i].data(), b, sizeof b);   // (paired again since: its new one)
+            bd = d; best = int32_t(i);
+        }
+        return best;
+    };
     size_t unpaired = 0;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
@@ -1440,8 +1523,33 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.scroll_fog = cur.scroll_fog;
     out.mirror = cur.mirror;
     out.water = cur.water;
+    out.shadow = cur.shadow;   // (its matrix goes between below, unless the camera cut)
     if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
         out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
+    if (cur.shadow.on && prev.shadow.on) {
+        // cut: a viewport of casters stays as cur (as its models do, below)
+        bool cut = false;
+        for (const SceneInstance& c : cur.instances)
+            cut = cut || (c.caster && c.viewport < cur.viewports.size() && vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]);
+        if (!cut)   // each foot between its two places, as its caster
+            for (SceneShadow::Foot& f : out.shadow.feet) {
+                const SceneShadow::Foot* from = nullptr;
+                float bd = 4.0f * 4.0f;
+                for (const SceneShadow::Foot& p : prev.shadow.feet) {
+                    const float x = p.at[0] - f.at[0], y = p.at[1] - f.at[1], z = p.at[2] - f.at[2], d = x * x + y * y + z * z;
+                    if (d < bd) { bd = d; from = &p; }
+                }
+                if (!from) continue;
+                for (int j = 0; j < 3; j++) {
+                    f.at[j] = from->at[j] + (f.at[j] - from->at[j]) * t;
+                    f.side[j] = from->side[j] + (f.side[j] - from->side[j]) * t;
+                    f.along[j] = from->along[j] + (f.along[j] - from->along[j]) * t;
+                }
+            }
+        if (!cut)
+            for (int a = 0; a < 4; a++)
+                for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;
+    }
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
@@ -1452,6 +1560,11 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         else if (vp_back[c.viewport] >= 0 && !no_place) {   // new or jumped (debug: M3_SMOOTH_NO_PLACE draws them as cur): where the camera's motion puts it
             float k[4][3];
             std::memcpy(k, back[size_t(vp_back[c.viewport])].data(), sizeof k);
+            affine_mul(c.m, k, pm);
+            placed++;
+        } else if (borrowed[c.viewport] && !no_place) {   // a car come into the list, or of another level of detail: as its neighbour moved
+            float k[4][3];
+            std::memcpy(k, back[size_t(beside(c))].data(), sizeof k);
             affine_mul(c.m, k, pm);
             placed++;
         } else continue;

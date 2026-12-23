@@ -13,7 +13,7 @@ draw get a `SceneDraw`); the HUD's layout through `WideLayout`
 `VkRenderer::set_layout`). Cab603's are `RaceExtras` and `HudSpread`
 (Cab603's TECHNICAL 11, 12, 18 "step 3a"-"step 4"); a game's walks of its
 own (a light bake) use `walk_node`.
-Files: `water.cpp` (Scene::water: the water pass, TECHNICAL 5e), `bloom.cpp` (Settings > Bloom: the glow chain), `vk_passes.cpp` (the
+Files: `water.cpp` (Scene::water: the water pass, TECHNICAL 5e), `bloom.cpp` (Settings > Bloom: the glow chain), `scale.cpp` (Settings > 3D resolution, TECHNICAL 5i: the world's targets are `w3` x `h3`, not the output's; the HUD's 3D, priority 3, after them at full size), `ao.cpp` (Settings > Ambient occlusion, TECHNICAL 5j: at "opaque done"; its mask is the glow target's g), `shadow.cpp` (`Scene::shadow`, TECHNICAL 5k: a game's casters from the sun, read in `model.frag`), `hdr.cpp` (Settings > HDR, TECHNICAL 5m: `color_fmt()` 16-bit, never past white: HUD, layers, menus; a new shader holds its alpha to 1), `vk_passes.cpp` (the
 Vulkan 1.1 path: render passes in place of dynamic rendering; TECHNICAL 17).
 
 The headless tool is `app::headless` (`src/core/tools/headless.cpp`); a
@@ -40,4 +40,10 @@ Every other command and `M3_*` debug switch: Cab603's skill `video-debug`.
 - Vulkan is not linked: every `vk*` is volk's pointer, loaded in
   `VkRenderer::init` (or from `use_loader`'s custom driver). Look a function
   up through our `vkGetInstanceProcAddr`, never SDL's (TECHNICAL 17 "volk").
+- A new per-viewport number: `ViewData` (a uniform buffer), not the push
+  constants. An effect that reads the depth goes at "opaque done"
+  (`mark_opaque_done`, `pass_break`), its time in a `GpuMark` (TECHNICAL 5h).
+- Two frames are in work (TECHNICAL 5l): a buffer the CPU writes each picture goes in
+  `VkRenderer::Frame`; before a shared image is freed or a set rewritten, `wait_all`.
+  Check with `VK_LAYER_VALIDATE_SYNC=1` and overlapping draws (`M3_DRAW_REPEAT=4 M3_DRAW_NO_READ=1`).
 - Never `getenv` in per-frame / per-polygon paths (slow on Windows): read once.

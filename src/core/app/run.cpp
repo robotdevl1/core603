@@ -219,6 +219,7 @@ int run(GameModule& module, int argc, char** argv) {
     const std::string settings_path = save + "/settings.ini";
     ui::GameLines* opts = module.lines();   // the game's own lines in settings.ini
     settings.load(settings_path, opts);
+    if (!module.program_text().engine_help.empty()) settings.first_engine_volume();
     if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one
@@ -277,6 +278,8 @@ int run(GameModule& module, int argc, char** argv) {
     // sharp at the screen's pixels (Android's 720 lines: the game font stretched
     // 1.5x was uneven). The menus are laid out at the window's size always
     // (UiFrame::width: placed right on a smaller picture too)
+    static const bool hdr_test = getenv("M3_HDR") && atoi(getenv("M3_HDR"));   // debug: on a plain screen too
+    auto screen_hdr = [&] { return hdr_test || window.screen_hdr(); };
     int ow = pw, oh = ph;
     bool out_menu = true;   // the output at the window's size for a menu
     auto set_output = [&](int w, int h) {
@@ -294,6 +297,9 @@ int run(GameModule& module, int argc, char** argv) {
         rs.texture_filter = settings.texture_filter;
         rs.msaa = settings.msaa;
         rs.bloom = settings.bloom;
+        rs.ao = settings.ao;
+        rs.hdr = settings.hdr && screen_hdr(); rs.hdr_white = settings.hdr_white;
+        rs.scale_3d = float(settings.scale_3d) / 100.0f;
         rs.game_layout = true;   // the game's WideLayout (set at init)
         gpu.set_output(rs);
     };
@@ -573,6 +579,7 @@ int run(GameModule& module, int argc, char** argv) {
                 if (canvas.game_font_ok() || std::find(mk.begin(), mk.end(), fe.game) == mk.end()) fe.show_prepare(true);
                 else { fe.roms.making = prep.title(fe.game); fe.roms.making_progress = fe.prep.menus_progress; fe.roms.status.clear(); }
             }
+            fe.hdr_offered = gpu.hdr_rows() && screen_hdr();
             switch (fe.update(dt, in)) {
             case ui::Request::RomsChoose: roms_choose(); break;
             case ui::Request::RomsLook: roms_start(); break;
@@ -736,6 +743,7 @@ int run(GameModule& module, int argc, char** argv) {
     // the music and effects volumes (the master one is the stream's gain)
     auto apply_mix = [&]() {
         board.sfx_volume = float(settings.sfx_volume) / 100.0f;
+        board.engine_volume = settings.engine_volume < 0 ? -1.0f : float(settings.engine_volume) / 100.0f;
         board.dsb.volume = float(settings.music_volume) / 100.0f;
         board.dsbz.volume = board.dsb.volume;
     };
@@ -1038,8 +1046,8 @@ int run(GameModule& module, int argc, char** argv) {
             fprintf(f, "state dump %s; the program built %s %s\n", ui::StateDump::stamp().c_str(), __DATE__, __TIME__);
             fprintf(f, "set %s, window mode %d (0 menu 1 game 2 paused 3 courses), %.1f s since start, board frame %llu, %llu frames run, %llu pictures\n",
                     cur_set.c_str(), int(mode), clock_s(), (unsigned long long)g_frame.load(), (unsigned long long)frames_run.load(), (unsigned long long)presents);
-            fprintf(f, "GPU %s; window %dx%d (%dx%d pixels), drawn %dx%d, msaa %d, bloom %d, widescreen %d, fullscreen %d, smoothing %d, unthrottled %d\n",
-                    gpu.device_name.c_str(), ww, wh, pw2, ph2, o.width, o.height, o.msaa, int(o.bloom), int(o.widescreen),
+            fprintf(f, "GPU %s; window %dx%d (%dx%d pixels), drawn %dx%d, the 3D %dx%d, msaa %d, bloom %d, ambient occlusion %d, HDR %d (offered %d, shown %d, white %d), widescreen %d, fullscreen %d, smoothing %d, unthrottled %d\n",
+                    gpu.device_name.c_str(), ww, wh, pw2, ph2, o.width, o.height, gpu.width_3d(), gpu.height_3d(), o.msaa, int(o.bloom), o.ao, int(o.hdr), int(gpu.hdr_offered), int(gpu.hdr_now()), o.hdr_white, int(o.widescreen),
                     int(settings.fullscreen), int(settings.smooth), int(unthrottled));
             fprintf(f, "time so far: game thread board %.1f s, scene %.1f s; picture thread tile layers %.1f s, renderer %.1f s; dropped for running slow %.1f s, frames late %llu\n",
                     t_board, t_scene, t_tiles, t_gpu, dropped_s, (unsigned long long)behind_frames);
@@ -1200,6 +1208,10 @@ int run(GameModule& module, int argc, char** argv) {
                 gpu.resize_swapchain(pw, ph);
                 set_output(pw, ph);
                 layout();
+                break;
+            case SDL_EVENT_WINDOW_HDR_STATE_CHANGED:   // the screen's HDR mode switched
+                gpu.resize_swapchain(pw, ph);
+                set_output(pw, ph);
                 break;
             case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
                 settings.fullscreen = e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
@@ -1432,6 +1444,7 @@ int run(GameModule& module, int argc, char** argv) {
                     if (!fe.prep.done && fe.on_roms()) fe.show_prepare(false);
                 }
             }
+            fe.hdr_offered = gpu.hdr_rows() && screen_hdr();
             ui::Request rq = fe.update(dt, in);
             if (arcade_restart && !fe.on_arcade_screen()) { arcade_restart = false; if (!played) restart = true; }
             switch (rq) {
@@ -1526,6 +1539,7 @@ int run(GameModule& module, int argc, char** argv) {
         }
 
         // ---- the game: the newest finished frame; none new: nothing to draw yet
+        gpu.wait_ready();   // (before the frame and the smoothing's moment are chosen: the picture is that much newer)
         bool fresh = false;
         {
             std::lock_guard<std::mutex> l(slot_mutex);

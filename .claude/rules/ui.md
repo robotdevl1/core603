@@ -39,6 +39,7 @@ After `Canvas::set_logo` / `set_pictures` / `set_title` / `set_game_font`, call 
 (the atlas is packed again; the scale is kept).
 Main menu: logo top right, list on the left from y 180 (9 rows fit at 16:9, ~2 more would).
 Pages opened from it show tabs (L1 / R1, Q / E): a new page goes in `FrontEnd::pages`.
+A new Settings row that costs the GPU goes in `Settings::QUALITIES` too (a game's: its `GameRows::set_quality`; docs/TECHNICAL 5o).
 
 The arcade look's pieces (`data/<set>/font.png`, `title.scene`; their frames, font place and
 crop: the game's registered `ui::ArcadeLook`, `arcade_look.h`) are made by the logo's job;

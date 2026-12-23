@@ -13,7 +13,7 @@ layout(location = 7) in vec2 probe;    // the sun's and ambient's scales (light 
 layout(location = 8) in uint lights;   // the viewport's point lights that reach this polygon (bits)
 // proj: sx, sy, near, x shift; fog: rgb, ambient; fogp: density, start, the
 // sun's ambient, lighting (0 arcade, 1 enhanced); sun: direction, intensity
-layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 spot; vec4 spotc; vec4 lights; } pc;
+layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec4 opt; vec4 lights; } pc;
 layout(location = 0) out vec2 o_uv;
 layout(location = 1) out float o_shade;
 layout(location = 2) flat out vec4 o_color;

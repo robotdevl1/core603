@@ -555,8 +555,11 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   times faster on the board: not modelled, so clears are too slow with it on.
 - The wait moves the CPU's clock inside the device write (`Cpu::tick`), exact
   with translated code because a block ends at every device access.
-- **Off by default**: Cab603's games are as before. Supermodel's notes say Scud
-  Race's broken palettes and its "corrupted frames" need it: worth a try there.
+- **Off by default**, and off in Cab603. Tried with Scud Race Plus (2026-12-23):
+  its settled screens are the same either way, and with slow writes each change
+  of screen shows a corrupted frame or two and a few black ones. Supermodel's
+  notes say the real board shows those frames, so this is a choice of faithful
+  or clean, not a fault mended (Cab603's TECHNICAL 14).
 - Found with Emergency Call Ambulance, which loads the next still picture
   into the buffer on the screen a frame before the map changes: with free
   writes the whole picture was spoilt for a frame, with slow ones the map
@@ -863,6 +866,24 @@ yet (stage 7).
   rear window shows less glare (only its nearest layer-0 glass kept),
   sparks. Not checked: the 780M PC.
 
+#### Translucency layers: layer 0's glass
+
+- **Layer 0's glass counts whole** (2026-12-22; Emergency Call Ambulance, the
+  first case's opening, frames ~1285-1335 and 1540-1550: the street behind
+  the car's far windows was dark and murky). `M3_PICK` at 195,135 of frame
+  1550: two panes of one model (tex0 0x00004b28, flags 0x13007031, own
+  alpha 0x9f = 0.62, no texture alpha, both layer 0) at 4.6 and 32.1. The
+  0.75 rule above let the near pane count for nothing in the depth pass, so
+  both were blended. The board keeps the nearest (Supermodel's picture: clear).
+- **Now** (`model.frag`): the 0.75 threshold is only for polygons that use
+  their texture's alpha (flags bits 0 and 6: the fire and spray it was made
+  for); one see-through by its own colour alone writes depth at any alpha
+  from 1/32. It also evens out a flat shadow made of overlapping pieces.
+- **Checked**: the tests; Cab603's regress: six races under its limit, RAM the
+  same in all; exactness ok. `scudplus` is over it (0.23% at 4200) and **wants a new
+  recording** (`regress.sh --accept scudplus` at Cab603's bump): the yellow
+  car's far window no longer shows as a white wedge through its windscreen.
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread
@@ -1019,6 +1040,25 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
   (debug) draws them as before. Not seen in the window (smoothing is off
   with `--unthrottled`); the maintainer checks on the 780M PC.
 
+#### Smoothing: far cars warped
+
+- **Seen** (2026-12-22, the maintainer on the SER8): cars in a distant corner vanish for a
+  moment or warp forwards. Two things. **The game's own**: in Daytona 2 cars past ~120 units
+  leave the display list for 1-14 frames and come back (13 times in one PE race of 1600
+  frames, 5 in BotE; nothing drawn within 4 units of the car's place in RAM, which moves on
+  smoothly); left alone. **Ours**: the 12-unit unpairing limit needs the
+  viewport's camera motion, told by its still scenery; the cars' viewports hold none, so
+  **their pairs were never checked**. Far cars share models (in 1346 of 2291 pictures two did):
+  as one left or came back, the other was paired with its place and drawn 7-33 units off for a refresh.
+- **Now**: a priority-0 viewport without still scenery borrows the fullest one's camera
+  motion, if by it at least half its pairs moved under 4 units (a car at 310 km/h moves 1.5).
+  Pairs over 4 are paired again by the place in the world, or left unpaired; what has no pair
+  there (a car come back, another level of detail) moves as its nearest neighbour that did not turn.
+  `M3_SMOOTH_NO_BORROW=1` (debug): as before.
+- **Checked**: PE, 1300 in-between pictures: 67,158 pairs of car models, all 1-2 units (before: up
+  to 33); 54 pictures differ. The flagman on the gantry (4139) no longer jumps out from behind his flag.
+  Cost: none measured (1.77 ms against 1.76, laptop).
+
 #### Smoothing: the player car's wheels swapped
 
 - **Smoothing: the player car's wheels swapped** (2026-12-14; the
@@ -1095,13 +1135,26 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   0) to the power 8/16/32/64 times 1.6/1.6/2.4/3.2 by shininess;
   flat: the sun reflected about the face, its z (towards the eye); times
   the coefficient and the sun's intensity, added to the colour (on
-  translucent polygons it raises the alpha too: glass shows the shine).
+  polygons see-through by their own colour it raises the alpha too: glass
+  shows the shine; see "The highlight on a clear texture").
   Flags bits 15-25 in `SceneVertex` (specular, shininess, coefficient,
   lit by the sun, smooth). The diffuse light keeps our clamps (N.L >= 0;
   light at most 1). Seen: the cars' roofs, sides and headlights and the
   windscreens catch the sun (car select, rolling start, race, attract);
   track and scenery unchanged (no specular asked). Not compared with the
   real cabinet.
+
+#### The highlight on a clear texture
+
+- **The highlight on a clear texture** (2026-12-22). A game's words, white
+  cards in format 7 (4444) with alpha 0 round the letters, stood in white
+  boxes. The cards ask for the highlight and are flat, so it is even over the
+  whole card, and `model.frag` let it raise every translucent pixel's alpha.
+  Now, as Supermodel reads the board (read only): a pixel clear by its texture
+  (alpha under 1/32) is dropped before the highlight is added, and the
+  highlight raises the alpha only on a polygon see-through by its own colour
+  (glass), not by its texture's alpha alone; its light is still added to the
+  colour. Arcade lighting has no highlight, so no boxes there before either.
 
 #### Textures: Smooth
 
@@ -1178,7 +1231,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
 #### Bloom
 
 - **Bloom** (lighting 4a, 2026-12-07; `src/core/video/bloom.cpp`,
-  `shaders/bloom.*`; Settings > Bloom, **on by default** (the maintainer, after a look on the 780M PC); headless
+  `shaders/bloom.*`; Settings > Bloom, **off by default** since 2026-12-22 (the maintainer; on from 2026-12-07 till then; a saved `bloom = 1` stays on); headless
   `--bloom`): a glow round the brightest things. `model.frag` writes a
   glow mask as a second colour output (R8 `glow`, `glow_ms` resolved into
   it with MSAA; alpha the polygon's own, so translucent polygons blend
@@ -1209,7 +1262,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   MSAA 1 too: the second write per fragment over the hall's overdraw, not
   the multisampled memory), the split pass + chain + composite ~2 ms (a
   half-size chain and a 9-tap full-size composite were 1.4 ms more). Over
-  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default. Debug: `M3_BLOOM_STRENGTH=K`,
+  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default until 2026-12-22 (`ui::Settings`; `RenderSettings::bloom`, the headless tool's, stays on). Debug: `M3_BLOOM_STRENGTH=K`,
   `M3_BLOOM_SELF=0.75`, `M3_BLOOM_LIT=0.05` (model.frag's push `lights.z/w`).
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
@@ -1235,8 +1288,8 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   the lake in the vertices' `probe`, and may flag opaque polygons
   `WATER_UNDER` (bit 31): under the water, not part of the reflection. The
   first opaque vertex of a viewport decides for the viewport's pipeline, so
-  flag whole viewports. One viewport a frame may hold water (one buffer).
-- `VkRenderer::draw` ends the 3D's pass before the water, copies the resolved
+  flag whole viewports. One viewport a frame may hold water (one buffer a frame in work: 5l).
+- `VkRenderer::draw` ends the 3D's pass before the water (`pass_break`, 5h), copies the resolved
   picture, makes the depth a read-only texture that is still tested against,
   draws the water without blending, and takes the pass up again. Targets are
   stored between the passes only in a frame that has water.
@@ -1303,6 +1356,414 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   such a hole on an eighth of its lines. The area cards are as before; so are 53
   wide pictures of Cab603 (attract to race, the colour offsets off).
   `M3_PRINT_SIDES=1` prints the numbers.
+
+### 5h. The renderer's groundwork for effects (2026-12-22; `VkRenderer::draw`)
+
+#### Numbers beyond the push constants
+
+- The model shaders' push constants were full (128 bytes, the least Vulkan
+  promises). A uniform buffer stands beside them: set 0, binding 3, one
+  `ViewData` a viewport (`model.frag`'s `View`), reached by a dynamic offset,
+  written as the viewport is drawn (one buffer a frame in work: 5l).
+- The spotlight's 10 numbers moved there; the push constants are 96 bytes
+  (`MODEL_PC_BYTES`). A new per-viewport number goes into `ViewData`.
+- Every bind of the set needs the offset (`view_at`; `view0` for the layers).
+
+#### The 3D's pass in parts
+
+- `pass_break(read_depth, copy)` in `draw` ends the 3D's pass and takes it up
+  again, the depth a read-only texture or an attachment to write; `copy` is
+  the water's (5e). The targets are stored only in a frame that breaks.
+- **"Opaque done"** (`mark_opaque_done`): the first priority's opaque polygons
+  of every viewport drawn, nothing translucent yet. Nothing is drawn there yet.
+- `M3_SPLIT_3D=1` (debug): the pass is broken there all the same (depth
+  readable, then back). It must change no byte of the picture.
+- **The resolve was the break's cost.** At 4x MSAA with bloom each part
+  averaged both multisampled targets at its end, and two breaks cost
+  3.2-3.5 ms (HD 620, 1920x1080 wide, three race frames). Averaged only by
+  the parts that need it (the last, and the one before the water's copy): the
+  split is within 0.2 ms of the unbroken pass, on both Vulkan paths. So an
+  effect that reads the picture so far, not only the depth, pays for a resolve.
+
+#### The GPU's time by pass
+
+- `M3_LOG_GPU_TIME=1` gives, beside the whole, each part's: uploads (and the
+  menus' background), opaque, the rest of the 3D, bloom, HUD and menus
+  (`GpuMark`, `gt_mark`: a new pass gets its own). A window's second line
+  every 5 s; `draw: by pass:` with `M3_DRAW_REPEAT`.
+- On a tile-based GPU (phones) the marks inside one pass are not to be
+  trusted: the driver may put them at the pass's end.
+- The same machine and size, defaults (4x MSAA, smooth, bloom), ms:
+
+  | Frame | Uploads | Opaque | Rest of the 3D | Bloom | HUD, menus | Whole |
+  |---|---|---|---|---|---|---|
+  | Daytona 2 PE, BEGINNER | 0.51 | 14.7 | 4.6 | 2.6 | 0.45 | 22.8 |
+  | Battle on the Edge, BEGINNER | 0.51 | 16.5 | 6.5 | 2.9 | 0.45 | 26.8 |
+  | a Scud MEDIUM pack | 0.51 | 12.8 | 9.0 | 2.7 | 0.45 | 25.5 |
+
+  The opaque polygons are half to two thirds. The groundwork itself costs
+  nothing (within 1% of the build before).
+
+### 5i. The 3D's own resolution (2026-12-22; `video/scale.cpp`, `shaders/scale.frag`, `VkRenderer::draw`)
+
+Settings > 3D resolution (`scale_3d` in settings.ini, percent: 50, 67, 75, 85,
+100, 125, 150, 200; `RenderSettings::scale_3d`; `M3_SCALE_3D=P`, debug). 100, the
+default, draws exactly as before (none of this exists then). "Resolution"
+(`render_height`) is the whole picture's lines; this is the 3D's within it.
+
+#### What is drawn where
+
+- **The world** (the layer below, priorities 0-2, the glow mask, the depth, the
+  water's copy) into `color_3d`, `w3` x `h3`. `size_3d` holds it to what the GPU's
+  images may be and, above 100%, to a quarter of its largest memory heap.
+- **Brought to the output's size** by `scale.frag`, bloom's glow added in the
+  same step: enlarged by Catmull-Rom in 5 bilinear taps held between the
+  taps' least and most (no bright lines beside edges); reduced by 4 bilinear taps
+  over the output pixel's area (at 200% the mean of its 2x2 pixels).
+- **The HUD's 3D** (priority 3: dials, the course map) after it at the output's
+  size, with the player's anti-aliasing. The HUD's viewports are often the whole
+  screen with a dial in a corner, so each one's box is measured from its
+  polygons (`covered`), boxes that touch are joined, and each lot is a pass over
+  its own box: the enlarged picture again, multisampled, then the polygons.
+  `M3_PRINT_HUD_LOTS=1` prints them. Judged by the viewport's size alone, the
+  map stayed in the world's pass and was jagged at 50%.
+- **The layer above and the menus** last, at the output's size, one sample.
+- With no polygon below the HUD (a screen of tiles) the layer below is drawn
+  straight at the output's size. With some, it has the 3D's resolution.
+- Bloom's levels keep the output's size, so the glow is as wide on the
+  screen at every resolution. The HUD's 3D takes no glow when scaled.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's ms, one
+race frame each (a noisier laptop than 5h's: compare within the table):
+
+| 3D | PE BEGINNER | BotE BEGINNER | of it "3D to full size" |
+|---|---|---|---|
+| 100% | 27.0 | 25.6 | 0 |
+| 67% | 16.9 | 18.5 | 3.4, 4.5 |
+| 50% | 13.1 | 14.3 | 4.5, 4.5 (before the last saving below) |
+
+- The way back to full size costs about 3.5-4.5 ms here, so 85% gains little (24.6
+  and 24.5 ms, measured with the first filter); 67% and 50% are the useful ones.
+- About 1.9 ms of it is there without MSAA (PE, 67%: 12.2 ms in all against 20.2).
+- BotE's leaves are drawn at the HUD's priority all over the screen: its box
+  is the whole picture.
+- A new layout (UNDEFINED) for the HUD's targets once a picture, not once a lot:
+  0.9 ms less in PE.
+- 150%: 55 and 52 ms. Not measured on the SER8 or a phone.
+
+#### Checked
+
+100% byte-equal to the build before: PE and BotE with and without MSAA and bloom,
+both Vulkan paths, and four Get Bass pictures (its water too). 50, 125, 200%: the
+two paths equal to the byte, the validation layer silent. A Scud capture drawn
+with Daytona's ROMs is not the same from run to run (the old build neither): not
+used.
+
+### 5j. Ambient occlusion (2026-12-22; `video/ao.cpp`, `shaders/ao.frag`, `VkRenderer::draw`)
+
+Settings > Ambient occlusion: Off (the default), Low, Medium, High (`ambient_occlusion`
+in settings.ini, 0-3; `RenderSettings::ao`; `M3_AO=N`, debug). Off, nothing of it
+exists and the picture is the old one to the byte. On a GPU that cannot read
+multisampled targets of the player's sample count it stays off.
+
+#### How it is drawn
+
+- At "opaque done" (5h): the first priority's opaque polygons are drawn, nothing
+  translucent yet. So glass, smoke, lane lines, painted shadows and decals that
+  are translucent lie over it untouched; the HUD never gets any.
+- Four passes of `ao.frag` over one triangle: the depth as distance (one sample);
+  the occlusion; its noise averaged over 4x4 pixels (not over edges); multiplied
+  onto the picture, multisampled as it is. Fragment shaders, so both Vulkan paths.
+- The occlusion is horizon-based (Jimenez and others, 2016; our own GLSL): the
+  highest thing to each side along a few lines through the pixel, and the light
+  between. The normal comes from the depth.
+
+  | Level | Size | Lines | Steps each way |
+  |---|---|---|---|
+  | Low | half | 2 | 3 |
+  | Medium | half | 3 | 4 |
+  | High | full | 2 | 4 |
+
+- Radius 2.5 units (`AO_RADIUS`; tuned on Daytona 2, another game's world may have another
+  scale), at most a tenth of the picture's height; power 2 (`AO_POWER`).
+  Under 4 pixels of radius it fades out.
+- **The mask**: the glow target gets a second channel while it is on (`glow_fmt`,
+  R8 to R8G8): 1 for lit polygons, 0 for self-lit ones (flag 28 clear), less in
+  fog by the polygon's own fog. So the glow target is drawn with bloom off too.
+- One projection for the pass: the full-width viewport of the first priority
+  with the most opaque polygons (Daytona 2's race viewports share one).
+
+#### Faults met, and their cures
+
+- **The whole road a few percent grey**, two causes. The steps are rounded to
+  pixels, so a sample of the same plane stood a little over the horizon: what
+  hardly rises over the surface's plane does not count. And each pixel's few
+  lines were held to 1 before they were averaged: now divided by what the same
+  lines give with nothing in the way, so open ground is exactly 1.
+- **A halo round the cars' lettering** seen close: some decals are polygons a
+  little off the body. An occluder counts from 0.02 units off the surface
+  (`PROUD`), whole at 0.06; 0.04 lost the cars' own creases.
+- **Low cost 8 ms**, most of it not the occlusion: a blend over every sample of
+  every pixel, and 25 reads to average. Open pixels are now left out (`discard`) and
+  the averaging is 8 gathers.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's ms, the
+"ambient occlusion" pass alone (`M3_LOG_GPU_TIME`):
+
+| Level | PE BEGINNER | BotE BEGINNER | Scud MEDIUM pack | PE, 3D at 67% |
+|---|---|---|---|---|
+| Low | 6.2 | 6.6 | 6.8 | 2.6 |
+| Medium | 8.1 | 9.4 | 9.4 | 3.5 |
+| High | 18.0 | 19.9 | 19.7 | 7.1 |
+
+The whole picture without it: 23.8, 27.9, 27.0 ms. Not measured on the SER8 or a phone.
+
+#### Checked
+
+Off byte-equal to the build before (PE and BotE, both Vulkan paths). On: the two
+paths equal to the byte (4x MSAA; 67%; no MSAA and no bloom), the validation layer
+silent but for the known unused glow output. Looked at: PE BEGINNER and EXPERT, BotE
+BEGINNER and EXPERT, a Scud pack plain and mirrored, three of PE's views, the car
+select (nothing is drawn there). `M3_AO_SHOW=1` draws the occlusion alone;
+`M3_AO_RADIUS`, `M3_AO_POWER` try others. Known weak spot: fences (thin things
+from the depth alone) shade themselves a little.
+
+### 5k. Live shadows (2026-12-22; `video/shadow.cpp`, `shaders/shadow.vert`, `model.frag` `sun_shadow`)
+
+A game may have some of its models (its cars) cast a shadow from the sun on the
+lit polygons round them. In `SceneExtras::built` it fills `Scene::shadow`
+(`SceneShadow`: level 1 or 2, the sun and the world -> view matrix, strength,
+range) and marks the casters (`Scene::mark_caster`: `SceneInstance::caster`, vertex flag
+7). No game asks: `SHADOW`, a constant of `model.frag`, is 0, a map of one texel
+stands in the descriptor, and the picture is the old one to the byte.
+
+#### How it is drawn
+
+- **The map**: the casters' opaque polygons once more, depth only, before the 3D's
+  pass (`draw_shadow_map`); 2048 texels wide at level 1, 4096 at 2. Polygons are
+  taken as solid (no alpha test), glass casts nothing.
+- **Read as each polygon is drawn** (not at "opaque done" as 5j): so edges are
+  right under MSAA, translucent lane lines take the shadow with the road, and the 3D's
+  pass is not broken. The light and the highlight are multiplied, before the fog.
+- **Its place** (`fit_shadow`): round this picture's casters, at least 24 units
+  wide, in steps of a quarter. Its axes are the world's and its texels stay on a grid from the
+  world's origin, so that a still car's edge should not crawl as the camera moves.
+- **The filter**: every texel within 3 (level 2: 4) weighed by a tent, by
+  `textureGather`. No compare sampler, no noise. A caster more than 5-8 units above a
+  place does not shade it (a bridge over this road).
+- **A soft patch under each caster** (2026-12-22, `contact_shadow`; the maintainer: the cars still
+  looked a little lifted). The sun's shadow is one grey all over, but a real car's is darkest
+  where it nearly touches the road. A game lists where its casters stand (`SceneShadow::feet`: place,
+  axes, half its size; the nearest 10 drawn) and how dark (`contact`): over the foot, gone
+  0.35 units outside it and as the caster rises 1.2; whatever the sun. `scene_between` moves the feet as
+  the casters. `M3_SHADOW_CONTACT=C` (0: none). Tried first and dropped: the map keeping the *lowest*
+  surface, darker the nearer it is: car models have no floor, so a dark rim round a paler hollow.
+- **Not shaded**: casters themselves, self-lit polygons (but level ones, below), faces turned from the sun,
+  viewports that are not full width or are the HUD's. Less where the vertices'
+  baked sun (`probe`) is low, to 0.4 of it.
+- **A strength, not the sun's term**: with the ambient at 0.92 on Daytona's ovals
+  the sun's term alone would make a shadow 8% dark, and 90% in a tunnel.
+- Smooth motion: `scene_between` puts the matrix between the two pictures', as the models'.
+- The level is kept when a scene asks for none (the pipelines are not made again);
+  its viewports then have strength 0.
+
+#### Its cost
+
+HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:
+
+| Level | PE BEGINNER | BotE BEGINNER |
+|---|---|---|
+| none | 25.4 | 30.4 |
+| 1 | 27.3 | 31.1 |
+| 2 | 26.8 | 31.7 |
+
+- One run each, so 1 and 2 differ by less than the noise. The map itself is
+  0.2 ms at level 1, 0.7 at 2; the CPU's part grows by 0.4-0.6 ms.
+- **The filter over empty road was nearly all of the first version's cost** (7 ms at level
+  1, 15 at 2, in PE). `fit_shadow` marks a 64 x 64 grid of where casters
+  are (each triangle's box, wider by the filter's reach), and the shader looks there
+  first: the same picture to the byte in three frames.
+- The patch under each caster: +3 ms with every road pixel asking every foot, 0.5-0.8 ms with the feet
+  in the same grid (PE; frame 3980 the same to the byte; in 4040 the feet
+  take the map one size step up, so the shadows' edges change by up to 8 of 255).
+
+#### Checked
+
+Off byte-equal to the build before (PE and BotE frames). On: both Vulkan paths equal
+to the byte (three frames), the validation layer silent but for the known unused glow
+output. On the SER8 0.3-0.6 ms of GPU time (Cab603's TECHNICAL 5d); not measured on a phone; the edges' steadiness in motion not judged
+by eye in the window.
+`M3_PRINT_SHADOW_MAP=1` prints the map's fit; `M3_SHADOW_STRENGTH=S` tries a strength.
+
+#### Self-lit roads take shadows too (2026-12-22)
+
+Report: no live shadows on Scud's BEGINNER NIGHT. Its road is drawn self-lit (flags bit 28 off, a light of 2.198, normals as
+any road's), and `sun_shadow` left out all that is self-lit, meant for lamps and signs. Now a self-lit polygon takes one when it is
+solid and level with the casters' feet (within 45 degrees). Found with `M3_PICK`; seen in a race there.
+
+#### Paint on the road takes them (2026-12-22)
+
+Report: Daytona's START / FINISH line stays bright under the AI cars. The line is self-lit *and* see-through (`M3_PICK`: flags
+02007071), which the rule above left out for the sake of smoke and spray. Those are cards that face the eye, so a see-through self-lit
+polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
+is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
+
+### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
+
+#### What was slow
+
+`present` waited for draw's fence before it recorded its blit, and the next `draw`
+waited for the blit: the CPU's part of a picture and the GPU's added up. Now the CPU
+makes a picture while the GPU draws the one before.
+
+#### What there are two of
+
+- `Frame`: both command buffers and fences (draw's, the blit's), the acquire semaphore, the
+  buffers the CPU writes (staging, vertices, UI vertices, point lights, `ViewData`, the
+  water's) and the two descriptor sets that name them, its range of the timestamp queries.
+  `cmd` is the current frame's draw buffer. **A new buffer the CPU writes each picture goes in `Frame`.**
+- One of each stays: targets, sheets, layer images, atlas, title picture, the UI's sets. The
+  GPU writes them, in order: one full memory barrier at the start of draw's commands puts
+  all of the frame before ahead of this one. The barriers after it order only the frame itself.
+- Before one of those is freed, or a set rewritten that both frames' sets share: `wait_all`.
+  A set write for a shared image goes to both frames' sets.
+- Two submits a picture still: in one, the wait for the screen's image would hold up the uploads too.
+- `wait_ready` (the window's loop calls it before it takes the newest frame and the
+  smoothing's moment): the wait is over before what is shown is chosen. `draw` waits itself if not called.
+- `M3_FRAMES_IN_WORK=1`: the old way, for comparing in one build.
+
+#### Numbers
+
+HD 620 laptop, a window of 960x540, 4x MSAA, bloom, smooth motion, Cab603's PE race; 5 s means in the race:
+
+| | Pictures a second | GPU ms | Begun to done, ms |
+|---|---|---|---|
+| The build before | 41-44 | 6.9-9.6 | not measured |
+| One in work | 41-45 | 6.8-9.9 | 22-25 |
+| Two | 55-68 | 6.3-9.3 | 24-30 |
+| Ambient occlusion Medium, one | 37-39 | 7.7-11.6 | 26-27 |
+| The same, two | 48-55 | 7.5-11.7 | 28-30 |
+
+- **The delay**: "begun to done" (`M3_LOG_GPU_TIME`) runs from `wait_ready` to the end on the GPU, and only of
+  pictures the CPU had to wait for (with two, 4-57 in 5 s: a small sample, the slowest ones). So a few ms
+  more, not a whole picture. Where the screen paces the loop (the menus here) the wait is in the acquire, as before.
+- With two, the CPU's own part (the tile layers, ~7.5 ms here) is what is left of the limit on this laptop.
+
+#### Checked
+
+- Pictures against the build before, four draws overlapping, 640x360 wide, 16 cases (four frames: plain, ambient
+  occlusion, 1.1 path with 3D at 125%, live shadows) and three of Scud's MEDIUM: the same, but for up to ~7 pixels
+  in some, which **the build before differs by from itself** too (seen on PE frame 4200 and a BotE frame; not looked into).
+- The validation layer with its synchronization checks (`VK_LAYER_VALIDATE_SYNC=1`): silent but for the known
+  unused glow output, headless and in the window (F9, F11, pictures taken, and the filter, lighting, MSAA, output
+  size, 3D resolution and shadows changed in play). Without the barrier it reports
+  write-after-write hazards, so it does look across frames.
+- Not checked: the water pass with two frames (no game here uses it), a phone, a lost surface.
+
+### 5m. HDR output (2026-12-22; `video/hdr.cpp`, `shaders/hdr.frag`, Settings > HDR)
+
+#### What it is
+
+Lamps, flames, bright skies and the sun's glints brighter than the HUD's white, on a screen that takes HDR10.
+Off by default; off, nothing changed (formats, pictures).
+
+- `hdr_on`: the picture's targets are 16-bit floats (`color_fmt()`, all that were `COLOR_FMT`), so what goes past 1 is kept.
+- `sc_hdr`: the swapchain is 10-bit `HDR10_ST2084` (`VK_EXT_swapchain_colorspace`, asked for with a window), and `present`
+  draws `hdr.frag` in place of the blit: gamma 2.2 to linear, 1.0 = `hdr_white` nits (200), from there a soft
+  shoulder to 1000 nits by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
+  is sent where there is one. `hdr10_code` is the same sum on the CPU.
+- `present` compares `sc_hdr` with what is asked and makes the swapchain again; a plain picture made on the way (the
+  title's, `rs.hdr = false`) does not.
+
+#### What goes past white
+
+- Self-lit polygons, by bloom's own glow measure (`model.frag` `g`): times 1 + 0.35 g (`M3_HDR_BOOST`), before the fog.
+- Highlights, uncapped light and bloom's sum: what 8 bits cut off at 1 is simply kept. Nothing over 2.5 (`opt.w`).
+- The HUD's 3D (priority 3 and up) stops at 1 and is not raised (the dial and the map's arrow shone at first); the tile layers
+  and the menus stop at 1 too. Bloom's prefilter reads the picture held to 1: the glow as without HDR.
+- **White paint on a road is self-lit in these games**, no different from a lamp to us: at 0.6 the dome's chequered
+  line glared, so 0.35. Past white in five frames (PE twice, Scud's night and MEDIUM, the dome's line): 5-10%, the dome's 21%.
+- Alpha is held to 1 in the shader: a float target does not, and blending needs it.
+
+#### Who offers it
+
+A surface that lists HDR10 does not mean an HDR screen: this laptop's Wayland desktop lists it on a plain one and turns the
+picture back. `Window::screen_hdr` asks SDL on Wayland and Windows; on X11 (gamescope) SDL knows nothing, so the surface's word is taken.
+
+#### Checked
+
+- HDR off against the build before, 992x768, three set-ups (plain, 1.1 path, 3D at 67% with ambient occlusion): PE twice and one more
+  byte-equal. Two Scud frames drawn with PE's data differ from run to run, in both builds, among the same few pictures.
+- `M3_HDR=1 M3_HDR_BOOST=0` against 8 bits: a level or two (blending rounds no more), more only on highlights under glass.
+- `M3_HDR_CHECK=1`: the pass into a 10-bit image against `hdr10_code`: 1 code of 1023 apart at most, both Vulkan paths.
+- The validation layer with synchronization checks: only the known unused glow output. The HDR10 swapchain itself run in the window
+  here (`M3_HDR=1`, `hdr = 1`), on a plain screen: **not seen on an HDR screen yet**.
+- Cost on the HD 620 at 1080p, 4x MSAA, bloom: 27.5 to 30.1 ms (opaque +1.1, bloom +1.2), without the last pass. SER8 not timed.
+- Known limit: an anti-aliased edge against something far past white looks harder (the average is taken before the curve).
+
+### 5n. SMAA instead of multisampling: looked at, not built (2026-12-22)
+
+The question: a filter over the finished picture (SMAA: find the edges, weigh them,
+blend; three passes) in place of 4x MSAA. HD 620, 1920x1080 wide, smooth, bloom, no
+ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's ms, two passes:
+
+| MSAA | PE BEGINNER | BotE BEGINNER | Scud MEDIUM's pack |
+|---|---|---|---|
+| off | 21.0, 20.9 | 20.1, 20.2 | 13.5, 13.1 |
+| 2x | 26.3, 26.3 | 24.8, 24.9 | 17.2, 17.0 |
+| 4x | 28.2, 28.4 | 27.2, 27.2 | 18.5, 18.3 |
+
+- 4x costs 5-7.5 ms here, most of it already at 2x (3.7-5.4): the most SMAA could save, before its own cost.
+- One full-screen pass over the 3D costs 1.8-2.1 ms (5i's, `M3_SCALE_3D=99`, no MSAA). SMAA has three,
+  its last two mostly at edges: 3-5 ms is a **guess**, so a gain of 1-4 ms of 28.
+- On the SER8 (Radeon 780M, 1080p) 4x costs about 0.8 ms of 5.9: next to nothing to gain.
+- What it would lose, from pictures without MSAA beside 4x: fence posts, thin roof bars and
+  lines, far cars a few pixels wide are broken or missing in the one sample a filter would
+  get; 4x has them whole, and alpha to coverage smooths the fences. A filter cannot bring back what
+  was not drawn, and such things flicker as the car moves (reasoned, not measured).
+- **So no**: MSAA stays. A slow GPU gains far more from 3D resolution (5i: 67% takes 26 ms to 17-18), or MSAA off.
+- Not tried: SMAA's own picture and time; phones, where MSAA with bloom is dear (17) and the app starts with it off.
+
+### 5o. Settings' Quality, and Back to the title (2026-12-22; `ui/settings.*`, `ui/frontend.*`)
+
+- **Quality**, the first row of Settings' Display: Lowest, Low, Medium, High, Highest
+  (`Settings::QUALITIES`), each setting every row that costs the graphics card:
+
+  | | Lighting | Textures | MSAA | Resolution | Bloom | AO |
+  |---|---|---|---|---|---|---|
+  | Lowest | Arcade | Arcade | off | 540p | off | Off |
+  | Low | Enhanced | Arcade | off | 720p | off | Off |
+  | Medium | Enhanced | Smooth | 4x | Full | off | Off |
+  | High | Enhanced | Smooth | 4x | Full | off | Medium |
+  | Highest | Enhanced | Sharp | 8x | Full | off | High |
+
+  **3D resolution is in no level** (the maintainer, 2026-12-22): a level leaves it as it is, and it never makes a Custom. **Medium is the PC's default**, Low the phone's (`Settings()`).
+  A game adds its own rows through `GameRows::set_quality` / `quality_is`.
+- Left alone, as matters of taste or of the screen: Fullscreen, Widescreen, Picture width, Smooth motion,
+  HDR and its white, the frame rate, the menu colour.
+- **Custom** is shown when the rows fit no level. The level is not saved but read back from the rows, so
+  an older `settings.ini` keeps all it had. Stepping off Custom keeps it for the run
+  (`FrontEnd::custom`, `keep_quality`): it is one more step after Highest.
+- **Chosen, not measured, as whole levels**: from the costs in 5d-5n; High is near what a 780M held at 60
+  pictures a second (Cab603's TECHNICAL 5d); Highest was expected not to hold 60 there, but
+  the maintainer finds it fine on the 780M PC (2026-12-22).
+- **Bloom is off at every level** (the maintainer, 2026-12-22): turned on by hand, Quality reads Custom.
+- **The same levels on a phone** (the maintainer, 2026-12-22: a name means the same everywhere). A Pixel 3
+  (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3 (the last two with bloom, off there since);
+  an old phone, and it starts at Low.
+- **Back on the main menu** goes to the title (the logo and the picture move back, the music goes on);
+  Back on the title asks "Quit?" (`ask_quit`, on Cancel at first).
+  Fault met: on the way back the main menu's panel was still drawn, with `stack[0]` of an empty stack: a crash unless a page had
+  been opened before (the vector's old memory). `draw_arcade_menu` is for MAIN only there; a menu test should go title, menu, Back with nothing between. Quit in the menus quits at once, as before.
+- **A list that must not scroll** (PREPARE, the first start's ROMs) and is still too long with its rows
+  closed up: every label at the hints' size (`dense` in `draw_game_rows`). Cab603's PREPARE with nine jobs lost
+  its first rows before.
+- **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
+  (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 
@@ -1481,6 +1942,33 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   recording byte-equal with either map); Daytona 2 (Battle on the Edge)
   neither. Test: `core603_tests sample_bank`. By ear: better (the maintainer,
   2026-12-22).
+
+### The engine's own volume (2026-12-22; `Scsp::engine`, `SoundBoard::tag`, `BoardHooks::engine_samples`)
+
+- **Report** (the maintainer): the announcer and the team's radio too low,
+  the engine too loud. One Effects slider scaled them all.
+- **What a slot plays**: the 68000 copies every voice from the sample ROM
+  into 8 KB loops of the SCSPs' RAM and the slots are given out in turn, so
+  neither slot nor RAM address says what it is. `SoundBoard` remembers, for
+  each 512 bytes of the two RAMs, the sample ROM address last read before
+  they were written (`from1`, `from2`): a slot's ROM address is that of the
+  piece it is playing from.
+- **`M3_VOICE_LOG=S`** prints each key-on's voice: chip and slot, time,
+  length, ROM range, pitch range, loudness (a long voice every S seconds, 5).
+- **The gain**: a game gives its engine's places in the ROM
+  (`BoardHooks::engine_samples`, asked at load); a piece filled from one is
+  marked, and a slot playing a marked piece takes the engine's share, before
+  its direct and its effects-DSP sends. The louder of the two sliders scales
+  the board's whole output, the slots only the difference: with both equal
+  (or no places given) the sound is as before.
+- **Settings**: `engine_volume`, a slider "Engine" under Effects where the
+  game's `ProgramText::engine_help` is set. Without the line in
+  settings.ini (`Settings::first_engine_volume`) the engine is half the
+  effects, and effects still at the old default 80 become 100. Headless:
+  `--engine-volume N`.
+- **Checked** (PE, BEGINNER, music off, rms per 2 s): the engine alone is
+  silent up to the green flag, then 1430-2470; the rest alone 200-1420 in
+  the race. By ear: not yet (the maintainer).
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 

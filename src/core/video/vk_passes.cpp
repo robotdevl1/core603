@@ -108,7 +108,7 @@ void VkRenderer::begin_rendering(VkCommandBuffer cb, const VkRenderingInfo& ri) 
         k.fmt[i] = view_format(a.imageView);
         k.load[i] = a.loadOp; k.store[i] = a.storeOp; k.layout[i] = a.imageLayout;
         k.resolve_layout[i] = k.resolve ? a.resolveImageLayout : VK_IMAGE_LAYOUT_UNDEFINED;
-        if (k.resolve) k.samples = samples;   // only the main pass is multisampled
+        if (k.resolve || a.imageView == color_ms.view) k.samples = samples;   // only the main pass is multisampled (and what is drawn onto its picture)
         clears[n] = a.clearValue;
         views[n++] = a.imageView;
     }
@@ -119,13 +119,13 @@ void VkRenderer::begin_rendering(VkCommandBuffer cb, const VkRenderingInfo& ri) 
         const VkRenderingAttachmentInfo& d = *ri.pDepthAttachment;
         k.depth_fmt = DEPTH_FMT;
         k.load[2] = d.loadOp; k.store[2] = d.storeOp; k.layout[2] = d.imageLayout;
-        if (d.imageView == depth.view) k.samples = samples;
+        if (d.imageView == depth.view || d.imageView == hud_depth.view) k.samples = samples;
         clears[n] = d.clearValue;
         views[n++] = d.imageView;
     }
     VkRenderPass rp = render_pass(&k);
     // the framebuffer: kept until the targets are made again (destroy_targets)
-    const uint32_t w = ri.renderArea.extent.width, h = ri.renderArea.extent.height;
+    const uint32_t w = fb_w ? fb_w : ri.renderArea.extent.width, h = fb_h ? fb_h : ri.renderArea.extent.height;
     VkFramebuffer fb = VK_NULL_HANDLE;
     for (auto& f : fb_cache)
         if (f.rp == rp && f.n == n && f.w == w && f.h == h && !memcmp(f.views, views, n * sizeof(VkImageView))) { fb = f.fb; break; }
@@ -152,8 +152,12 @@ void VkRenderer::end_rendering(VkCommandBuffer cb) {
 
 // the format of one of our attachment views (they are few: looked up by view)
 VkFormat VkRenderer::view_format(VkImageView v) const {
-    if (v == color.view || v == color_ms.view || v == bg_img.view) return COLOR_FMT;
-    if (v == glow.view || v == glow_ms.view) return GLOW_FMT;
+    if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == hud_ms.view) return color_fmt();
+    if (v == glow.view || v == glow_ms.view) return glow_fmt();
+    if (v == ao_img[0].view) return AO_DIST_FMT;
+    if (v == ao_img[1].view || v == ao_img[2].view) return AO_FMT;
+    for (VkImageView s : sc_views) if (v == s) return sc_format;
+    if (v == hdr_test_view) return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     return BLOOM_FMT;   // the bloom levels
 }
 

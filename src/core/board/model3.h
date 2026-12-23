@@ -145,6 +145,7 @@ public:
     // the sound board (ours, beside the main board) and its output
     SoundBoard sound;
     float sfx_volume = 1.0f;         // the sound board's share of the mix (the player's setting)
+    float engine_volume = -1.0f;     // the player's engine's own share (BoardHooks::engine_samples); below 0: with the rest
     Dsb2 dsb;                        // the music board (sets whose romset.json says "music": "dsb2")
     DsbZ80 dsbz;                     // or the Z80 one (Scud Race: "dsbz80")
     DriveBoard drive;                // the force feedback board (drive_prog.bin; TECHNICAL 9c)

@@ -13,6 +13,15 @@ public:
     // the chip's own memory: big-endian bytes (the 68000's view), 512 KB
     uint8_t* ram = nullptr;
     uint32_t ram_mask = 0x7ffff;
+    // where in the sample ROM each 512 bytes of the memory were last filled
+    // from (SoundBoard's 68000 copies its streams; ~0 = nowhere yet)
+    static constexpr int SRC_SHIFT = 9;
+    const uint32_t* source = nullptr;
+    // a slot playing from a piece marked 1 here is an engine: its own share of
+    // the mix (4096 = whole), the other slots theirs (SoundBoard::set_mix)
+    const uint8_t* engine = nullptr;
+    int engine_gain = 4096, other_gain = 4096;
+    int source_id = 1;   // which of the two chips (the log)
     // interrupt to the 68000: level (0-7) or 0 to clear
     std::function<void(int level)> irq;
     // bytes sent out of the MIDI port
@@ -49,6 +58,13 @@ private:
         int last_step = 0;
     };
 
+    // M3_VOICE_LOG: what one key-on played (its place in the ROM, pitch, level)
+    struct VoiceLog { uint64_t from = 0, n = 0; uint32_t lo = ~0u, hi = 0; uint32_t step_lo = ~0u, step_hi = 0; int changes = 0; double sum = 0; };
+    VoiceLog voices[32];
+    void voice_sample(int i, int32_t l, int32_t r);
+    void voice_end(int i);
+    // the piece of memory (SRC_SHIFT) a slot plays from now
+    uint32_t piece(const Slot& s) const;
     void slot_written(int s, int reg);
     void common_written(int reg);
     void common_read(int reg);

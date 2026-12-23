@@ -10,6 +10,7 @@ void main() {
         o = vec4(pc.fog.rgb + pc.spotc.rgb * max(1.0 - dot(e, e), 0.0), pc.fog.a);
     } else o = texture(layers[pc.index], i_uv);
     o.rgb = mix(o.rgb, vec3(dot(o.rgb, vec3(0.2126, 0.7152, 0.0722))), pc.desat);   // the pause menu: towards grey
+    o = clamp(o, 0.0, 1.0);   // never past white (HDR's target would hold it)
     o_glow = vec4(0.0, 0.0, 0.0, o.a);
     if (o.a <= 0.0) discard;
 }

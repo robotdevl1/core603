@@ -212,7 +212,38 @@ int Scsp::lfo_step(Lfo& l, bool pitch) {
     return p << (SH - 8);
 }
 
+// M3_VOICE_LOG=S: a line for every key-on, a long one's every S seconds (5)
+static double voice_log() {
+    static const double s = [] { const char* e = getenv("M3_VOICE_LOG"); if (!e) return 0.0; const double v = atof(e); return v > 0 ? v : 5.0; }();
+    return s;
+}
+
+uint32_t Scsp::piece(const Slot& s) const {
+    return ((sa(s.r) + (pcm8b(s.r) ? s.cur >> SH : s.cur >> (SH - 1))) & ram_mask) >> SRC_SHIFT;
+}
+
+void Scsp::voice_sample(int i, int32_t l, int32_t r) {
+    VoiceLog& v = voices[i];
+    const Slot& s = slots[i];
+    if (!v.n) v.from = samples;
+    v.n++;
+    const uint32_t a = source ? source[piece(s)] : ~0u;
+    if (a != ~0u) { v.lo = std::min(v.lo, a); v.hi = std::max(v.hi, a); }
+    if (s.step < v.step_lo) { v.step_lo = s.step; v.changes++; }
+    if (s.step > v.step_hi) { v.step_hi = s.step; v.changes++; }
+    v.sum += double(l) * l + double(r) * r;
+    if (double(v.n) >= 44100 * voice_log()) voice_end(i);
+}
+
+void Scsp::voice_end(int i) {
+    VoiceLog& v = voices[i];
+    if (v.n) fprintf(stderr, "voice %d.%02d %8.3f s %6.3f s rom %06x-%06x step %05x-%05x moves %d rms %.0f\n", source_id, i, double(v.from) / 44100,
+                     double(v.n) / 44100, v.lo, v.hi, v.step_lo, v.step_hi, v.changes, std::sqrt(v.sum / double(v.n) / 2));
+    v = VoiceLog();
+}
+
 void Scsp::start(Slot& s) {
+    if (voice_log() > 0) voice_end(int(&s - slots));
     static const bool log = getenv("M3_SCSP_LOG") != nullptr;   // debug: each key-on
     if (log) {
         fprintf(stderr, "scsp %p %.3f s slot %2d:", (void*)this, double(samples) / 44100, int(&s - slots));
@@ -408,16 +439,21 @@ void Scsp::dsp_step() {
 void Scsp::sample(int32_t& left, int32_t& right) {
     samples++;
     int32_t l = 0, rr_ = 0;
+    const bool mixed = engine && (engine_gain != 4096 || other_gain != 4096);
+    const bool vlog = voice_log() > 0;
     for (int i = 0; i < 32; i++) {
         int16_t* dst = ringbuf + bufptr;
         Slot& s = slots[i];
         if (s.active) {
+            const bool eng = mixed && engine[piece(s)];   // (before the slot moves on)
             int32_t smp = slot_sample(s, dst);
+            if (mixed) smp = (smp * (eng ? engine_gain : other_gain)) >> 12;
             uint16_t enc = uint16_t((sdir(s.r) ? 0 : tl(s.r)) | (imxl(s.r) << 13));
             dsp.mixs[isel(s.r)] += (smp * lpan[enc]) >> (SH - 2);
             enc = uint16_t((sdir(s.r) ? 0 : tl(s.r)) | (dipan(s.r) << 8) | (disdl(s.r) << 13));
             l += (smp * lpan[enc]) >> SH;
             rr_ += (smp * rpan[enc]) >> SH;
+            if (vlog) voice_sample(i, (smp * lpan[enc]) >> SH, (smp * rpan[enc]) >> SH);
         }
         bufptr = (bufptr + 1) & 63;
     }
