@@ -1816,7 +1816,8 @@ eye, as the Real3D does, so a caster was only its visible side: seen from low be
 the roof's should be. `SceneExtras::keep_hidden` (off unless a game says) keeps their places in `Scene::hidden`, a range a model
 (`SceneInstance::first_hidden`); the map draws a caster's after its visible ones, never the picture, and `scene_between` moves them alike.
 A model with only such polygons now has an instance. Found by drawing a saved frame with `M3_NO_CULL=1`: 2571 vertices in the map, 5217
-with them. Off, the pictures are the same to the byte. Cab603 and Reel603 do not ask for it yet: their live shadows probably have the same fault (not looked at).
+with them. Off, the pictures are the same to the byte. Cab603 asks for it at Live
+(its map lacked 23-43% of the casters' vertices); Reel603 does not yet: its live shadows probably have the same fault (not looked at).
 
 #### A game of another scale (2026-12-23)
 
