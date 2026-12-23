@@ -2768,6 +2768,16 @@ the host's float-to-double conversion sets the quiet bit.
   (`enable_recompiler` before `single_if_new`'s run and again after
   power on), ~1.3 s each on the laptop; only on that folder's first start.
 
+### 8z. A crash at a second start: the workers' count (2026-12-23; `recomp/jit.cpp`)
+
+"Unhandled division by zero" in Reel603's Windows package under Wine, at its
+second start (the first with a kept `blocks.bin`). The address, disassembled in the
+stripped program, was `queue.size() / workers.size()` in `Jit::work`: the
+constructor fills `workers` as it starts the threads, so the first one could run
+before the vector held it and divide by 0. Only with work waiting at once,
+so never at a first start; any system, any game. Now `worker_count`, set
+before the first thread starts.
+
 ## 16. The import (stage 12; `src/core/board/romset_import.*`)
 
 - **What**: the program makes `data/<set>/` from the player's zips itself
