@@ -555,8 +555,11 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   times faster on the board: not modelled, so clears are too slow with it on.
 - The wait moves the CPU's clock inside the device write (`Cpu::tick`), exact
   with translated code because a block ends at every device access.
-- **Off by default**: Cab603's games are as before. Supermodel's notes say Scud
-  Race's broken palettes and its "corrupted frames" need it: worth a try there.
+- **Off by default**, and off in Cab603. Tried with Scud Race Plus (2026-12-23):
+  its settled screens are the same either way, and with slow writes each change
+  of screen shows a corrupted frame or two and a few black ones. Supermodel's
+  notes say the real board shows those frames, so this is a choice of faithful
+  or clean, not a fault mended (Cab603's TECHNICAL 14).
 - Found with Emergency Call Ambulance, which loads the next still picture
   into the buffer on the screen a frame before the map changes: with free
   writes the whole picture was spoilt for a frame, with slow ones the map
