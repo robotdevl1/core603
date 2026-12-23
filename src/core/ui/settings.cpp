@@ -67,9 +67,10 @@ bool Settings::load(const std::string& path, GameLines* game) {
 }
 
 // the first start with an engine slider: effects at 80 were the old default, now
-// 100; the engine half the effects (TECHNICAL 6 "The engine's own volume")
-void Settings::first_engine_volume() {
+// 100; the engine half the effects (TECHNICAL 6 "The engine's own volume"). Not half: as the effects, which stay
+void Settings::first_engine_volume(bool half) {
     if (engine_volume >= 0) return;
+    if (!half) { engine_volume = sfx_volume; return; }
     if (sfx_volume == 80) sfx_volume = 100;
     engine_volume = sfx_volume / 2;
 }
@@ -134,7 +135,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# widescreen at most: 0 the whole screen, 1 16:9, 2 21:9 (bars beyond)\nmax_aspect = %d\n", max_aspect);
     fprintf(f, "# the menu's colour: 0 yellow, 1 blue, 2 red\nmenu_colours = %d\n", menu_colour);
     fprintf(f, "music_volume = %d\nsfx_volume = %d\n", music_volume, sfx_volume);
-    if (engine_volume >= 0) fprintf(f, "# the player's own engine (the other effects: sfx_volume)\nengine_volume = %d\n", engine_volume);
+    if (engine_volume >= 0) fprintf(f, "# the player's own engine, or what the game's slider under Effects names (the other effects: sfx_volume)\nengine_volume = %d\n", engine_volume);
     fprintf(f, "# gamepad sticks: percent ignored around the middle\ndead_zone = %d\n", dead_zone);
     fprintf(f, "# wheels and other joysticks: percent ignored around the middle\nwheel_dead_zone = %d\n", wheel_dead_zone);
     fprintf(f, "# wheels: full lock at this percent of the wheel's turn each way (20..100; a 900-degree wheel at 30: 135 degrees)\nwheel_range = %d\n", wheel_range);

@@ -44,6 +44,9 @@ public:
     // and the other sounds' shares of the mix, 0..1. No places: all "other"
     std::vector<std::pair<uint32_t, uint32_t>> engine_places;
     void set_mix(float engine, float other);
+    // voices the game makes louder than the other sounds (the same way: BoardHooks::voice_samples), and by how much
+    std::vector<std::pair<uint32_t, uint32_t>> voice_places;
+    float voice_gain = 1.0f;
     // the serial link
     void from_main(uint8_t b) { to_scsp.push_back(b); }
     bool reply_ready() const { return !to_main.empty(); }
@@ -68,7 +71,7 @@ private:
     // the sample ROM address each 512 bytes of the two RAMs were last filled
     // from: the 68000 copies its streams there, and a slot plays the copy
     std::vector<uint32_t> from1, from2;
-    std::vector<uint8_t> engine1, engine2;   // 1: from one of engine_places
+    std::vector<uint8_t> kind1, kind2;   // 1: from one of engine_places, 2: of voice_places
     uint32_t last_sample = ~0u;   // the last sample ROM address read (~0: none since the last tag)
     std::deque<uint8_t> to_scsp, to_main;
     int byte_timer = 0;
@@ -79,12 +82,13 @@ private:
     uint16_t ctrl = 0;
     uint32_t bank = 0;   // the samples' half in the window at 0x800000 (set_ctrl)
     void set_ctrl(uint16_t v);
-    void tag(std::vector<uint32_t>& from, std::vector<uint8_t>& engine, uint32_t a) {
+    void tag(std::vector<uint32_t>& from, std::vector<uint8_t>& kind, uint32_t a) {
         if (last_sample == ~0u) return;
         from[a >> Scsp::SRC_SHIFT] = last_sample;
         uint8_t e = 0;
-        for (const auto& p : engine_places) e |= uint8_t(last_sample >= p.first && last_sample < p.second);
-        engine[a >> Scsp::SRC_SHIFT] = e;
+        for (const auto& p : voice_places) if (last_sample >= p.first && last_sample < p.second) e = 2;
+        for (const auto& p : engine_places) if (last_sample >= p.first && last_sample < p.second) e = 1;
+        kind[a >> Scsp::SRC_SHIFT] = e;
         last_sample = ~0u;
     }
 };

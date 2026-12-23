@@ -280,7 +280,7 @@ VkShaderModule shader(VkDevice dev, const uint32_t* code, size_t bytes) {
 }
 
 namespace {
-struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][3][4]; };   // model.frag's View (std140)
+struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][4][4]; };   // model.frag's View (std140)
 }
 
 void VkRenderer::ensure_views(Frame& f, size_t n) {

@@ -17,10 +17,11 @@ public:
     // from (SoundBoard's 68000 copies its streams; ~0 = nowhere yet)
     static constexpr int SRC_SHIFT = 9;
     const uint32_t* source = nullptr;
-    // a slot playing from a piece marked 1 here is an engine: its own share of
-    // the mix (4096 = whole), the other slots theirs (SoundBoard::set_mix)
-    const uint8_t* engine = nullptr;
-    int engine_gain = 4096, other_gain = 4096;
+    // what a slot plays from each piece: 0 any sound, 1 the game's own-slider
+    // sound (an engine, a siren), 2 a voice it makes louder; and each kind's
+    // share of the mix (4096 = whole; SoundBoard::set_mix)
+    const uint8_t* kind = nullptr;
+    int gain[3] = {4096, 4096, 4096};
     int source_id = 1;   // which of the two chips (the log)
     // interrupt to the 68000: level (0-7) or 0 to clear
     std::function<void(int level)> irq;

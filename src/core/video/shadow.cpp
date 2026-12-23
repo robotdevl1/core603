@@ -139,6 +139,7 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
             out.feet[i][2][j] = f.along[0] * s.world[0][j] + f.along[1] * s.world[1][j] + f.along[2] * s.world[2][j];
         }
         out.feet[i][0][3] = f.soft;
+        out.feet[i][3][0] = f.pale;
         out.feet[i][1][3] = f.half[0];
         out.feet[i][2][3] = f.half[1];
     }

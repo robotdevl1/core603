@@ -94,30 +94,36 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
     };
     static const std::vector<Item> arcade_items = {{"", "", SLOT, NONE, int(GameRows::Slot::Arcade)}};   // the game's page
     static const std::vector<Item> controls_items = [] {
-        const char* bind_hint = driving_actions() ? "Select, then press the key or the button (or move a stick, wheel or pedal). Esc cancels, Delete unbinds."
+        const char* bind_hint = driving_actions() || actions().wheel() ? "Select, then press the key or the button (or move a stick, wheel or pedal). Esc cancels, Delete unbinds."
                                                   : "Select, then press the key or the button (or move a stick). Esc cancels, Delete unbinds.";
         std::vector<Item> v;
         auto sec = [&](const char* name) { v.push_back({name, "", SECTION, NONE}); };
         auto bind = [&](int a) { v.push_back({action_label(a), bind_hint, BIND, BIND_ACTION, a}); };
+        auto wheel_rows = [&] {
+            sec("Wheel and stick");
+            v.push_back({"Wheel dead zone", "How much of the wheel's middle is ignored. 0 for most wheels; more only if the car drifts with the wheel let go.", CHOICE, WHEEL_DEAD});
+            v.push_back({"Wheel turn for full lock", "How far the wheel turns for the car's full lock: the whole turn, or part of it (a 900-degree wheel at 30%: 135 degrees each way). Many wheels' drivers can also set their own rotation.", CHOICE, WHEEL_RANGE});
+            v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
+            sec("Force feedback");
+            v.push_back({"Force feedback strength", actions().force_help.empty() ? "How hard a wheel pushes back, from the cabinet's own drive board: it centres the wheel, pulls in the turns, shakes on the kerbs and kicks in a crash. The arcade's MOTOR POWER (Game options) still counts." : actions().force_help.c_str(), CHOICE, FORCE_STRENGTH});
+            v.push_back({"Gamepad rumble", "Gamepads rumble on the kerbs and in crashes (as strong as the force feedback).", TOGGLE, PAD_RUMBLE});
+            v.push_back({"Reverse the wheel's force", "On only if the wheel pushes away from the middle instead of back to it.", TOGGLE, FORCE_REVERSE});
+        };
         if (!driving_actions()) {   // a game's own actions (set_actions): its sections in its order
             const ActionSet& t = actions();
             for (size_t s = 0; s < t.sections.size(); s++) {
                 v.push_back({t.sections[s].c_str(), "", SECTION, NONE});
                 for (int a = 0; a < action_count(); a++) if (t.actions[size_t(a)].section == int(s)) bind(a);
+                if (s == 0 && t.wheel()) wheel_rows();
             }
-            sec("Stick");
-            v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
+            if (!t.wheel()) {
+                sec("Stick");
+                v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
+            }
         } else {
         sec("Driving");
         for (int a : {STEER_LEFT, STEER_RIGHT, ACCEL, BRAKE}) bind(a);
-        sec("Wheel and stick");
-        v.push_back({"Wheel dead zone", "How much of the wheel's middle is ignored. 0 for most wheels; more only if the car drifts with the wheel let go.", CHOICE, WHEEL_DEAD});
-        v.push_back({"Wheel turn for full lock", "How far the wheel turns for the car's full lock: the whole turn, or part of it (a 900-degree wheel at 30%: 135 degrees each way). Many wheels' drivers can also set their own rotation.", CHOICE, WHEEL_RANGE});
-        v.push_back({"Stick dead zone", "How much of a gamepad stick's middle is ignored.", CHOICE, STICK_DEAD});
-        sec("Force feedback");
-        v.push_back({"Force feedback strength", "How hard a wheel pushes back, from the cabinet's own drive board: it centres the wheel, pulls in the turns, shakes on the kerbs and kicks in a crash. The arcade's MOTOR POWER (Game options) still counts.", CHOICE, FORCE_STRENGTH});
-        v.push_back({"Gamepad rumble", "Gamepads rumble on the kerbs and in crashes (as strong as the force feedback).", TOGGLE, PAD_RUMBLE});
-        v.push_back({"Reverse the wheel's force", "On only if the wheel pushes away from the middle instead of back to it.", TOGGLE, FORCE_REVERSE});
+        wheel_rows();
         sec("4-speed lever (MANUAL-4)");
         for (int a : {SHIFT_UP, SHIFT_DOWN, GEAR1, GEAR2, GEAR3, GEAR4}) bind(a);
         sec("View");
@@ -223,7 +229,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
             case BLOOM: out.back().hint = program.bloom_help; break;
             case MUSIC_VOLUME: out.back().hint = program.music_help; break;
             case SFX_VOLUME: out.back().hint = program.effects_help; break;
-            case ENGINE_VOLUME: out.back().hint = program.engine_help; break;
+            case ENGINE_VOLUME: out.back().hint = program.engine_help; out.back().label = program.engine_label; break;
             default: break;
             }
             continue;
@@ -1537,7 +1543,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
     if (binds) {
         head = std::round(hh * 1.5f);
         c.game_text(GAME_HINT, key_x, y + pad, "KEYBOARD", AMBER.alpha(alpha));
-        c.game_text(GAME_HINT, pad_x, y + pad, driving_actions() ? "PAD OR WHEEL" : "PAD", AMBER.alpha(alpha));
+        c.game_text(GAME_HINT, pad_x, y + pad, driving_actions() || actions().wheel() ? "PAD OR WHEEL" : "PAD", AMBER.alpha(alpha));
     }
     float yy = y + pad + head - off;
     c.clip_y(top, bottom);

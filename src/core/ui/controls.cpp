@@ -164,6 +164,17 @@ float Controls::value(int a, const bool* kb) const {
     return v;
 }
 
+// steering: keys eased (a tap is not a full turn), sticks and wheels as they are
+float Controls::steering(int left, int right, const bool* kb, float dt) {
+    auto keys_only = [&](int a) { return key[a] != SDL_SCANCODE_UNKNOWN && kb[key[a]] ? 1.0f : 0.0f; };
+    const float target = keys_only(right) - keys_only(left);
+    const float rate = target == 0 ? steer_rate * 2 : steer_rate;
+    if (steer_keys < target) steer_keys = std::min(target, steer_keys + rate * dt);
+    else if (steer_keys > target) steer_keys = std::max(target, steer_keys - rate * dt);
+    wheel_ = std::clamp(value(right, nullptr) - value(left, nullptr), -1.0f, 1.0f);
+    return std::clamp(steer_keys + wheel_, -1.0f, 1.0f);
+}
+
 void Controls::update(m3::Inputs& in, float dt) {
     const bool* kb = SDL_GetKeyboardState(nullptr);
     static bool merged[SDL_SCANCODE_COUNT];
@@ -183,26 +194,20 @@ void Controls::update(m3::Inputs& in, float dt) {
     if (!driving_actions()) {   // a game's own actions: its cabinet
         const int st = actions().start;
         wheel_ = 0;
+        const float steer = actions().wheel() ? steering(actions().left, actions().right, kb, dt) : 0.0f;
         go_ = false;
         start_on_ = st >= 0 && on[st];
         if (start_pulse > 0) { start_pulse -= dt; if (st >= 0) on[st] = true; }
         if (start_hold && st >= 0) on[st] = true;
         if (const int m = actions().mouse; m >= 0 && playing && pressed[m]) mouse = MouseState{!mouse.on};
-        if (cabinet) cabinet(ActionState{val, on, pressed, dt, mouse}, in);
+        if (cabinet) cabinet(ActionState{val, on, pressed, dt, mouse, steer}, in);
         mouse.dx = mouse.dy = 0;
         return;
     }
 
-    // steering: keys eased (a tap is not a full turn), sticks and wheels as they are
-    auto keys_only = [&](int a) { return key[a] != SDL_SCANCODE_UNKNOWN && kb[key[a]] ? 1.0f : 0.0f; };
-    float target = keys_only(STEER_RIGHT) - keys_only(STEER_LEFT);
-    float rate = target == 0 ? steer_rate * 2 : steer_rate;
-    if (steer_keys < target) steer_keys = std::min(target, steer_keys + rate * dt);
-    else if (steer_keys > target) steer_keys = std::max(target, steer_keys - rate * dt);
-    wheel_ = std::clamp(value(STEER_RIGHT, nullptr) - value(STEER_LEFT, nullptr), -1.0f, 1.0f);
+    const float steer = steering(STEER_LEFT, STEER_RIGHT, kb, dt);
     go_ = pressed[ACCEL];
     start_on_ = on[START];
-    float steer = std::clamp(steer_keys + wheel_, -1.0f, 1.0f);
     in.analog[0] = uint8_t(std::clamp(int(std::lround(128 + steer * 127)), 0, 255));
     in.analog[1] = uint8_t(std::lround(val[ACCEL] * 255));
     in.analog[2] = uint8_t(std::lround(val[BRAKE] * 255));

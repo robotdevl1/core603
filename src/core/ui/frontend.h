@@ -114,6 +114,8 @@ struct ProgramText {
     std::string music_help = "The music board: the races' music and the menu's.";
     std::string effects_help = "The sound board: engines, crashes, the announcer.";
     std::string engine_help;   // the Engine slider's line; empty: the game has none (BoardHooks::engine_samples)
+    std::string engine_label = "Engine";   // its name, where the samples are something else (a siren)
+    bool engine_half = true;   // at the first start half the effects; false: as loud as they are
     std::string zips = "your game's zips (MAME's sets)";                  // "Pick the zips ...: <zips>."
     std::string zip_names;    // "... for zips named <zip_names>." (empty: the sentence left out)
     std::string app_id;       // Android: Android/data/<app_id>/files/

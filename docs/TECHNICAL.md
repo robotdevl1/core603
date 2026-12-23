@@ -477,6 +477,18 @@ backdrop). Checked: core603_tests; Cab603 built against this core, its
 byte-equal with its build before; Get Bass's logo made by the window's
 PREPARE byte-equal with the one before.
 
+### 2s. A game's own driving cabinet (2026-12-23; `ui/bindings.h`, `ui/controls.*`, `ui/frontend.cpp`, `app/run.cpp`)
+
+A game with its own actions (2g) may still have a steering wheel. `ActionSet::left`
+and `right` name its two steering actions: then keys steer eased and the sum with
+sticks and wheels comes as `ActionState::steer`, and the Controls page has the
+wheel's and force feedback's rows after the first section (`force_help`: the
+strength row's text, where the game's force is not a drive board's). A set
+with no drive board program may set `board.drive.motor` itself in
+`GameModule::after_frame`: the motor is read after it now. The lever held with
+nobody at the cabinet (IN2 0x50) is the default table's alone: another
+game's bits mean other things. First used by Siren603.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 Reel603's renderer (its TECHNICAL.md 8 has the Real3D formats, from
@@ -1734,7 +1746,9 @@ Siren603 not run on the merge):
   under its own seat); metres. 0.01 for the cars, which take none.
 - `below`: only viewports of a lower priority take it (Reel603's 3D HUD is priority 2, with another frustum).
 - `self_lit` false: no self-lit polygon takes it, feet or not (a lake). `Foot::soft`: the patch's edge and height, metres.
-- They travel in free places of `model.frag`'s View (`spotd.zw`, `shsun.w`, each foot's first w).
+- They travel in free places of `model.frag`'s View (`spotd.zw`, `shsun.w`, each foot's first w); a foot is four vec4s, the
+  fourth's x its `pale` ("A caster in the air", below: merged with `soft` 2026-12-23, both had used the first w). Reel603's
+  regress and five frames with Live shadows the same; a game that sets `pale` has not been run on the merge.
 
 #### Only where one can fall (2026-12-23)
 
@@ -1787,6 +1801,13 @@ Report: Daytona's START / FINISH line stays bright under the AI cars. The line i
 02007071), which the rule above left out for the sake of smoke and spray. Those are cards that face the eye, so a see-through self-lit
 polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
 is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
+
+#### A caster in the air (2026-12-23)
+
+`SceneShadow::Foot::pale`, 0-1: how much of the sun's shadow this caster does not leave, for a car the game knows to be high over
+the road. `contact_shadow`, which goes over the feet anyway, looks from the pixel towards the sun: if that passes within 1.5 m of
+such a foot and over 0.3 m above the pixel, the shadow there is that much paler. At 0 (any game that does not set it) nothing is
+worked out and the pictures are the same to the byte. The feet are the nearest ten, so a game lists those in the air first.
 
 #### A game of another scale (2026-12-23)
 
@@ -2195,6 +2216,10 @@ Not checked: a real HDR screen, a phone, real Windows and its drivers. Not built
 - **Checked** (PE, BEGINNER, music off, rms per 2 s): the engine alone is
   silent up to the green flag, then 1430-2470; the rest alone 200-1420 in
   the race. By ear: not yet (the maintainer).
+- **Another game's sound on it, and voices louder** (2026-12-23, for Siren603; `Scsp::kind`): the slider's name is
+  `ProgramText::engine_label` ("Siren" there), and with `engine_half` false it starts where the effects are and leaves them.
+  `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
+  louder than the other effects, by the same marks. A game that gives neither: the sound as before.
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 

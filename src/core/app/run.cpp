@@ -220,7 +220,7 @@ int run(GameModule& module, int argc, char** argv) {
     ui::GameLines* opts = module.lines();   // the game's own lines in settings.ini
     if (module.bloom_by_default()) settings.bloom_by_default();
     settings.load(settings_path, opts);
-    if (!module.program_text().engine_help.empty()) settings.first_engine_volume();
+    if (!module.program_text().engine_help.empty()) settings.first_engine_volume(module.program_text().engine_half);
     if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one
@@ -849,17 +849,17 @@ int run(GameModule& module, int argc, char** argv) {
                 for (int i = 0; i < 3; i++) board.inputs.analog[i] = keyed.analog[i];
             } else {
                 board.inputs = m3::Inputs{};   // nobody at the cabinet
-                board.inputs.in2 = uint8_t(~0x50);   // the lever where the player's is (gear 1)
+                if (ui::driving_actions()) board.inputs.in2 = uint8_t(~0x50);   // the lever where the player's is (gear 1)
             }
             if (!script.empty()) m3::apply_presses(board, script);
             module.inputs(board);
             double a = clock_s();
             board.run_frame();
+            module.after_frame(board);   // (a game without a drive board program sets board.drive.motor here)
             {
                 std::lock_guard<std::mutex> l(input_mutex);
                 motor_now = board.drive.motor;
             }
-            module.after_frame(board);
             double b = clock_s();
             t_board += b - a;
             game_time += frame_s;

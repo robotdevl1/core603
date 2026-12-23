@@ -60,10 +60,10 @@ void SoundBoard::reset() {
     scsp2.ram = ram2.data();
     from1.assign(ram1.size() >> Scsp::SRC_SHIFT, ~0u);
     from2.assign(ram2.size() >> Scsp::SRC_SHIFT, ~0u);
-    engine1.assign(from1.size(), 0);
-    engine2.assign(from2.size(), 0);
-    scsp1.engine = engine1.data();
-    scsp2.engine = engine2.data();
+    kind1.assign(from1.size(), 0);
+    kind2.assign(from2.size(), 0);
+    scsp1.kind = kind1.data();
+    scsp2.kind = kind2.data();
     last_sample = ~0u;
     scsp1.source = from1.data();
     scsp2.source = from2.data();
@@ -90,8 +90,9 @@ void SoundBoard::reset() {
 
 void SoundBoard::set_mix(float engine, float other) {
     for (Scsp* c : {&scsp1, &scsp2}) {
-        c->engine_gain = int(std::lround(engine * 4096));
-        c->other_gain = int(std::lround(other * 4096));
+        c->gain[1] = int(std::lround(engine * 4096));
+        c->gain[0] = int(std::lround(other * 4096));
+        c->gain[2] = voice_places.empty() ? c->gain[0] : int(std::lround(other * voice_gain * 4096));
     }
 }
 
@@ -170,8 +171,8 @@ uint16_t SoundBoard::read16(uint32_t a) {
 
 void SoundBoard::write8(uint32_t a, uint8_t v) {
     a &= 0xffffff;
-    if (a < 0x080000) { ram1[a] = v; tag(from1, engine1, a); return; }
-    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = v; tag(from2, engine2, a - 0x200000); return; }
+    if (a < 0x080000) { ram1[a] = v; tag(from1, kind1, a); return; }
+    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = v; tag(from2, kind2, a - 0x200000); return; }
     uint16_t w = (a & 1) ? v : uint16_t(v << 8);
     uint16_t mask = (a & 1) ? 0x00ff : 0xff00;
     if (a >= 0x100000 && a < 0x101000) scsp1.write16(a & 0xffe, w, mask);
@@ -181,8 +182,8 @@ void SoundBoard::write8(uint32_t a, uint8_t v) {
 
 void SoundBoard::write16(uint32_t a, uint16_t v) {
     a &= 0xffffff;
-    if (a < 0x080000) { ram1[a] = uint8_t(v >> 8); ram1[a + 1] = uint8_t(v); tag(from1, engine1, a); return; }
-    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = uint8_t(v >> 8); ram2[a - 0x200000 + 1] = uint8_t(v); tag(from2, engine2, a - 0x200000); return; }
+    if (a < 0x080000) { ram1[a] = uint8_t(v >> 8); ram1[a + 1] = uint8_t(v); tag(from1, kind1, a); return; }
+    if (a >= 0x200000 && a < 0x280000) { ram2[a - 0x200000] = uint8_t(v >> 8); ram2[a - 0x200000 + 1] = uint8_t(v); tag(from2, kind2, a - 0x200000); return; }
     if (a >= 0x100000 && a < 0x101000) scsp1.write16(a & 0xffe, v);
     else if (a >= 0x300000 && a < 0x301000) scsp2.write16(a & 0xffe, v);
     else if (a >= 0x400000 && a < 0x400002) set_ctrl(v);

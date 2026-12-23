@@ -88,6 +88,8 @@ bool Model3::load(const std::string& dir, std::string& err) {
     if (hooks && !getenv("M3_NO_PATCH")) hooks->patch_program(cfg, crom);   // the game's patches (Daytona's: VOCAL in every country)
     if (!sound.load(dir, err)) return false;
     sound.engine_places = hooks ? hooks->engine_samples(cfg) : std::vector<std::pair<uint32_t, uint32_t>>();
+    sound.voice_gain = 1.0f;
+    sound.voice_places = hooks ? hooks->voice_samples(cfg, sound.voice_gain) : std::vector<std::pair<uint32_t, uint32_t>>();
     // the music board of this set only (the board can be loaded again with another set)
     if (cfg.music != "dsb2") dsb.unload();
     if (cfg.music != "dsbz80") dsbz.unload();

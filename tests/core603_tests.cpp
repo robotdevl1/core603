@@ -377,6 +377,7 @@ static void test_settings() {
     CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65);
     b.first_engine_volume(); CHECK_EQ(b.engine_volume, 65);   // chosen: kept
     { ui::Settings c; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); }
+    { ui::Settings c; c.first_engine_volume(false); CHECK_EQ(c.sfx_volume, 80); CHECK_EQ(c.engine_volume, 80); }
     { ui::Settings c; c.sfx_volume = 60; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 60); CHECK_EQ(c.engine_volume, 30); }
     CHECK_EQ(b.max_aspect, 2); CHECK_EQ(b.menu_colour, 1);
     CHECK_EQ(b.dead_zone, 7); CHECK_EQ(b.wheel_range, 60); CHECK_EQ(b.force_strength, 25);
