@@ -50,7 +50,7 @@ GameFont game_font_form(const std::string& set) {
     GameFont f;
     if (l.font_cut) {
         f.cw = l.font_cell_w; f.ch = l.font_cell_h; f.rows = l.font_rows;
-        f.full_colour = l.font_full_colour; f.ascii = l.font_ascii; f.line = l.font_line;
+        f.full_colour = l.font_full_colour; f.ascii = l.font_ascii; f.line = l.font_line; f.narrow = l.font_narrow;
     }
     return f;
 }

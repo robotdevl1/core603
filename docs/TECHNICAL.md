@@ -354,6 +354,17 @@ regress not run).
   start, PREPARING left at once, title, main menu, every row's preview,
   Settings, and back; Cab603 not run.
 
+### 2m2. Very wide letters, and a HUD inset left out of the title picture (2026-12-23; `ui/arcade_look.h`)
+
+- `font_narrow` (1): a game's own font drawn this much narrower at the two
+  smaller sizes (rows, hints), its cells and advances alike; a page's name
+  keeps the game's width. For Siren603, whose letters are 26 pixels wide on
+  average in a line of 24: at full width a setting's value column left no room
+  for its name, which was cut to nothing. 1 changes nothing.
+- `title_hud` (3): the title picture leaves out viewports of this priority and
+  up. `run_to_logo` raises theirs to 3, which `save_title_scene` always left
+  out. Siren603's patient window has priority 2.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are

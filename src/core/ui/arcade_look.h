@@ -55,7 +55,9 @@ struct ArcadeLook {
     bool font_ascii = false;      // its codes are ASCII as they are (no glyph kept at another code; game_font_code)
     bool font_full_colour = false;   // drawn in its own colours (not tinted: only made darker or fainter)
     float font_line = 1.0f;       // its line's height against the 8x16 font's at a size (16 x mult pixels at 1080 lines)
+    float font_narrow = 1.0f;     // its letters' width at the two smaller sizes (rows and hints; a page's name as it is): below 1 for very wide letters
     uint64_t title_frame = 0;     // the attract's frame for the title picture (title_picture.h); 0: none
+    int title_hud = 3;            // the title picture leaves out viewports of this priority and up (the HUD: insets, emblems; at most 3)
     float title_centre_x = 0.5f;  // the title picture's crop: centred across at this fraction of its width
     bool title_plain = false;     // the title picture drawn without bloom, in the arcade's lighting
     bool title_mirror = false;    // the title picture mirrored left to right (title_centre_x is then in the mirrored picture)
