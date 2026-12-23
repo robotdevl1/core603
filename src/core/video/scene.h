@@ -28,7 +28,7 @@ struct SceneVertex {
                        // 26 texture inverted, 27 the light not capped at 1 (Step 1.5+),
                        // 28 lit (sun or fixed shading: the spotlight adds to its light),
                        // 29 translucency layer 1 (only the nearest of a pixel drawn),
-                       // 30 water (WATER_SURFACE), 31 seen through it (WATER_UNDER): Scene::water
+                       // 30 water (WATER_SURFACE; without Scene::water: hides nothing under it), 31 seen through it (WATER_UNDER): Scene::water
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)

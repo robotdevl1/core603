@@ -884,6 +884,27 @@ yet (stage 7).
   recording** (`regress.sh --accept scudplus` at Cab603's bump): the yellow
   car's far window no longer shows as a white wedge through its windscreen.
 
+#### Translucency layers: solid texels under glass
+
+- **What went wrong** (2026-12-23, Get Bass's regression runs): with layer 0's
+  glass counted whole (above), the lake's surface (one colour, alpha 0x8f, no
+  texture alpha) hid the mirrored trees and far bank under it: cards of layer
+  0 cut out by their texture's alpha, in another viewport of the same
+  priority. Up to 10.6% of a picture. `M3_PICK` on a `.pic` showed the pair.
+- **The board** (Supermodel, read and run: its HOW TO PLAY shows the trees in
+  the water): the wholly solid texels of a card with texture alpha are drawn
+  with the opaque polygons, so glass blends over them; only its soft texels
+  belong to the layer.
+- **Ours**: `pipe_alpha_solid`, drawn with the contour polygons, before layer
+  0's depth: layer 0's polygons with texture alpha and an opaque colour, their
+  texels from alpha 0.98, blended and writing depth. The soft edge of such a
+  card is hidden under glass, as on the board. Layer 1's cards are not in it
+  (not needed so far). `M3_NO_SOLID=1` (debug): without.
+- **Water a game marks** (`WATER_SURFACE` with `Scene::water` off) keeps the 0.75
+  rule: all under it shows (Get Bass's Clear water: the bass's soft fins and tail).
+- **Checked**: Cab603's seven races with and without it: RAM the same, at most
+  0.08% of a picture changed; the tests; Get Bass's runs: its TECHNICAL 15o.
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread
@@ -1752,6 +1773,8 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   pictures a second (Cab603's TECHNICAL 5d); Highest was expected not to hold 60 there, but
   the maintainer finds it fine on the 780M PC (2026-12-22).
 - **Bloom is off at every level** (the maintainer, 2026-12-22): turned on by hand, Quality reads Custom.
+  A game may ask for it (`GameModule::bloom_by_default`, `Settings::game_bloom`; Get Bass,
+  2026-12-23): then on by default and in Medium, High and Highest; a saved setting is kept.
 - **The same levels on a phone** (the maintainer, 2026-12-22: a name means the same everywhere). A Pixel 3
   (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3 (the last two with bloom, off there since);
   an old phone, and it starts at Low.
