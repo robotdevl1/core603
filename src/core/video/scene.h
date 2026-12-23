@@ -105,9 +105,9 @@ struct SceneShadow {
     struct Foot { float at[3], side[3], along[3], half[2]; float soft = 1; };   // soft: its edge's width and its height, 1 a car's
     std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
-    float unit = 1;          // the game's units in a metre: the highest caster that shades a place (5-8 metres above it) goes by it
-    float least = 24;        // the map is never narrower (units): an edge would turn sharp when a caster is alone
-    float bias = 0.01f;      // a caster less than this above a place does not shade it (units): more where casters take shadows themselves
+    float unit = 1;          // the game's units in a metre: the shadows' own lengths (soft edges, the map's least width, the height a caster counts to; Foot::soft, least and bias) are metres
+    float least = 24;        // the map is never narrower (metres): an edge would turn sharp when a caster is alone
+    float bias = 0.01f;      // a caster less than this above a place does not shade it (metres): more where casters take shadows themselves
     bool self_lit = true;    // level self-lit polygons take it too, where there are feet (a road drawn so; not a lake)
     int below = 3;           // only viewports of a priority below this take it (the HUD's, or another frustum's, do not)
 };
@@ -169,6 +169,7 @@ struct Scene {
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
+    float unit = 1;   // the game's units in a metre (Real3D::units_per_metre): the limits of scene_between
     // the game's additions to the walk (scene_extras.h): nodes replaced or
     // swapped, cars' nodes, the eye; its object for this picture (with the
     // inputs it took from the board), kept with the scene and reused; null:

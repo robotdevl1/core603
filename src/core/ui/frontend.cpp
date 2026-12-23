@@ -57,26 +57,33 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Quit game", QUIT_HELP, BUTTON, QUIT},
     };
     static const std::vector<Item> settings_items = {
-        {"Display", "", SECTION, NONE},
+        {"Graphics", "", SECTION, NONE},
         {"Quality", "The picture's settings in one go, for your graphics card: lighting, textures, anti-aliasing, resolution, shadows and effects. Custom: changed one by one, below.", CHOICE, QUALITY},
+        {"Resolution", "Fewer lines, scaled up: much faster on a small graphics chip, a little softer. 384p (the arcade's) and 240p are for the CRT look. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
+        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture. Quality leaves it alone.", CHOICE, SCALE_3D},
+        {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
+        {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
+        {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
+        {"Light and shadow", "", SECTION, NONE},
+        {"Lighting", "", CHOICE, LIGHTING},   // ProgramText::lighting_help (Bloom, Music and Effects: theirs)
+        {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
+        {"Bloom", "", TOGGLE, BLOOM},
+        {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
+        {"Display", "", SECTION, NONE},
 #ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
 #endif
         {"Widescreen", WIDE_HELP, TOGGLE, WIDESCREEN},
         {"Picture width", "With widescreen: as wide as the screen, or no wider than 16:9 or 21:9 (bars beyond) on very wide screens.", CHOICE, MAX_ASPECT},
-        {"Lighting", "", CHOICE, LIGHTING},   // ProgramText::lighting_help (Bloom, Music and Effects: theirs)
-        {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
-        {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
-        {"Resolution", "The picture drawn at fewer lines and scaled up to the screen: much faster on a phone or a small graphics chip, a little softer. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
-        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture. Quality leaves it alone.", CHOICE, SCALE_3D},
-        {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
-        {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
-        {"Bloom", "", TOGGLE, BLOOM},
-        {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
         {"HDR", "Lamps, flames, bright skies and the sun's glints shine brighter than the white of the dials and the text. For a screen in HDR mode.", TOGGLE, HDR},
         {"HDR white", "How bright white is, in nits: the dials, the text and the menus, and the picture with them. Around 200 suits most rooms.", CHOICE, HDR_WHITE},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
+        {"CRT screen", "", SECTION, NONE},
+        {"CRT look", "The look of a tube, over the menus too: scanlines, colour stripes, or in the manner of a Trinitron or JVC television. Best at 4K, with Resolution at 384p or 240p.", CHOICE, CRT_LOOK},
+        {"Scanline count", "How many lines down the screen: fewer are thicker. Auto: a line for each row of a 384p or 240p picture; else 384, the arcade's, or 240 on the televisions. A small screen shows fewer.", CHOICE, CRT_LINES},
+        {"Scanline gaps", "How dark and wide the gaps between the lines are.", CHOICE, CRT_GAPS},
+        {"Curved screen", "The picture bent towards its edges, with round corners, as on a tube's glass. A Trinitron's sides stay straight.", CHOICE, CRT_CURVE},
         {"Sound", "", SECTION, NONE},
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
         {"Music", "", SLIDER, MUSIC_VOLUME},
@@ -168,7 +175,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         return pause_dyn;
     case SETTINGS: {
         const std::string key = game + '\x01' + std::to_string(rows ? rows->rows_key(game, games) : -1) + '\x01' + std::to_string(int(drivers.shown))
-            + '\x01' + drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver + '\x01' + (hdr_offered ? settings->hdr ? "2" : "1" : "0");
+            + '\x01' + drivers.in_use + '\x01' + drivers.status + '\x01' + settings->gpu_driver + '\x01' + (hdr_offered ? settings->hdr ? "2" : "1" : "0") + (settings->crt ? "c" : "");
         if (key == settings_key && !settings_dyn.empty()) return settings_dyn;
         settings_key = key;
         std::vector<Item> v;
@@ -177,7 +184,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         const std::string& news = drivers.status;   // in place of the help: the hints have two lines
         for (const Item& i : v) {
             const bool hide = (i.id == MENU_COLOUR && arcade_look(game).menu_edge)   // the game's own colours
-                || (i.id == HDR && !hdr_offered) || (i.id == HDR_WHITE && !(hdr_offered && settings->hdr));
+                || (i.id == HDR && !hdr_offered) || (i.id == HDR_WHITE && !(hdr_offered && settings->hdr))
+                || ((i.id == CRT_LINES || i.id == CRT_GAPS || i.id == CRT_CURVE) && !settings->crt);
             if (!hide) settings_dyn.push_back(i);
             if (i.id != MENU_COLOUR || !drivers.shown) continue;   // the last of Display's rows
             settings_dyn.push_back({"GPU driver", (news.empty() ? "Adreno and Mali GPUs: a Vulkan driver of your own (Turnip on Adreno, PanVK on Mali), used from the app's next start." : news)
@@ -473,6 +481,10 @@ std::string FrontEnd::value_text(const Item& it) const {
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
     case HDR_WHITE: return std::to_string(settings->hdr_white) + " nits";
+    case CRT_LOOK: { static const char* const names[5] = {"Off", "Scanlines", "Colour stripes", "Trinitron", "JVC"}; return names[std::clamp(settings->crt, 0, 4)]; }
+    case CRT_LINES: return settings->crt_lines ? std::to_string(settings->crt_lines) : "Auto";
+    case CRT_GAPS: { static const char* const names[3] = {"Thin", "Normal", "Thick"}; return names[std::clamp(settings->crt_gaps, 0, 2)]; }
+    case CRT_CURVE: { static const char* const names[3] = {"Off", "Slight", "Full"}; return names[std::clamp(settings->crt_curve, 0, 2)]; }
     case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
@@ -638,10 +650,9 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         return Request::SettingsChanged;
     }
     case RENDER_HEIGHT: {
-        static const int steps[] = {0, 1080, 720, 540};
-        int i = settings->render_height <= 0 ? 0 : settings->render_height >= 1080 ? 1 : settings->render_height >= 720 ? 2 : 3;
-        if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
-        settings->render_height = steps[(i + (dir ? dir : 1) + 4) % 4];
+        const int n = int(std::size(Settings::RENDER_HEIGHTS));
+        const int i = int(std::find(std::begin(Settings::RENDER_HEIGHTS), std::end(Settings::RENDER_HEIGHTS), settings->render_height) - std::begin(Settings::RENDER_HEIGHTS));
+        settings->render_height = Settings::RENDER_HEIGHTS[(i + choice_dir(dir, mx) + n) % n];
         return Request::SettingsChanged;
     }
     case SCALE_3D: {
@@ -658,6 +669,15 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->hdr_white = Settings::HDR_WHITES[(i + (dir ? dir : 1) + n) % n];
         return Request::SettingsChanged;
     }
+    case CRT_LOOK: settings->crt = (settings->crt + choice_dir(dir, mx) + 5) % 5; return Request::SettingsChanged;
+    case CRT_LINES: {
+        const int n = int(std::size(Settings::CRT_LINES));
+        const int i = int(std::find(std::begin(Settings::CRT_LINES), std::end(Settings::CRT_LINES), settings->crt_lines) - std::begin(Settings::CRT_LINES));
+        settings->crt_lines = Settings::CRT_LINES[(i + choice_dir(dir, mx) + n) % n];
+        return Request::SettingsChanged;
+    }
+    case CRT_GAPS: settings->crt_gaps = (settings->crt_gaps + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
+    case CRT_CURVE: settings->crt_curve = (settings->crt_curve + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case AMBIENT_OCCLUSION:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->ao = (settings->ao + (dir ? dir : 1) + 4) % 4;
@@ -679,6 +699,19 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
 }
 
 Request FrontEnd::update(float dt, const Input& in) {
+    const Screen screen0 = screen;
+    const int sel0 = sel, ask0 = ask_sel;
+    const bool asked = ask_on, closing = out_t >= 0;
+    const Request r = update_menus(dt, in);
+    if (!did || closing || (in.nav.empty() && !in.any_press && !in.mouse_click && !in.mouse_moved)) return r;
+    const bool back = std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end();
+    if (screen != screen0 || ask_on != asked || out_t >= 0) did(back ? Did::WENT_BACK : Did::OPENED);
+    else if (r != Request::None) did(Did::CHANGED);
+    else if (sel != sel0 || (ask_on && ask_sel != ask0)) did(Did::MOVED);
+    return r;
+}
+
+Request FrontEnd::update_menus(float dt, const Input& in) {
     frame_dt = std::min(dt, 0.1f);
     t_total += frame_dt;
     t_screen += frame_dt;
@@ -1642,7 +1675,9 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const Screen base = screen == PAUSE || screen == MAIN || alone || stack.empty() ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
-    if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
+    const bool own_band = own_look && own_look->band_draw;   // (drawn with the page's name, below)
+    if (own_band) {
+    } else if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
         const std::vector<uint32_t>& b = own_look->menu_band;
         const float k = 2 * sq / float(b.size());
         for (size_t i = 0; i < b.size(); i++) {
@@ -1665,7 +1700,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         // (a game's own band: a pill, its ends half circles)
         const float bh = th + 12 * s;
         const bool pill = own_look && !own_look->menu_band.empty();
-        c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
+        if (own_band) own_look->band_draw(c, band + sq, tw, t_total, alpha);
+        else c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
                Color(0, 0, 0, 0.85f * alpha), pill ? bh * 0.5f : 0.0f);
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
         if (base == PAUSE && !pause_note.empty()) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, pause_note, AMBER.alpha(alpha), CENTER);
@@ -1891,7 +1927,9 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
         c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
-        if (c.strip.ok) {
+        if (own_look && own_look->band_draw) {
+            own_look->band_draw(c, band + sq, 0, t_total, 1 - p);
+        } else if (c.strip.ok) {
             // the game's strip (GameFont::strip) repeated across, its middle on the band's
             const float k = std::max(1.0f, std::round(arcade_look(game).strip_k * s));
             const float sw = float(c.strip.w) * k, sh = float(c.strip.h) * k;

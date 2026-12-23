@@ -53,18 +53,28 @@ struct RenderSettings {
     int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
     bool hdr = false;                 // HDR10 output where the window's screen offers it (VkRenderer::hdr_offered; TECHNICAL 5m)
     int hdr_white = 200;              // its brightness for the HUD's white, nits
+    int crt = 0;                      // the CRT look on the window: 0 off, 1 scanlines, 2 colour stripes too, 3 a Trinitron's, 4 a JVC's (CRT_STYLES; TECHNICAL 5p)
+    int crt_count = 0;                // its lines down the picture; 0: a low picture's rows, else the tube's
+    int crt_gaps = 1;                 // the gaps between them: 0 thin, 1 normal, 2 thick
+    int crt_curve = 0;                // the glass: 0 flat, 1 slightly curved, 2 curved
     float zoom = 1.0f;                // < 1: the arcade picture smaller in the output, full-screen
                                       // viewports filling all of it (captures: the whole logo)
 };
 
 // HDR10's code (0..1, BT.2020) for a picture's colour (gamma 2.2, 1 the HUD's white):
 // hdr.frag's sum, for tests and M3_HDR_CHECK
-constexpr float HDR_PEAK = 1000.0f;   // nits: light past white goes no further
+constexpr float hdr_peak(float white) { return white > 500.0f ? 2.0f * white : 1000.0f; }   // nits: light past white goes no further
 float half_float(uint16_t h);
 void hdr10_code(const float rgb[3], float white, float out[3]);
+// the CRT look's numbers for crt.frag (crt.cpp), shown this many pixels high
+constexpr int CRT_STYLES = 5;
+struct CrtLook { int lines = 0, mask = 0; bool rows = false; float gap_dark = 0, gap_bright = 0, mask_dark = 0, mask_bright = 0, curve_x = 0, curve_y = 0; };
+int crt_lines(int height, int want = 384);
+CrtLook crt_look(const RenderSettings& s, int height);
 
 class VkRenderer {
 public:
+    static constexpr uint32_t SCREEN_PC_BYTES = 64;   // push constants of the passes on bloom's layout
     // instance_exts: extra instance extensions (from SDL for a window)
     bool init(const std::vector<const char*>& instance_exts, std::string& err);
     // before init(): where Vulkan comes from (a custom driver's vkGetInstanceProcAddr);
@@ -84,6 +94,7 @@ public:
     const RenderSettings& output() const { return settings; }
     int width_3d() const { return w3; }     // the 3D's own size (scale_3d, as far as the GPU allows)
     int height_3d() const { return h3; }
+    void shot_size(int& w, int& h) const;   // debug: read_back's size with the CRT look and M3_CRT_SCREEN=WxH (else as given)
     // the game's widescreen layout (wide_layout.h), used while game_layout is on; null: plain widescreen
     void set_layout(std::unique_ptr<WideLayout> l) { layout = std::move(l); }
     // the 2D layers' width for this output (496: 4:3; wider for widescreen)
@@ -392,14 +403,26 @@ private:
     bool hdr_metadata = false;                                  // the device has VK_EXT_hdr_metadata
     float hdr_white_sent = 0;                                   // the white the swapchain's metadata was made for
     void send_hdr_metadata();
-    std::vector<VkImageView> sc_views;                          // sc_hdr: one per swapchain image
+    std::vector<VkImageView> sc_views;                          // sc_draw: one per swapchain image
     VkFormat hdr_pipe_fmt = VK_FORMAT_UNDEFINED;                // the target pipe_hdr was made for
     VkPipeline pipe_hdr = VK_NULL_HANDLE;                       // (bloom's layout: two samplers, 16 bytes)
     VkDescriptorPool hdr_dpool = VK_NULL_HANDLE;
     VkDescriptorSet hdr_set = VK_NULL_HANDLE;                   // reads color
     bool create_hdr(VkFormat target);                           // the pipeline, once per target format
     void write_hdr_set();                                       // with the targets
-    void draw_hdr(VkCommandBuffer cb, VkImageView to, const VkRect2D& whole, const VkRect2D& box);   // color (TRANSFER_SRC, and left so) as HDR10
+    bool create_hdr_set();                                      // hdr_set, once
+    VkPipeline screen_pipeline(const uint32_t* frag, size_t frag_bytes, const VkSpecializationInfo* spec, VkFormat target);   // a pass over the whole window (hdr.frag, crt.frag)
+    void draw_screen(VkCommandBuffer cb, VkImageView to, const VkRect2D& whole, const VkRect2D& box, bool crt);   // color (TRANSFER_SRC, and left so) by pipe_hdr or pipe_crt
+    // the CRT look (TECHNICAL 5p; crt.cpp). sc_draw: the swapchain's images can be drawn into (HDR10's always)
+    bool sc_draw = false, sc_crt_no = false;                    // sc_crt_no: the window cannot have the look (not asked again until it changes)
+    VkFormat crt_pipe_fmt = VK_FORMAT_UNDEFINED;
+    bool crt_pipe_hdr = false;
+    VkPipeline pipe_crt = VK_NULL_HANDLE;                       // (hdr_set, bloom's layout)
+    RenderSettings crt_settings() const;                        // settings, or M3_CRT..'s
+    int crt_style() const;
+    bool create_crt(VkFormat target, bool hdr10);
+    bool read_back_crt(std::vector<uint32_t>& rgba);            // headless with M3_CRT
+    void destroy_crt();
     void check_hdr(const std::vector<uint16_t>& halves);        // debug, M3_HDR_CHECK: the pass's codes against hdr10_code's
     VkImageView hdr_test_view = VK_NULL_HANDLE;                 // check_hdr's target
     void destroy_hdr();                                         // shutdown

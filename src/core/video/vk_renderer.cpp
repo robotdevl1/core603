@@ -1456,9 +1456,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (shaded) {   // (the eye space the casters are in)
             memcpy(vd.shadow, sun_map.m, sizeof vd.shadow);
             memcpy(vd.shadow_sun, sun_map.sun, sizeof sun_map.sun);
-            vd.shadow_sun[3] = sun_map.unit; vd.spotd[2] = sun_map.bias; vd.spotd[3] = sun_map.self_lit ? 0.0f : 1.0f;
+            vd.shadow_sun[3] = 1.0f / sun_map.unit; vd.spotd[2] = sun_map.bias; vd.spotd[3] = sun_map.self_lit ? 0.0f : 1.0f;
             memcpy(vd.shadow_cells, sun_map.cells, sizeof vd.shadow_cells);
-            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
+            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span / sun_map.unit; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
         const uint32_t view_at = uint32_t(vi * view_stride);
@@ -1717,6 +1717,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
 
 void VkRenderer::read_back(std::vector<uint32_t>& rgba) {
     for (Frame& f : frames) wait_frame(f);
+    if (!surface && crt_style() && !hdr_on && read_back_crt(rgba)) return;   // (a window's pictures are taken without the look)
     VkDeviceSize bytes = VkDeviceSize(settings.width) * settings.height * (hdr_on ? 8 : 4);
     ensure_buffer(readback, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     vkResetFences(dev, 1, &fr->fence);
@@ -1773,6 +1774,13 @@ void VkRenderer::create_swapchain(int w, int h) {
     bool hdr = hdr_offered && settings.hdr && hdr_on;
     if (hdr && !create_hdr(f10.format)) hdr = hdr_offered = false;
     if (hdr) f = f10;
+    bool draw = hdr;   // drawn into, not blitted to
+    sc_crt_no = false;
+    if (crt_style()) {
+        const bool crt = (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && create_crt(f.format, hdr);
+        sc_crt_no = !crt;
+        draw |= crt;
+    }
     sc_format = f.format;
     // not pre-rotated: a phone held sideways is turned by the compositor (its size
     // already comes the sideways way round: the Pixel 3 gives 2160x1080, transform 90)
@@ -1794,7 +1802,7 @@ void VkRenderer::create_swapchain(int w, int h) {
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
     ci.imageFormat = f.format; ci.imageColorSpace = f.colorSpace;
     ci.imageExtent = ext; ci.imageArrayLayers = 1;
-    ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | (hdr ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0);
+    ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | (draw ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0);
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.preTransform = identity_ok ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
     ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -1806,12 +1814,12 @@ void VkRenderer::create_swapchain(int w, int h) {
     destroy_sc_views();
     if (swapchain) vkDestroySwapchainKHR(dev, swapchain, nullptr);
     swapchain = sc;
-    sc_hdr = hdr;
+    sc_hdr = hdr; sc_draw = draw;
     sc_w = w; sc_h = h;
     vkGetSwapchainImagesKHR(dev, swapchain, &n, nullptr);
     sc_images.resize(n);
     vkGetSwapchainImagesKHR(dev, swapchain, &n, sc_images.data());
-    if (sc_hdr) {
+    if (sc_draw) {
         for (VkImage im : sc_images) {
             VkImageViewCreateInfo vc{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
             vc.image = im; vc.viewType = VK_IMAGE_VIEW_TYPE_2D; vc.format = sc_format;
@@ -1819,7 +1827,7 @@ void VkRenderer::create_swapchain(int w, int h) {
             sc_views.push_back(VK_NULL_HANDLE);
             VKCHECK(vkCreateImageView(dev, &vc, nullptr, &sc_views.back()));
         }
-        send_hdr_metadata();
+        if (sc_hdr) send_hdr_metadata();
     }
     for (VkSemaphore x : sem_done) vkDestroySemaphore(dev, x, nullptr);   // the device is idle here
     sem_done.assign(n, VK_NULL_HANDLE);
@@ -1837,7 +1845,7 @@ void VkRenderer::destroy_sc_views() {
 
 void VkRenderer::destroy_swapchain() {
     destroy_sc_views();
-    sc_hdr = false;
+    sc_hdr = sc_draw = false;
     if (swapchain) vkDestroySwapchainKHR(dev, swapchain, nullptr);
     swapchain = VK_NULL_HANDLE;
     sc_images.clear();
@@ -1853,6 +1861,8 @@ void VkRenderer::present() {
     if (frames_used == 1) wait_frame(*fr);   // (debug: as before 5l)
     if (gt.on) { const double t = gt_now(); gt.wait_present += t - gt0; gt0 = t; }
     if (sc_hdr != (hdr_offered && settings.hdr && hdr_on)) swapchain_bad = true;   // HDR switched (here: a plain picture made on the way is not)
+    // the CRT look switched on: images that can be drawn into, and its pipeline
+    if (crt_style() && !sc_crt_no && !(sc_draw && pipe_crt && crt_pipe_fmt == sc_format && crt_pipe_hdr == sc_hdr)) swapchain_bad = true;
     if (swapchain_bad) {
         wait_all();
         if (surface_lost) {
@@ -1887,11 +1897,12 @@ void VkRenderer::present() {
     float scale = std::min(sw / float(settings.width), sh / float(settings.height));
     int dw = int(float(settings.width) * scale), dh = int(float(settings.height) * scale);
     int dx = (int(sw) - dw) / 2, dy = (int(sh) - dh) / 2;
-    if (sc_hdr) {   // TECHNICAL 5m
-        if (hdr_white_sent != float(settings.hdr_white)) send_hdr_metadata();
+    const bool crt = crt_style() && !sc_crt_no, drawn = sc_hdr || crt;
+    if (drawn) {   // TECHNICAL 5m, 5p
+        if (sc_hdr && hdr_white_sent != float(settings.hdr_white)) send_hdr_metadata();
         const VkPipelineStageFlags ATT = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         barrier(cb, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, 0, ATT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-        draw_hdr(cb, sc_views[idx], {{0, 0}, sc_extent}, {{dx, dy}, {uint32_t(std::max(dw, 1)), uint32_t(std::max(dh, 1))}});
+        draw_screen(cb, sc_views[idx], {{0, 0}, sc_extent}, {{dx, dy}, {uint32_t(std::max(dw, 1)), uint32_t(std::max(dh, 1))}}, crt);
         barrier(cb, img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT, ATT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0);
     } else {
@@ -1914,7 +1925,7 @@ void VkRenderer::present() {
     }
     if (gt.on) { vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, gt.pool, gt_first(*fr) + GT_MARKS + 1); fr->blit_q = true; }
     vkEndCommandBuffer(cb);
-    VkPipelineStageFlags wait = sc_hdr ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkPipelineStageFlags wait = drawn ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = 1; si.pWaitSemaphores = &fr->sem_acquire; si.pWaitDstStageMask = &wait;
     si.commandBufferCount = 1; si.pCommandBuffers = &cb;
@@ -1945,6 +1956,7 @@ void VkRenderer::shutdown() {
     free_image(ui_title);
     destroy_pass_pipelines();
     destroy_hdr();
+    destroy_crt();
     destroy_bloom();
     destroy_scale();
     destroy_ao(); destroy_shadow();

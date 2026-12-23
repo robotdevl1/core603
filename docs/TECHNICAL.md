@@ -9,7 +9,7 @@ sound), 7 (the poll-loop skip), 8 (the recompiler), 16 (the import, the
 Windows build), 17 (Android). The numbers missing here (1, 3, 4, 9-15,
 18) are Cab603's (`../Cab603/TECHNICAL.md`; written "Cab603's TECHNICAL
 N" below). Model 3 findings shared with Step 1.0 are in
-`../SegaBassNative/TECHNICAL.md`.
+`../Reel603/TECHNICAL.md`.
 
 Most of these were found on Cab603's games (Daytona USA 2: Power Edition
 `dayto2pe`, Battle on the Edge `daytona2`, Scud Race Plus `scudplus`) and
@@ -52,7 +52,7 @@ A new finding about the core is written here, in the section it belongs to.
 
 ### 2a. Our board (`src/core/board/model3.*`, stage 2)
 
-Started from SegaBassNative's Step 1.0 board (ours); what Step 2.1 changed:
+Started from Reel603's Step 1.0 board (ours); what Step 2.1 changed:
 
 - **What a set needs** comes from `data/<set>/romset.json`
   (`m3::Config::load`): `step` ("2.1" -> 0x21), `cpu_mhz`, `key_5881`,
@@ -97,7 +97,7 @@ Started from SegaBassNative's Step 1.0 board (ours); what Step 2.1 changed:
 - **From the books**: the PowerPC architecture books and IBM's 603e
   user's manual; MAME only for board-level values (the PVR, the time
   base divisor, the ignored SPR 268 write; 2a above). Came from
-  `../SegaBassNative` (Step 1.0, a 603e at 66 MHz).
+  `../Reel603` (Step 1.0, a 603e at 66 MHz).
 - **State**: plain fields (`ppc::State`), `XER` split into SO / OV / CA /
   byte count; the recompiler's code reads the same struct.
 - **Memory**: no address translation (games map 1:1 with BATs, seen in the
@@ -354,6 +354,39 @@ regress not run).
   start, PREPARING left at once, title, main menu, every row's preview,
   Settings, and back; Cab603 not run.
 
+### 2m2. Very wide letters, and a HUD inset left out of the title picture (2026-12-23; `ui/arcade_look.h`)
+
+- `font_narrow` (1): a game's own font drawn this much narrower at the two
+  smaller sizes (rows, hints), its cells and advances alike; a page's name
+  keeps the game's width. For Siren603, whose letters are 26 pixels wide on
+  average in a line of 24: at full width a setting's value column left no room
+  for its name, which was cut to nothing. 1 changes nothing.
+- `title_hud` (3): the title picture leaves out viewports of this priority and
+  up. `run_to_logo` raises theirs to 3, which `save_title_scene` always left
+  out. Siren603's patient window has priority 2.
+
+### 2m3. A game's own band, and a title picture past the arcade's edges (2026-12-23; `ui/arcade_look.h`, `ui/title_picture.cpp`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+- `band_draw`: the game draws the band under a page's name and on the title
+  screen itself, each picture (the time is given, so it can move), in place of
+  the stripes, the strip and the chequers. The name's black pill is then left
+  out: the game is given the name's width. For Siren603's heart monitor.
+- `Canvas::line`: a straight line at any angle with round ends and a smooth
+  edge; a wide `feather` makes a glow. One rounded rectangle, turned.
+- The title's crop: `title_size` (1.2, the old constant), `title_top` (0) and
+  `title_view` (1). Below 1 the view is drawn smaller, with what lies past the
+  arcade's edges (`RenderSettings::zoom`, the logo capture's): what stands at the
+  foot of the arcade's screen can then be put higher. The defaults draw as before.
+- `M3_HUD_FROM=N` (debug, `--from-3d`): viewports of priority N and up left out.
+
+### 2m4. What the player did to the menus, for a game's sounds (2026-12-23; `ui/frontend.*`)
+
+`FrontEnd::did`, set by a game in `prepare` (`Shell::fe`): called from `update()`,
+at most once a call, with MOVED (another row), CHANGED (a row's value), OPENED (a
+page, a question, a closing fade) or WENT_BACK. Only for the player's input, not
+for what the menus do by themselves. Not set: nothing changes. A
+game's own screen (`GameScreen`) shows only as CHANGED, when it gives a request. First user: Siren603.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are
@@ -446,7 +479,7 @@ PREPARE byte-equal with the one before.
 
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
-SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
+Reel603's renderer (its TECHNICAL.md 8 has the Real3D formats, from
 MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
 
 #### Step-dependent formats
@@ -605,7 +638,7 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   our stage 2 shots had it), CAR SELECT, the race HUD's lap counter and the
   "/40" under the position; ours draws all of them whole. Scud Race Plus
   (Step 1.5) agrees: its attract's AM2 badge fits our order exactly and is
-  lost in MAME's (Cab603's TECHNICAL 14). SegaBassNative
+  lost in MAME's (Cab603's TECHNICAL 14). Reel603
   (Step 1.0) now reads it this way too (2026-12-15); Bass never shows a
   lopsided mask (none in 20000 frames), so it is not seen there.
 - A race played by script (`--press 700:coin,800:start,1000-1010:gas,
@@ -786,11 +819,14 @@ yet (stage 7).
 
 - (2026-12-22, found with Get Bass: at the end of its attract's catch the 3D
   went white and the sky and words did not.) Registers `0xF1180040` (layers 0
-  and 1) and `0xF1180044` (2 and 3): bytes 00 RR GG BB, each **signed**, added
+  and 1) and `0xF1180044` (2 and 3): bytes RR GG BB 00, each **signed**, added
   to every drawn pixel's colour. 0x7C takes black to white (31 of the
   palette's 5 bits, x 4), 0x80 white to black. MAME stores them and does not
   use them; Supermodel applies them (read only; which pair is which layers is
   its notes' "best guess": the games here set both alike nearly always).
+- **Red is the word's top byte** (corrected 2026-12-22; we had red and blue the
+  other way round, unseen while every fade checked was grey): Emergency Call
+  Ambulance's lost patient, red then red to black in Supermodel, faded in blue.
 - The fades: Get Bass 0 -> 0x7C -> 0 (frames 1620-1900, 4340-4490, headless);
   Daytona USA 2 from white into GENTLEMEN START YOUR ENGINES and to black
   (0x80) after it.
@@ -802,6 +838,19 @@ yet (stage 7).
 - Checked: test `tile_layers`; Get Bass's RAM the same; Cab603's
   `regress.sh`: five of seven the same, `sb` and `scud_medium` differ in frame
   3000 alone, which is the fade to black (its recording has to be accepted).
+
+#### The translator map's colours
+
+- **Header word 4 bit 7 (the "translator map")**: the polygon's colour counts in
+  sixteenths, 0x10 being the texture as it is, so it is taken times 16 (2026-12-22;
+  `scene.cpp` `model_polys`). Supermodel's reading (read only; our own code); MAME
+  names the bit and leaves it. Without it the faces were drawn at 4% instead of 63%:
+  Emergency Call Ambulance's walls, pillars and bridges in shade were black.
+- One frame of that game: 1743 of 32977 polygons have the bit, all textured, every
+  colour 0x17 or less; no light-coloured polygon has it.
+- A guess left out: 21 of them pass 0x10 (to 0x17) and would brighten the texture; we
+  hold them at white, Supermodel lets them.
+- Cab603's seven races: no picture changed (scudplus the same to the pixel).
 
 #### Translucency layers
 
@@ -915,6 +964,42 @@ yet (stage 7).
   rule: all under it shows (Get Bass's Clear water: the bass's soft fins and tail).
 - **Checked**: Cab603's seven races with and without it: RAM the same, at most
   0.08% of a picture changed; the tests; Get Bass's runs: its TECHNICAL 15o.
+
+### A Step 2.x game's light past white (2026-12-23)
+- The board does not cap a polygon's light (sun x N.L + ambient) at 1 from Step
+  1.5 on (Supermodel, read only). Ours lifts the cap for Step 1.5 memories; for a
+  Step 2.x game only if it sets `Real3D::light_past_white` (default off; carried
+  by `refresh_from` to the scene thread's copy), because Daytona 2's look with the
+  cap was kept by the maintainer. `M3_SM_LIGHT=2` still turns it on for any game.
+- Found with Emergency Call Ambulance: the patient's picture has sun 1.0 and
+  ambient 0.6, so skin is lit up to 1.6; capped, it was plain tan where
+  Supermodel's is nearly white. Cab603 does not set it: its races as before
+  (six ok, `scudplus` at its known 0.23%).
+
+### A shrunk model's light (2026-12-23)
+- A node's matrix may shrink its model; its normals shrink with it, and the
+  sun's part of the light (N.L) by as much, unless the node gives the scale (word
+  1, bit 0 set: a float, its two low bits masked), by which they are divided
+  again. So Supermodel (read only); MAME leaves the normals as the matrix makes
+  them and knows no such scale. Ours made every normal unit length.
+- `Real3D::shrunk_normals` (default off, a game's choice; carried by
+  `refresh_from`): the sun's scale of each vertex (`SceneVertex::probe`) times what is
+  left of the normal's length, so both lightings and the highlight take it. Growth is
+  not followed: the sun's part stops at full. Fixed shading has no normal: as before.
+- Found with Emergency Call Ambulance: a photo shrunk to 0.05 was about three
+  times brighter than Supermodel's. Not compared with a real cabinet.
+
+### Contour and the graded format (2026-12-23)
+- Contour (header word 6 bit 31) is a one-bit test: a texel is there or not. Texture
+  format 7 has 16 levels of alpha. MAME keeps only texels of 0xF8 and up, and so did
+  we (`model.frag`, 0.97): a texture whose alpha never reaches 15 is cut away whole.
+  Supermodel (read only) makes no contour test in format 7: such a polygon is solid,
+  or blended when its translucency mode asks for the texture's alpha.
+- `Real3D::graded_contour` (default off, a game's choice; carried by `refresh_from`):
+  the contour flag is not set on format 7 polygons (`scene.cpp`), so they also leave
+  the pass of translucent contour polygons that writes depth.
+- Found with Emergency Call Ambulance: a wet road with alpha 14 of 15 at most, blended on
+  one half of a bridge and contour on the other, was missing on the second half.
 
 ### 5a. The window's threads (`src/main.cpp`)
 
@@ -1127,6 +1212,42 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
   of 28 pictures identical, the other 4 differ only at the player car's
   wheels. Not checked: the 780M PC, Scud's packs (their repeated lamps
   have still neighbours: the prediction is then the camera's motion).
+
+#### Smoothing: a flattened shadow
+
+- **Seen** (2026-12-23, the maintainer, Emergency Call Ambulance from outside): the ambulance's shadow jumped
+  about under it, or was gone. Only in the pictures between (`M3_SMOOTH_T=0.5`); the plain ones are steady.
+- **Why**: the game presses the shadow onto the road with a matrix whose three axes lie in one plane.
+  It has no inverse; ours came from the rounding (the limit was a determinant of 1e-12).
+- **Now** (`motion`): under a thousandth of its axes' lengths multiplied, the plane's normal stands in for
+  the axis the other two span best without. All of the model lies in that plane, so nothing is lost.
+
+#### Smoothing: a new model each picture
+
+- **Seen** (same day): a boy's head moved about in a driving car. The game draws an animated head,
+  and its walkers, as another model on another node each picture: no key pair, so they were placed by the camera's
+  motion as still scenery is, half a picture's drive (17 cm) off.
+- **Now**: what has no pair takes one of the unpaired within 8 places in the list of its matched neighbour's pair:
+  the nearest to where it would have been moving with that neighbour, or standing still, within 0.2 m.
+  The first try, the next in the list within 2 m, paired switched lamps with the lamp beside them.
+  `M3_SMOOTH_NO_TURN=1` (debug): as before.
+
+#### Smoothing: a line of pieces
+
+- A HUD graph (the heart's trace) is drawn in pieces, each in the colour of its age: the colours move along it, the
+  pieces do not. Paired by colour, the line broke into dashes. A priority 3 key drawn more than once
+  in either picture is drawn as it is.
+
+#### Smoothing: a world of another scale
+
+- The limits (12 and 4 a picture, a wheel's 4 to its car) are metres, as Daytona's units are.
+  `Real3D::units_per_metre` (1 unless a game says; carried by `refresh_from` to `Scene::unit`) scales them.
+- The 12 m limit counts only if the thing moved as far for the eye too: a plane the camera flies beside
+  goes 20 m a picture in the world and was drawn a third of the screen off.
+- **Checked** (all four): 116 pictures between, over the whole of Emergency Call Ambulance: pixels like neither
+  neighbour 1.51% to 0.57% on average (what is left: fire, tumbling cones, a light switched on). Cab603, PE and
+  MEDIUM: the same score, up to 0.4% of a picture changed (flags, leaves, a sign). Plain pictures
+  the same to the byte. `core603_tests smooth_between`. Open, small: a cloud right before the eye jumps for one picture.
 
 #### When
 
@@ -1605,13 +1726,14 @@ stands in the descriptor, and the picture is the old one to the byte.
 
 #### For a game that is not in metres (2026-12-23; Reel603's boat)
 
-The lengths above were a car's. `SceneShadow` now has them, its defaults the old numbers (Cab603's
-pictures with `--live-shadows 1` byte-equal, PE frames 3500, 3980, 4040):
-- `unit`: the game's units in a metre (the 5-8 m above which nothing casts); `least`: the map's least width.
+Every length above is in metres, `SceneShadow::unit` the game's units in one ("A game of another scale", below). What a boat needs
+besides, the defaults a car's (merged with the scale 2026-12-23: Reel603's 41 frames the same as before; Cab603 and
+Siren603 not run on the merge):
+- `least`: the map's least width, metres.
 - `bias`, with `mark_caster(in, true)`: a caster that takes shadows too, its own among them (a deck
-  under its own seat). 0.01 for the cars, which take none.
+  under its own seat); metres. 0.01 for the cars, which take none.
 - `below`: only viewports of a lower priority take it (Reel603's 3D HUD is priority 2, with another frustum).
-- `self_lit` false: no self-lit polygon takes it, feet or not (a lake). `Foot::soft`: the patch's edge and height.
+- `self_lit` false: no self-lit polygon takes it, feet or not (a lake). `Foot::soft`: the patch's edge and height, metres.
 - They travel in free places of `model.frag`'s View (`spotd.zw`, `shsun.w`, each foot's first w).
 
 #### Only where one can fall (2026-12-23)
@@ -1665,6 +1787,14 @@ Report: Daytona's START / FINISH line stays bright under the AI cars. The line i
 02007071), which the rule above left out for the sake of smoke and spray. Those are cards that face the eye, so a see-through self-lit
 polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
 is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
+
+#### A game of another scale (2026-12-23)
+
+The lengths above are metres: a unit is one in Daytona's and Scud's worlds, but 0.1 m in Emergency Call
+Ambulance's, whose shadows came out with a tenth of the soft edge and lost any caster over half a metre up.
+`SceneShadow::unit` (units in a metre, 1 unless the game says) scales them: the map's least width, the
+feet's soft edge, the bias, the height a caster counts to, how far a foot is looked for between two pictures. `range` and
+the feet stay in the game's units. With 1 the pictures are the same to the byte.
 
 ### 5l. Two frames in work (2026-12-22; `VkRenderer::Frame`, `wait_ready`)
 
@@ -1728,7 +1858,7 @@ Off by default; off, nothing changed (formats, pictures).
 - `hdr_on`: the picture's targets are 16-bit floats (`color_fmt()`, all that were `COLOR_FMT`), so what goes past 1 is kept.
 - `sc_hdr`: the swapchain is 10-bit `HDR10_ST2084` (`VK_EXT_swapchain_colorspace`, asked for with a window), and `present`
   draws `hdr.frag` in place of the blit: gamma 2.2 to linear, 1.0 = `hdr_white` nits (200), from there a soft
-  shoulder to 1000 nits by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
+  shoulder to 1000 nits (twice the white from 500 up, `hdr_peak`) by the strongest colour (the hue kept), BT.2020's primaries, the PQ curve. `VK_EXT_hdr_metadata`
   is sent where there is one. `hdr10_code` is the same sum on the CPU.
 - `present` compares `sc_hdr` with what is asked and makes the swapchain again; a plain picture made on the way (the
   title's, `rs.hdr = false`) does not.
@@ -1821,6 +1951,46 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
 - **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
   (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
 
+### 5p. The CRT look (2026-12-23; `video/crt.cpp`, `shaders/crt.frag`, Settings > CRT look)
+
+Off (the default), Scanlines, Colour stripes, Trinitron or JVC; under it Scanline count, Scanline gaps and Curved screen
+(shown with a look on). One pass over the finished picture, menus included, in `present()`: in place of the blit, or of
+HDR's own pass (`hdr10.glsl` is their common last step). Our own sums; in no Quality level. `crt_look()` makes the numbers.
+
+- **In Settings** (2026-12-23) the rows have their own section, CRT screen; what was one long Display list is now Graphics
+  (Quality first), Light and shadow (the game's own rows in it), Display (the screen, HDR, the GPU driver last) and CRT screen.
+- **Scanlines**: a cosine about 1 down each line, in linear light, so the mean brightness stays; shallower where the
+  picture is bright (0.75 to 0.35), as a strong beam is wider. The wave's mean over the pixel's height is taken, not its
+  value at a point: no moire seen at 1080p, where a line has 2.8 pixels. Held to white without HDR (the hue kept).
+- **Gaps** (Thin, Normal, Thick: the depth times 0.55, 1, 1.5): past 0.75 a second cosine at twice the pitch narrows the
+  line, to all but black between at 4/3; the mean stays 1.
+- **Lines**: Auto is a line a row for a picture of 384 lines or fewer, else the look's own (384, the arcade's; 240 on the
+  two televisions). Or 240, 288, 384, 480. A line needs 2.5 pixels; with fewer, one every 3 pixels (`crt_lines`), or they would beat.
+- **Low pictures** (Resolution 384p and 240p, `render_height`): with a line a row (`rows`), each line takes its own row's
+  colours, blended only close to the next: crisp down, soft across, as a tube. At 240 the 2D layers are averaged over
+  the pixel (`layer.frag` `reduced`, only where a picture is over a tenth smaller): one sample a pixel dropped rows out of the letters.
+- **Masks**: stripes, red, green, blue, each a pixel wide (two at 4K), their mean 1; slots, the same with a bar across each
+  triad every sixth row, every other triad's half way.
+- **Trinitron and JVC** are after the kinds of tube, not measured from a set. Trinitron: a fine beam, deep stripes, a
+  cylinder of glass (top and bottom bow, the sides upright). JVC: a softer beam, slots, both ways curved.
+- **Curve** (Slight, Full): x grows with y squared and y with x squared, most at the edges; round corners, black past them.
+- **HDR**: HDR white goes to 800 nits; the peak is 1000, from 500 up twice the white (`hdr_peak`), so the lines keep room above it.
+- **The swapchain**: made again with images that can be drawn into when the look goes on; where the surface has none,
+  the blit stays (`sc_crt_no`). Off again: the blit, on the same swapchain.
+- Pictures the window saves are without it. `M3_CRT=0..4`, `M3_CRT_LINES`, `M3_CRT_GAPS`, `M3_CRT_CURVE` are over the
+  settings, and show it in headless pictures; `M3_CRT_SCREEN=3840x2160` with a small `--gpu` is a low picture on that screen.
+
+Checked (first two looks): off, a race frame byte-equal with the build before; HD 620 at 1080p, the last step on the GPU:
+0.9 ms the blit, 1.5 Scanlines, 2.0 Colour stripes (one reading, the laptop busy). Scanlines and stripes approved on the SER8 on a TV.
+Checked (the rest): Scanlines and stripes within 1 of 255 of before, on under 0.2% of the pixels; off and 496x384 byte-equal;
+all looks at 4K from 384, 240 and 2160 lines, and 1080p; the rows in the window; HDR10's swapchain at 384p with a
+Trinitron under the validation layer: nothing new. Mean linear light of that frame at 4K: 0.317 off, 0.298 Scanlines, 0.26-0.28 the
+televisions (what white cuts off without HDR). HD 620, a 1920x1080 window, curve Slight, 4x MSAA (one reading each):
+the last step 0.7 ms the blit, 2.9 Trinitron, 2.7 JVC at 384p; the picture itself 46 ms at full size, 9.7 at 384p.
+Checked (the Windows build under Wine, HD 620): one race frame, off and all four looks at 1080p, all four at 384p and the televisions
+at 240p on a 1080p screen: byte-equal with Linux's; the window at 384p with each look, slightly curved, captured from the screen: the look is there.
+Not checked: a real HDR screen, a phone, real Windows and its drivers. Not built: the menus kept clean.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound
@@ -1829,7 +1999,7 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   memory and interrupt-acknowledge callbacks go to it). The interrupt
   acknowledge is now a handler (`m68kconf.h`), so the DSB2's held timer
   interrupt clears when taken; the sound board answers autovector as before.
-- **The sound board**: SegaBassNative's (SCSP pair, 68000 at 11.29 MHz,
+- **The sound board**: Reel603's (SCSP pair, 68000 at 11.29 MHz,
   44.1 kHz), with the 16 MB sample ROM banking (stage 2).
 - **The DSB2** (`dsb2.*`, ours after MAME's `sega/dsb2.cpp`): a 68000 (MAME
   guesses 8 MHz) with a 128 KB program (`dsb_prog.bin`, big-endian; SP
@@ -3384,7 +3554,7 @@ After the fixes: no errors on either path, window or headless.
   answers `VK_SUBOPTIMAL_KHR` every time; that is not taken as a reason to
   remake the swapchain when we chose not to pre-rotate (`sc_turned`).
 - **Render scale**: `render_height` (settings.ini; the Display menu's
-  "Resolution": Full, 1080, 720, 540): the picture drawn that many lines high
+  "Resolution": Full, 1080, 720, 540, and 384 and 240 for the CRT look, 5p): the picture drawn that many lines high
   and scaled up by the present's blit; the menus are laid out at that size
   too, pointer positions scaled (`ui_k`). Phone defaults (`Settings()` on
   Android): 720 lines, no MSAA, no bloom, the arcade's texture filter.

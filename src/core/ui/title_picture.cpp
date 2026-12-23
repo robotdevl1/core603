@@ -111,9 +111,10 @@ bool draw_cut(m3::VkRenderer& gpu, const m3::Scene& scene, const std::vector<uin
     if (big.size() != size_t(rs.width) * rs.height) return false;
     const float cx = look.title_mirror ? 1.0f - look.title_centre_x : look.title_centre_x;
     const int x0 = std::clamp(int(std::lround(rs.width * cx - w * 0.5)), 0, rs.width - w);
+    const int y0 = std::clamp(int(std::lround(rs.height * look.title_top)), 0, rs.height - h);
     for (int y = 0; y < h; y++) {
         uint32_t* row = rgba + size_t(y) * w;
-        memcpy(row, &big[size_t(y) * rs.width + x0], size_t(w) * 4);
+        memcpy(row, &big[size_t(y0 + y) * rs.width + x0], size_t(w) * 4);
         if (look.title_mirror) std::reverse(row, row + w);
     }
     for (size_t i = 0; i < size_t(w) * h; i++) rgba[i] |= 0xff000000u;
@@ -159,15 +160,16 @@ bool draw_title_picture(m3::VkRenderer& gpu, const m3::Scene& scene, const std::
     if (w < 16 || h < 16 || sheet0.size() != SHEET || sheet1.size() != SHEET) return false;
     const m3::RenderSettings was = gpu.output();
     m3::RenderSettings rs = was;   // the player's look (filter, bloom, ...) at the title's size, wide
-    rs.width = int(std::lround(w * TITLE_ZOOM)); rs.height = int(std::lround(h * TITLE_ZOOM));
-    rs.widescreen = true; rs.max_aspect = 0; rs.game_layout = false; rs.zoom = 1.0f; rs.scale_3d = 1.0f;
+    const ArcadeLook& look = arcade_look(set);
+    const float size = std::max(1.0f, look.title_size);
+    rs.width = int(std::lround(w * size)); rs.height = int(std::lround(h * size));
+    rs.widescreen = true; rs.max_aspect = 0; rs.game_layout = false; rs.zoom = look.title_view; rs.scale_3d = 1.0f;
     rs.hdr = false;   // (kept as a plain picture)
     if (title_plain(set)) { rs.bloom = false; rs.lighting = 0; }
     gpu.set_output(rs);
     const int lw = gpu.layer_width();
     std::vector<uint32_t> none(size_t(lw) * 384, 0);
     gpu.set_layers(none.data(), none.data(), lw);
-    const ArcadeLook& look = arcade_look(set);
     const size_t px = size_t(w) * h;
     // in layers, each split; one that cannot be: the picture whole, below
     const int n = look.title_split && look.title_layer ? std::min(look.title_layers, TitleWater::LAYERS) : 0;

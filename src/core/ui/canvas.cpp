@@ -209,7 +209,7 @@ float Canvas::game_line_h(int mult) const {
 
 float Canvas::game_cw(int mult) const {
     if (game_src.classic() || game_src.empty()) return float(GAME_GLYPH_W * game_k(mult));
-    const float f = game_line_h(mult) / float(game_src.ch);
+    const float f = game_line_h(mult) / float(game_src.ch) * (mult < GAME_BIG ? game_src.narrow : 1.0f);
     if (game_src.adv.empty()) return std::round(float(game_src.cw) * f);
     float sum = 0;
     for (int c = 'A'; c <= 'Z'; c++) sum += float(game_src.adv[size_t(c - 0x20)]);
@@ -462,8 +462,8 @@ bool Canvas::layout(int w, int h) {
         int shelf = used;
         for (int i = 0; i < GAME_SIZES; i++) {
             const int cph = std::max(1, int(std::lround(16.0f * float(GAME_MULTS[i]) * scale * f.line)));
-            const float fk = float(cph) / float(f.ch);
-            const int cpw = std::max(1, int(std::lround(float(f.cw) * fk))), gap = 1;
+            const float fk = float(cph) / float(f.ch), fw = fk * (GAME_MULTS[i] < GAME_BIG ? f.narrow : 1.0f);   // down, across
+            const int cpw = std::max(1, int(std::lround(float(f.cw) * fw))), gap = 1;
             const int cols = std::max(1, std::min(GAME_FONT_COLS, AW / (cpw + 2 * gap))), rows = (n + cols - 1) / cols;
             const int pw = cols * (cpw + 2 * gap), ph = rows * (cph + 2 * gap);
             if (shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
@@ -496,7 +496,7 @@ bool Canvas::layout(int w, int h) {
                     }
             }
             game_sheet[i] = Image{0.0f, float(shelf) / ATLAS_H, float(pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
-            game_cells[i] = GameCells{cols, rows, cpw, cph, gap, fk};
+            game_cells[i] = GameCells{cols, rows, cpw, cph, gap, fw};
             game_ks[i] = std::max(1, int(std::lround(fk)));
             shelf += ph + 1;
         }
@@ -656,6 +656,22 @@ void Canvas::rect_h(float x, float y, float w, float h, Color left, Color right,
 void Canvas::shadow(float x, float y, float w, float h, float radius, float blur, Color c) {
     float hw = w * 0.5f, hh = h * 0.5f, pad = blur + 2;
     quad(x - pad, y - pad, x + w + pad, y + h + pad, -hw - pad, -hh - pad, hw + pad, hh + pad, c, 1, hw, hh, std::min(radius, std::min(hw, hh)), blur, 0);
+}
+
+void Canvas::line(float x0, float y0, float x1, float y1, float w, Color c, float feather) {
+    // a rounded rectangle along the line, as rect()'s: its UVs are places from its middle
+    const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+    const float ux = len > 0 ? dx / len : 1.0f, uy = len > 0 ? dy / len : 0.0f;
+    const float hh = w * 0.5f, hw = len * 0.5f + hh, pad = feather + 1.5f;
+    const float a = hw + pad, b = hh + pad, mx = (x0 + x1) * 0.5f, my = (y0 + y1) * 0.5f;
+    const float uv[8] = {-a, -b, a, -b, -a, b, a, b};
+    float xy[8];
+    for (int i = 0; i < 4; i++) {
+        xy[i * 2] = mx + uv[i * 2] * ux - uv[i * 2 + 1] * uy;
+        xy[i * 2 + 1] = my + uv[i * 2] * uy + uv[i * 2 + 1] * ux;
+    }
+    const Color cs[4] = {c, c, c, c};
+    quad4(xy, uv, cs, 1, hw, hh, hh, feather, 0);
 }
 
 void Canvas::image(const Image& im, float x, float y, float w, float h, Color tint) {

@@ -45,12 +45,12 @@ void make_palette(const uint8_t* pal, std::vector<uint32_t>& out) {
 }
 
 // A pair of layers' colour offset (docs/TECHNICAL 5 "The tile layers' colour
-// offsets"): 00 RR GG BB in the board's byte order, each signed and added to
+// offsets"): RR GG BB 00 as the program writes the word, each signed and added to
 // the colour; 0x7c (31 of the palette's 5 bits, x 4) takes black to white.
 struct ColourOffset {
     int add[3];   // red, green, blue, in 8 bits
     explicit ColourOffset(uint32_t reg) {
-        for (int i = 0; i < 3; i++) add[i] = int(int8_t(uint8_t(reg >> (8 + 8 * i)))) * 255 / 124;
+        for (int i = 0; i < 3; i++) add[i] = int(int8_t(uint8_t(reg >> (24 - 8 * i)))) * 255 / 124;
     }
     bool any() const { return add[0] || add[1] || add[2]; }
     uint32_t operator()(uint32_t c) const {   // (a transparent pixel, 0, stays so)

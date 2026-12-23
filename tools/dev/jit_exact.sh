@@ -7,6 +7,7 @@
 # REGRESS_BUILD: the build folder to check (default build), as a game's regress.sh has it
 set -euo pipefail
 . "$(dirname "$0")/../game_conf.sh"
+. "$(dirname "$0")/check_lock.sh"
 F=${1:-3000}
 R=${JIT_RACE:?core603.conf has no JIT_RACE}
 H=${REGRESS_BUILD:-build}/${HEADLESS:-core603_headless}
