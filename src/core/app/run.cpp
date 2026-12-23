@@ -4,6 +4,7 @@
 // menu over it. The board runs on a game thread, the picture on this one
 // (TECHNICAL.md 5a, 10). Our code (MIT).
 #include "core/app/game_module.h"
+#include "core/app/ram_poke.h"
 #include "core/board/model3.h"
 #include "core/platform/fs.h"
 #include "core/platform/env.h"
@@ -853,6 +854,7 @@ int run(GameModule& module, int argc, char** argv) {
             }
             if (!script.empty()) m3::apply_presses(board, script);
             module.inputs(board);
+            ram_poke(board);   // debug: M3_RAM_POKE
             double a = clock_s();
             board.run_frame();
             module.after_frame(board);   // (a game without a drive board program sets board.drive.motor here)

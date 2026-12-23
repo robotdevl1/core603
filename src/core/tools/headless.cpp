@@ -13,6 +13,7 @@
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
 #include "../app/game_module.h"
 #include "../app/headless.h"
+#include "../app/ram_poke.h"
 #include "../ui/frontend.h"   // ui::ProgramText: the program's names
 #include "../board/model3.h"
 #include "../platform/app_name.h"
@@ -670,22 +671,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
                 q = *e2 == ',' ? e2 + 1 : e2;
             }
         }
-        if (static const char* rp = getenv("M3_RAM_POKE"); rp) {   // debug: "F,ADDR,VALUE[,ADDR,VALUE..][;F,...]" (hex address, hex 16-bit value) written into main RAM at frame F
-            static std::vector<std::vector<uint32_t>> groups = [] {
-                std::vector<std::vector<uint32_t>> g(1);
-                for (const char* q = rp; *q;) {
-                    char* e2; g.back().push_back(uint32_t(strtoul(q, &e2, g.back().empty() ? 10 : 16)));
-                    if (e2 == q) break;
-                    if (*e2 == ';') g.emplace_back();
-                    q = *e2 == ',' || *e2 == ';' ? e2 + 1 : e2;
-                }
-                return g;
-            }();
-            for (auto& v : groups)
-                if (!v.empty() && board->frame == v[0])
-                    for (size_t i = 1; i + 1 < v.size(); i += 2)
-                        if (v[i] + 1 < board->ram.size()) { board->ram[v[i]] = uint8_t(v[i + 1] >> 8); board->ram[v[i] + 1] = uint8_t(v[i + 1]); }
-        }
+        app::ram_poke(*board);   // debug: M3_RAM_POKE
         if (static const char* bp = getenv("M3_BACKUP_POKE"); bp) {   // debug: as M3_RAM_POKE, into the backup SRAM at its offset in backup.bin, the 16-bit value as that file holds it (low byte first)
             static std::vector<std::vector<uint32_t>> groups = [] {
                 std::vector<std::vector<uint32_t>> g(1);
