@@ -1934,6 +1934,8 @@ Off (the default), Scanlines, Colour stripes, Trinitron or JVC; under it Scanlin
 (shown with a look on). One pass over the finished picture, menus included, in `present()`: in place of the blit, or of
 HDR's own pass (`hdr10.glsl` is their common last step). Our own sums; in no Quality level. `crt_look()` makes the numbers.
 
+- **In Settings** (2026-12-23) the rows have their own section, CRT screen; what was one long Display list is now Graphics
+  (Quality first), Light and shadow (the game's own rows in it), Display (the screen, HDR, the GPU driver last) and CRT screen.
 - **Scanlines**: a cosine about 1 down each line, in linear light, so the mean brightness stays; shallower where the
   picture is bright (0.75 to 0.35), as a strong beam is wider. The wave's mean over the pixel's height is taken, not its
   value at a point: no moire seen at 1080p, where a line has 2.8 pixels. Held to white without HDR (the hue kept).

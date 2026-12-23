@@ -57,30 +57,33 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Quit game", QUIT_HELP, BUTTON, QUIT},
     };
     static const std::vector<Item> settings_items = {
-        {"Display", "", SECTION, NONE},
+        {"Graphics", "", SECTION, NONE},
         {"Quality", "The picture's settings in one go, for your graphics card: lighting, textures, anti-aliasing, resolution, shadows and effects. Custom: changed one by one, below.", CHOICE, QUALITY},
+        {"Resolution", "Fewer lines, scaled up: much faster on a small graphics chip, a little softer. 384p (the arcade's) and 240p are for the CRT look. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
+        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture. Quality leaves it alone.", CHOICE, SCALE_3D},
+        {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
+        {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
+        {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
+        {"Light and shadow", "", SECTION, NONE},
+        {"Lighting", "", CHOICE, LIGHTING},   // ProgramText::lighting_help (Bloom, Music and Effects: theirs)
+        {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
+        {"Bloom", "", TOGGLE, BLOOM},
+        {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
+        {"Display", "", SECTION, NONE},
 #ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
 #endif
         {"Widescreen", WIDE_HELP, TOGGLE, WIDESCREEN},
         {"Picture width", "With widescreen: as wide as the screen, or no wider than 16:9 or 21:9 (bars beyond) on very wide screens.", CHOICE, MAX_ASPECT},
-        {"Lighting", "", CHOICE, LIGHTING},   // ProgramText::lighting_help (Bloom, Music and Effects: theirs)
-        {"Textures", "Smooth: distant textures without the shimmer. Sharp: also close ones upscaled (crisper; costs more GPU). Arcade: as MAME draws them.", CHOICE, TEXTURE_FILTER},
-        {"Anti-aliasing", "Smooths the jagged edges of the 3D (multisampling). More samples cost more of the graphics card.", CHOICE, MSAA},
-        {"Resolution", "Fewer lines, scaled up: much faster on a small graphics chip, a little softer. 384p (the arcade's) and 240p are for the CRT look. Full: the screen's own.", CHOICE, RENDER_HEIGHT},
-        {"3D resolution", "The 3D alone drawn smaller (faster) or larger (finer, for a strong graphics card) than the picture; the dials, the text and the menus stay sharp. 100%: as the picture. Quality leaves it alone.", CHOICE, SCALE_3D},
-        {"Smooth motion", "The 3D drawn at your screen's refresh rate, moved between the arcade's 57.5 pictures a second (shown about a frame later). Off: the arcade's own pictures.", TOGGLE, SMOOTH},
-        {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
-        {"Bloom", "", TOGGLE, BLOOM},
-        {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
         {"HDR", "Lamps, flames, bright skies and the sun's glints shine brighter than the white of the dials and the text. For a screen in HDR mode.", TOGGLE, HDR},
         {"HDR white", "How bright white is, in nits: the dials, the text and the menus, and the picture with them. Around 200 suits most rooms.", CHOICE, HDR_WHITE},
+        {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
+        {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
+        {"CRT screen", "", SECTION, NONE},
         {"CRT look", "The look of a tube, over the menus too: scanlines, colour stripes, or in the manner of a Trinitron or JVC television. Best at 4K, with Resolution at 384p or 240p.", CHOICE, CRT_LOOK},
         {"Scanline count", "How many lines down the screen: fewer are thicker. Auto: a line for each row of a 384p or 240p picture; else 384, the arcade's, or 240 on the televisions. A small screen shows fewer.", CHOICE, CRT_LINES},
         {"Scanline gaps", "How dark and wide the gaps between the lines are.", CHOICE, CRT_GAPS},
         {"Curved screen", "The picture bent towards its edges, with round corners, as on a tube's glass. A Trinitron's sides stay straight.", CHOICE, CRT_CURVE},
-        {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
-        {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
         {"Sound", "", SECTION, NONE},
         {"Volume", "All of the game's sound.", SLIDER, VOLUME},
         {"Music", "", SLIDER, MUSIC_VOLUME},
