@@ -1603,6 +1603,17 @@ stands in the descriptor, and the picture is the old one to the byte.
 - The level is kept when a scene asks for none (the pipelines are not made again);
   its viewports then have strength 0.
 
+#### For a game that is not in metres (2026-12-23; Reel603's boat)
+
+The lengths above were a car's. `SceneShadow` now has them, its defaults the old numbers (Cab603's
+pictures with `--live-shadows 1` byte-equal, PE frames 3500, 3980, 4040):
+- `unit`: the game's units in a metre (the 5-8 m above which nothing casts); `least`: the map's least width.
+- `bias`, with `mark_caster(in, true)`: a caster that takes shadows too, its own among them (a deck
+  under its own seat). 0.01 for the cars, which take none.
+- `below`: only viewports of a lower priority take it (Reel603's 3D HUD is priority 2, with another frustum).
+- `self_lit` false: no self-lit polygon takes it, feet or not (a lake). `Foot::soft`: the patch's edge and height.
+- They travel in free places of `model.frag`'s View (`spotd.zw`, `shsun.w`, each foot's first w).
+
 #### Its cost
 
 HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:

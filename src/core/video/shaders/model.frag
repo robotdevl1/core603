@@ -36,10 +36,10 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // promises; vk_renderer.cpp ViewData, one a viewport by a dynamic offset).
 // spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
 // spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
-// 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth)
+// 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth); z a live shadow's bias, w 1: self-lit polygons take none
 layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[30]; } vw;
 // live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
-// the map's place and depth; shsun: towards the sun; shhow: x strength (0: none in
+// the map's place and depth; shsun: towards the sun, w the game's units in a metre; shhow: x strength (0: none in
 // this viewport), y the units its depth spans, z gone at this depth from the eye;
 // shcells: 64 x 64 bits, where the map holds anything within the filter's reach.
 // SHADOW: 0 not compiled in, 1 on, 2 high
@@ -183,9 +183,10 @@ float contact_shadow() {
     for (int i = 0; i < n; i++) {
         vec3 d = i_vpos - vw.shfeet[3 * i].xyz;
         vec4 a = vw.shfeet[3 * i + 1], b = vw.shfeet[3 * i + 2];
-        vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w);
+        float soft = vw.shfeet[3 * i].w;
+        vec2 q = (abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w)) / soft;
         if (max(q.x, q.y) > 0.35) continue;
-        float up = abs(dot(d, cross(a.xyz, b.xyz)));
+        float up = abs(dot(d, cross(a.xyz, b.xyz))) / soft;
         float edge = length(max(q + 0.45, vec2(0.0)));   // from 0.45 inside the edge to 0.35 outside it
         dark = max(dark, (1.0 - smoothstep(0.0, 0.8, edge)) * (1.0 - smoothstep(0.25, 1.2, up)));
     }
@@ -200,7 +201,7 @@ float sun_shadow() {
     vec3 face = cross(dFdx(i_vpos), dFdy(i_vpos));   // the surface's own way up (before any return: derivatives)
     if (vw.shhow.x <= 0.0 || (i_flags & 128u) != 0u || i_depth >= vw.shhow.z) return 1.0;
     if ((i_flags & (1u << 28)) == 0u) {   // self-lit: a lamp or a sign takes none; a road drawn so (Scud's night) and paint on one (Daytona's start line) do: level as the cars stand
-        if (vw.shhow.w < 1.0) return 1.0;
+        if (vw.shhow.w < 1.0 || vw.spotd.w > 0.0) return 1.0;
         vec3 up = cross(vw.shfeet[1].xyz, vw.shfeet[2].xyz);
         if (abs(dot(normalize(i_normal), up)) < 0.7) return 1.0;
         // see-through: smoke and spray are cards facing the eye, whatever their normals say
@@ -226,7 +227,7 @@ float sun_shadow() {
             vec2 a = max(reach - abs(corner - 0.5 - st), 0.0), b = max(reach - abs(corner + 0.5 - st), 0.0);
             vec4 w = vec4(a.x * b.y, b.x * b.y, b.x * a.y, a.x * a.y);
             vec4 over = (q.z - d) * vw.shhow.y;   // units it stands over this place
-            vec4 hit = step(d, vec4(0.99999)) * step(vec4(0.01), over) * (1.0 - smoothstep(vec4(5.0), vec4(8.0), over));
+            vec4 hit = step(d, vec4(0.99999)) * step(vec4(vw.spotd.z), over) * (1.0 - smoothstep(vec4(5.0), vec4(8.0), over / vw.shsun.w));
             sum += dot(w, hit);
             all += w.x + w.y + w.z + w.w;
         }

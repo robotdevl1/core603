@@ -135,14 +135,14 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
             out.feet[i][1][j] = f.side[0] * s.world[0][j] + f.side[1] * s.world[1][j] + f.side[2] * s.world[2][j];
             out.feet[i][2][j] = f.along[0] * s.world[0][j] + f.along[1] * s.world[1][j] + f.along[2] * s.world[2][j];
         }
-        out.feet[i][0][3] = 0;
+        out.feet[i][0][3] = f.soft;
         out.feet[i][1][3] = f.half[0];
         out.feet[i][2][3] = f.half[1];
     }
     // a foot's corners, a little wider than its soft edge, count for the map's place too
     auto corner = [&](uint32_t f, int c, float* p) {
         const auto& F = out.feet[f];
-        const float x = (c & 1 ? 1.0f : -1.0f) * (F[1][3] + 0.6f), z = (c & 2 ? 1.0f : -1.0f) * (F[2][3] + 0.6f);
+        const float x = (c & 1 ? 1.0f : -1.0f) * (F[1][3] + 0.6f * F[0][3]), z = (c & 2 ? 1.0f : -1.0f) * (F[2][3] + 0.6f * F[0][3]);
         for (int j = 0; j < 3; j++) p[j] = F[0][j] + x * F[1][j] + z * F[2][j];
     };
     for (uint32_t f = 0; f < out.feet_count; f++)
@@ -152,7 +152,7 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
             const float q[3] = {dot3(p, U), dot3(p, V), -dot3(p, L)};
             for (int j = 0; j < 3; j++) { lo[j] = std::min(lo[j], q[j]); hi[j] = std::max(hi[j], q[j]); }
         }
-    float size = 24.0f;   // units the map is wide; steps of a quarter (never less: an edge would turn sharp when a car is alone)
+    float size = s.least;   // units the map is wide; steps of a quarter (never less: an edge would turn sharp when a car is alone)
     const float need = std::max(hi[0] - lo[0], hi[1] - lo[1]) * (1.0f + 16.0f / float(shadow_size));   // (the filter's reach at the edges)
     while (size < need && size < 4096.0f) size *= 1.25f;
     const float texel = size / float(shadow_size);
@@ -163,9 +163,9 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
         for (int j = 0; j < 3; j++) out.m[a][j] = axis[a][j] / size;
         out.m[a][3] = -at / size;
     }
-    const float span = hi[2] - lo[2] + 0.2f;
+    const float span = hi[2] - lo[2] + 0.2f * s.unit;
     for (int j = 0; j < 3; j++) { out.m[2][j] = -L[j] / span; out.sun[j] = L[j]; }
-    out.m[2][3] = -(lo[2] - 0.1f) / span;
+    out.m[2][3] = -(lo[2] - 0.1f * s.unit) / span;
     out.span = span;
     // where there is anything to look at: each caster triangle's box, wider by the filter's reach, and the feet
     std::fill(std::begin(out.cells), std::end(out.cells), 0u);
@@ -200,6 +200,9 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
     static const float strength = getenv("M3_SHADOW_STRENGTH") ? float(atof(getenv("M3_SHADOW_STRENGTH"))) : -1.0f;   // debug
     out.strength = std::clamp(strength >= 0 ? strength : s.strength, 0.0f, 1.0f);
     out.range = s.range;
+    out.unit = s.unit;
+    out.bias = s.bias;
+    out.self_lit = s.self_lit;
     static const bool print = getenv("M3_PRINT_SHADOW_MAP") != nullptr;   // debug
     if (print) {
         uint32_t n = 0, v = 0;

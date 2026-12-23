@@ -1434,9 +1434,10 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         ViewData vd{{spx, spy, 1.0f / std::max(1.0f, v.spot_rx * kx), 1.0f / std::max(1.0f, v.spot_ry * ky)},
                           {v.spot_rgb[0], v.spot_rgb[1], v.spot_rgb[2], (spot_on ? 1.0f : 0.0f) + 2.0f * float(v.fog_spot) + 16.0f * std::floor(v.fog_spot_level * 255.0f + 0.5f)},
                           {v.spot_start, v.spot_extent, 0, 0}, {}, {}, {}, {}};
-        if (shadows && v.priority < 3 && v.x <= 1.0f && v.x + v.w >= 495.0f) {   // (the eye space the casters are in)
+        if (shadows && v.priority < std::min(scene.shadow.below, 3) && v.x <= 1.0f && v.x + v.w >= 495.0f) {   // (the eye space the casters are in)
             memcpy(vd.shadow, sun_map.m, sizeof vd.shadow);
             memcpy(vd.shadow_sun, sun_map.sun, sizeof sun_map.sun);
+            vd.shadow_sun[3] = sun_map.unit; vd.spotd[2] = sun_map.bias; vd.spotd[3] = sun_map.self_lit ? 0.0f : 1.0f;
             memcpy(vd.shadow_cells, sun_map.cells, sizeof vd.shadow_cells);
             vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);

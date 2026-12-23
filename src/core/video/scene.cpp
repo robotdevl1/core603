@@ -1056,8 +1056,9 @@ void Scene::build(const Real3D& r, int dump) {
     if (extras) extras->built(*this);
 }
 
-void Scene::mark_caster(SceneInstance& in) {
+void Scene::mark_caster(SceneInstance& in, bool takes) {
     in.caster = true;
+    if (takes) return;
     for (uint32_t i = in.first_opaque; i < in.first_opaque + in.opaque_count; i++) opaque[i].flags |= SHADOW_CASTER;
     for (uint32_t i = in.first_alpha; i < in.first_alpha + in.alpha_count; i++) alpha[i].flags |= SHADOW_CASTER;
 }
@@ -1534,7 +1535,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         if (!cut)   // each foot between its two places, as its caster
             for (SceneShadow::Foot& f : out.shadow.feet) {
                 const SceneShadow::Foot* from = nullptr;
-                float bd = 4.0f * 4.0f;
+                float bd = 4.0f * 4.0f * f.soft * f.soft;
                 for (const SceneShadow::Foot& p : prev.shadow.feet) {
                     const float x = p.at[0] - f.at[0], y = p.at[1] - f.at[1], z = p.at[2] - f.at[2], d = x * x + y * y + z * z;
                     if (d < bd) { bd = d; from = &p; }

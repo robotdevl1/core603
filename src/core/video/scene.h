@@ -102,9 +102,14 @@ struct SceneShadow {
     float strength = 0;      // how much of the light it takes (0..1)
     float contact = 0;       // the light lost right under a caster, whatever the sun: soft, over its foot
     // where casters stand (the first SHADOW_FEET are drawn): the middle on the ground, the unit axes across and along, half its size each way; world space
-    struct Foot { float at[3], side[3], along[3], half[2]; };
+    struct Foot { float at[3], side[3], along[3], half[2]; float soft = 1; };   // soft: its edge's width and its height, 1 a car's
     std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
+    float unit = 1;          // the game's units in a metre: the highest caster that shades a place (5-8 metres above it) goes by it
+    float least = 24;        // the map is never narrower (units): an edge would turn sharp when a caster is alone
+    float bias = 0.01f;      // a caster less than this above a place does not shade it (units): more where casters take shadows themselves
+    bool self_lit = true;    // level self-lit polygons take it too, where there are feet (a road drawn so; not a lake)
+    int below = 3;           // only viewports of a priority below this take it (the HUD's, or another frustum's, do not)
 };
 
 
@@ -188,7 +193,7 @@ struct Scene {
     std::vector<float> point_lights;
     SceneWater water;
     SceneShadow shadow;
-    void mark_caster(SceneInstance& in);   // it casts and takes no live shadow (after the walk)
+    void mark_caster(SceneInstance& in, bool takes = false);   // it casts, and takes no live shadow (takes: it does, its own too; SceneShadow::bias) (after the walk)
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)
     static void record(const Real3D& r, SectionRecord& rec);
