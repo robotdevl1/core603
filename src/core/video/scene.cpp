@@ -1029,6 +1029,7 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     v.alpha_count = uint32_t(s.alpha.size()) - v.first_alpha;
     bool keep = true;
     if (const char* only = getenv("M3_ONLY_VP")) keep = atoi(only) == vp_index; // debug: one viewport alone
+    if (const char* h = getenv("M3_HUD_FROM")) keep = keep && v.priority < atoi(h);   // debug: viewports of this priority and up left out (ArcadeLook::title_hud)
     if (v.opaque_count || v.alpha_count) vp_index++;
     if (!keep) { s.opaque.resize(v.first_opaque); s.alpha.resize(v.first_alpha); s.instances.resize(first_instance); return; }
     if (v.opaque_count || v.alpha_count) s.viewports.push_back(v);

@@ -1642,7 +1642,9 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const Screen base = screen == PAUSE || screen == MAIN || alone || stack.empty() ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
-    if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
+    const bool own_band = own_look && own_look->band_draw;   // (drawn with the page's name, below)
+    if (own_band) {
+    } else if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
         const std::vector<uint32_t>& b = own_look->menu_band;
         const float k = 2 * sq / float(b.size());
         for (size_t i = 0; i < b.size(); i++) {
@@ -1665,7 +1667,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         // (a game's own band: a pill, its ends half circles)
         const float bh = th + 12 * s;
         const bool pill = own_look && !own_look->menu_band.empty();
-        c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
+        if (own_band) own_look->band_draw(c, band + sq, tw, t_total, alpha);
+        else c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
                Color(0, 0, 0, 0.85f * alpha), pill ? bh * 0.5f : 0.0f);
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
         if (base == PAUSE && !pause_note.empty()) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, pause_note, AMBER.alpha(alpha), CENTER);
@@ -1891,7 +1894,9 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
         c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
-        if (c.strip.ok) {
+        if (own_look && own_look->band_draw) {
+            own_look->band_draw(c, band + sq, 0, t_total, 1 - p);
+        } else if (c.strip.ok) {
             // the game's strip (GameFont::strip) repeated across, its middle on the band's
             const float k = std::max(1.0f, std::round(arcade_look(game).strip_k * s));
             const float sw = float(c.strip.w) * k, sh = float(c.strip.h) * k;

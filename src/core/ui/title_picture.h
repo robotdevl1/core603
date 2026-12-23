@@ -21,9 +21,8 @@ inline uint64_t title_frame(const std::string& set) { return arcade_look(set).ti
 inline std::string title_scene_path(const std::string& set_dir) { return set_dir + "/title.scene"; }
 // raised when the way it is made changes: an older file is made again
 constexpr uint32_t TITLE_SCENE_VERSION = 1;
-// the crop: drawn at this many times the window, its top kept, centred
+// the crop: drawn at title_size times the window, cut from title_top down, centred
 // across at title_centre_x of the drawn width (Daytona 2: the two cars' middle)
-constexpr float TITLE_ZOOM = 1.2f;
 inline float title_centre_x(const std::string& set) { return arcade_look(set).title_centre_x; }
 // drawn plain: no bloom, the arcade's lighting (no specular)
 inline bool title_plain(const std::string& set) { return arcade_look(set).title_plain; }

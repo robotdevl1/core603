@@ -658,6 +658,22 @@ void Canvas::shadow(float x, float y, float w, float h, float radius, float blur
     quad(x - pad, y - pad, x + w + pad, y + h + pad, -hw - pad, -hh - pad, hw + pad, hh + pad, c, 1, hw, hh, std::min(radius, std::min(hw, hh)), blur, 0);
 }
 
+void Canvas::line(float x0, float y0, float x1, float y1, float w, Color c, float feather) {
+    // a rounded rectangle along the line, as rect()'s: its UVs are places from its middle
+    const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+    const float ux = len > 0 ? dx / len : 1.0f, uy = len > 0 ? dy / len : 0.0f;
+    const float hh = w * 0.5f, hw = len * 0.5f + hh, pad = feather + 1.5f;
+    const float a = hw + pad, b = hh + pad, mx = (x0 + x1) * 0.5f, my = (y0 + y1) * 0.5f;
+    const float uv[8] = {-a, -b, a, -b, -a, b, a, b};
+    float xy[8];
+    for (int i = 0; i < 4; i++) {
+        xy[i * 2] = mx + uv[i * 2] * ux - uv[i * 2 + 1] * uy;
+        xy[i * 2 + 1] = my + uv[i * 2] * uy + uv[i * 2 + 1] * ux;
+    }
+    const Color cs[4] = {c, c, c, c};
+    quad4(xy, uv, cs, 1, hw, hh, hh, feather, 0);
+}
+
 void Canvas::image(const Image& im, float x, float y, float w, float h, Color tint) {
     if (!im.ok) return;
     quad(x, y, x + w, y + h, im.u0, im.v0, im.u1, im.v1, tint, 0);

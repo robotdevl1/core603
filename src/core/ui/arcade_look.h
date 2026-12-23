@@ -14,6 +14,7 @@ namespace m3 { class Model3; struct SceneVertex; }
 namespace ui {
 
 struct GameFont;   // game_font.h
+class Canvas;      // canvas.h
 
 // Moving water behind the title picture (ArcadeLook::title_split): drawn by
 // ui.frag (mode 4) wherever the split picture lets it through. Colours 0..255
@@ -59,6 +60,10 @@ struct ArcadeLook {
     uint64_t title_frame = 0;     // the attract's frame for the title picture (title_picture.h); 0: none
     int title_hud = 3;            // the title picture leaves out viewports of this priority and up (the HUD: insets, emblems; at most 3)
     float title_centre_x = 0.5f;  // the title picture's crop: centred across at this fraction of its width
+    // the rest of the crop: drawn title_size times the window, title_top of that
+    // height cut off its top; title_view below 1: the arcade's view that much
+    // smaller, what lies past its edges drawn too (RenderSettings::zoom)
+    float title_size = 1.2f, title_top = 0.0f, title_view = 1.0f;
     bool title_plain = false;     // the title picture drawn without bloom, in the arcade's lighting
     bool title_mirror = false;    // the title picture mirrored left to right (title_centre_x is then in the mirrored picture)
     // the game's own finish on the title picture once it is drawn, cut and
@@ -91,6 +96,10 @@ struct ArcadeLook {
     // right). menu_edge set: the menus' colours are the game's, the
     // Settings' Menu colour row is not shown
     std::vector<uint32_t> menu_band;
+    // instead of it, the game's own band, under a page's name and on the title
+    // screen: drawn across the window, its middle at y; name_w the name's
+    // width over its middle (0: the title screen, no name); time in seconds
+    std::function<void(Canvas&, float y, float name_w, float time, float alpha)> band_draw;
     uint32_t menu_edge = 0, menu_bar_l = 0, menu_bar_r = 0;
     bool menu_labels_small = false;   // a page's labels all at the hints' size (else a too long one only)
     // the title's strip (GameFont::strip, cut by font_cut with the font):

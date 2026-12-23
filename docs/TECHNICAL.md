@@ -365,6 +365,20 @@ regress not run).
   up. `run_to_logo` raises theirs to 3, which `save_title_scene` always left
   out. Siren603's patient window has priority 2.
 
+### 2m3. A game's own band, and a title picture past the arcade's edges (2026-12-23; `ui/arcade_look.h`, `ui/title_picture.cpp`, `ui/canvas.*`, `ui/frontend.cpp`)
+
+- `band_draw`: the game draws the band under a page's name and on the title
+  screen itself, each picture (the time is given, so it can move), in place of
+  the stripes, the strip and the chequers. The name's black pill is then left
+  out: the game is given the name's width. For Siren603's heart monitor.
+- `Canvas::line`: a straight line at any angle with round ends and a smooth
+  edge; a wide `feather` makes a glow. One rounded rectangle, turned.
+- The title's crop: `title_size` (1.2, the old constant), `title_top` (0) and
+  `title_view` (1). Below 1 the view is drawn smaller, with what lies past the
+  arcade's edges (`RenderSettings::zoom`, the logo capture's): what stands at the
+  foot of the arcade's screen can then be put higher. The defaults draw as before.
+- `M3_HUD_FROM=N` (debug, `--from-3d`): viewports of priority N and up left out.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are
