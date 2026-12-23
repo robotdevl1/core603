@@ -15,6 +15,7 @@
 
 namespace m3 {
 struct Scene;
+struct SceneVertex;
 struct SceneWater;
 struct Real3D;
 
@@ -375,6 +376,14 @@ private:
     // per scene instance: where its opaque vertices went in the vertex buffer
     // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")
     std::vector<uint32_t> inst_opaque_at;
+    // the model pipelines without the live shadows' code ([1]: with the glow mask), for what can take
+    // none; made with shadow_level only (TECHNICAL 5k "Only where one can fall")
+    struct PlainPipes { VkPipeline opaque = VK_NULL_HANDLE, alpha = VK_NULL_HANDLE, alpha_z = VK_NULL_HANDLE, solid = VK_NULL_HANDLE, under = VK_NULL_HANDLE; };
+    PlainPipes plain[2];
+    struct ShadowRun { uint32_t first, count; bool takes; };
+    std::vector<ShadowRun> runs;   // shadow_runs's: a viewport's opaque vertices as uploaded
+    static bool takes_shadow(const ShadowView& m, const std::vector<SceneVertex>& vs, uint32_t first, uint32_t count);
+    void shadow_runs(const Scene& scene, const ShadowView& m, uint32_t vi);
     // HDR output (TECHNICAL 5m; hdr.cpp). hdr_on: the targets hold light past white
     // (16-bit floats); sc_hdr: the swapchain is HDR10 and present() draws into it
     bool hdr_on = false, sc_hdr = false;

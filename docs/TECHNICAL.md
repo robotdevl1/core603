@@ -1614,6 +1614,17 @@ pictures with `--live-shadows 1` byte-equal, PE frames 3500, 3980, 4040):
 - `self_lit` false: no self-lit polygon takes it, feet or not (a lake). `Foot::soft`: the patch's edge and height.
 - They travel in free places of `model.frag`'s View (`spotd.zw`, `shsun.w`, each foot's first w).
 
+#### Only where one can fall (2026-12-23)
+
+`model.frag` with `SHADOW` compiled in is slower for every pixel, shadow or none (Reel603's lake, HD 620: +3 to 4 ms
+at 1080p, the same with `SceneShadow::on` false or strength 0; the map itself next to nothing). So with a shadow
+level the model pipelines have twins without it (`VkRenderer::plain`), and each draw takes the heavy one only if it needs it:
+- `takes_shadow`: a triangle that is no caster, is lit (or `self_lit` with feet), is within `range` and touches a marked cell of
+  the 64 x 64 grid. These are `sun_shadow`'s own ways out, so what is drawn does not change.
+- Opaque polygons model by model in the buffer's order (`shadow_runs`; neighbours of one kind in one draw); a viewport's
+  translucent ones all together. Depth-only pipelines never have it.
+- `M3_SHADOW_ALL=1`: the heavy one wherever the viewport is shaded, as before (to compare; the look at the triangles is still paid).
+
 #### Its cost
 
 HD 620, 1920x1080 wide, defaults (4x MSAA, smooth, bloom), the GPU's whole ms:

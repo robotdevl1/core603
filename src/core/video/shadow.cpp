@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "vk_renderer.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -210,6 +211,70 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
         fprintf(stderr, "shadow map: %u models, %u vertices, %.1f units wide, a texel %.4f, %.1f deep, sun %.2f %.2f %.2f in the world\n", n, v, size, texel, span, s.sun[0], s.sun[1], s.sun[2]);
     }
     return true;
+}
+
+// Whether any of these polygons can take the shadow: model.frag's sun_shadow's own ways out, for whole
+// triangles (a little wide, for its rounding). Where none can, the shader without it draws the same.
+bool VkRenderer::takes_shadow(const ShadowView& m, const std::vector<SceneVertex>& vs, uint32_t first, uint32_t count) {
+    if (m.strength <= 0) return false;
+    const bool self_lit = m.self_lit && m.feet_count > 0;
+    const size_t end = std::min(size_t(first) + count, vs.size());
+    // the marked cells' box, so that most polygons are out after one axis
+    uint64_t row[64], any = 0;
+    int top = 64, bottom = -1;
+    for (int y = 0; y < 64; y++) {
+        row[y] = uint64_t(m.cells[y * 2 + 1]) << 32 | m.cells[y * 2];
+        any |= row[y];
+        if (row[y]) { top = std::min(top, y); bottom = y; }
+    }
+    if (!any) return false;
+    const float least[3] = {float(std::countr_zero(any)) / 64 - 0.001f, float(top) / 64 - 0.001f, -0.001f};
+    const float most[3] = {float(64 - std::countl_zero(any)) / 64 + 0.001f, float(bottom + 1) / 64 + 0.001f, 1e30f};
+    for (size_t i = first; i + 2 < end; i += 3) {
+        if ((vs[i].flags & SHADOW_CASTER) || (!self_lit && !(vs[i].flags & (1u << 28)))) continue;
+        if (-std::max({vs[i].pos[2], vs[i + 1].pos[2], vs[i + 2].pos[2]}) >= m.range) continue;
+        float lo[3], hi[3];
+        bool out = false;
+        for (int a = 0; a < 3 && !out; a++) {
+            const float* ax = m.m[a];
+            const float q0 = dot3(vs[i].pos, ax) + ax[3], q1 = dot3(vs[i + 1].pos, ax) + ax[3], q2 = dot3(vs[i + 2].pos, ax) + ax[3];
+            lo[a] = std::min({q0, q1, q2}); hi[a] = std::max({q0, q1, q2});
+            out = hi[a] < least[a] || lo[a] > most[a];
+        }
+        if (out) continue;
+        auto cell = [](float q) { return int(std::clamp(q, 0.0f, 1.0f) * 63.999f); };
+        const int x0 = cell(lo[0] - 0.001f), x1 = cell(hi[0] + 0.001f), y1 = cell(hi[1] + 0.001f);
+        const uint64_t across = (~uint64_t(0) << x0) & (~uint64_t(0) >> (63 - x1));
+        for (int y = cell(lo[1] - 0.001f); y <= y1; y++) if (row[y] & across) return true;
+    }
+    return false;
+}
+
+// A viewport's opaque vertices, in the order they were uploaded, in runs that take the shadow or do not.
+// What belongs to no model of its own is taken to.
+void VkRenderer::shadow_runs(const Scene& scene, const ShadowView& m, uint32_t vi) {
+    runs.clear();
+    const SceneViewport& v = scene.viewports[vi];
+    std::vector<ShadowRun> models;
+    for (size_t i = 0; i < scene.instances.size(); i++) {
+        const SceneInstance& in = scene.instances[i];
+        if (in.viewport == vi && in.opaque_count) models.push_back({inst_opaque_at[i], in.opaque_count, takes_shadow(m, scene.opaque, in.first_opaque, in.opaque_count)});
+    }
+    std::sort(models.begin(), models.end(), [](const ShadowRun& a, const ShadowRun& b) { return a.first < b.first; });
+    uint32_t at = v.first_opaque;
+    const uint32_t end = v.first_opaque + v.opaque_count;
+    auto add = [&](uint32_t count, bool takes) {
+        if (!count) return;
+        if (!runs.empty() && runs.back().takes == takes) runs.back().count += count;
+        else runs.push_back({at, count, takes});
+        at += count;
+    };
+    for (const ShadowRun& r : models) {
+        if (r.first < at || r.first + r.count > end) { runs.assign(1, {v.first_opaque, v.opaque_count, true}); return; }   // (not plain ranges)
+        add(r.first - at, true);
+        add(r.count, r.takes);
+    }
+    add(end - at, true);
 }
 
 // the map drawn (fit null: only made readable, the first time)
