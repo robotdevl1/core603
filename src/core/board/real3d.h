@@ -19,6 +19,10 @@ struct Real3D {
     std::vector<uint16_t> texture_ram[2] = {std::vector<uint16_t>(2048 * 1024), std::vector<uint16_t>(2048 * 1024)};
     uint32_t texture_fifo_pos = 0;
     int step = 0x10;                  // the board's step (BCD): node and vertex formats differ before 1.5
+    bool light_past_white = false;    // Step 2.x: the scene's light may pass 1, as Step 1.5's always does (a game's choice; TECHNICAL 5d)
+    bool shrunk_normals = false;      // a model its matrix shrinks takes less of the sun, unless its node gives the scale (a game's choice; TECHNICAL 5 "A shrunk model's light")
+    bool graded_contour = false;      // the contour test leaves the texture format with 16 levels of alpha (7) alone (a game's choice; TECHNICAL 5 "Contour and the graded format")
+    float units_per_metre = 1;        // the size of the game's world (a game's fact): smooth motion's limits are metres (TECHNICAL 5b "Smoothing: a world of another scale")
     const uint32_t* vrom = nullptr;   // word address 0 = MAME's m_vrom[0]
     uint32_t vrom_words = 0;
     uint64_t frames = 0;              // display lists ended

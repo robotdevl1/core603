@@ -1,9 +1,10 @@
 // The front end: the title screen, the main menu, settings, controls,
 // credits and the pause menu over the game. Keyboard, gamepad and mouse.
-// Our code (first written for SegaBassNative, ours too). TECHNICAL.md 10.
+// Our code (first written for Reel603, ours too). TECHNICAL.md 10.
 #pragma once
 #include "canvas.h"
 #include "settings.h"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -245,6 +246,11 @@ public:
     void fade_out(Request r);
 
     Request update(float dt, const Input& in);
+    // what the player's last input did to the menus, for a game with sounds
+    // for them (Siren603): called from update(), at most once a call; not for
+    // what the menus do by themselves (a page left when its jobs are done)
+    enum class Did { MOVED, CHANGED, OPENED, WENT_BACK };   // another row; a row's value; a page, a question or a closing fade; Back
+    std::function<void(Did)> did;
     // over_game: the game's picture is under the menu (pause)
     void draw(Canvas& c, float time, bool over_game);
     // the menu music's level 0..1 (fades)
@@ -287,6 +293,7 @@ private:
     void draw_hints(Canvas& c, float alpha);
     // the arcade look (the game's font): the pause and main menus and their
     // pages; `alpha` fades it in (from the title), `own_logo`: draw the logo
+    bool game_look(const Canvas& c) const;
     bool arcade_menu(const Canvas& c) const;
     void draw_arcade_menu(Canvas& c, float alpha, bool own_logo);
     void draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha);
@@ -295,6 +302,7 @@ private:
     int quality_level() const;                 // Settings::QUALITIES' one the settings stand at, -1 Custom
     void step_quality(int dir);
     AskText ask_words() const;                 // the pop-up's: quitting, or the game's (GameRows::ask_text)
+    Request update_menus(float dt, const Input& in);   // update() without `did`
     Request update_ask(const Input& in);
     void draw_ask(Canvas& c);
     void draw_game_ask(Canvas& c);   // the same in the arcade look

@@ -28,7 +28,7 @@ struct SceneVertex {
                        // 26 texture inverted, 27 the light not capped at 1 (Step 1.5+),
                        // 28 lit (sun or fixed shading: the spotlight adds to its light),
                        // 29 translucency layer 1 (only the nearest of a pixel drawn),
-                       // 30 water (WATER_SURFACE), 31 seen through it (WATER_UNDER): Scene::water
+                       // 30 water (WATER_SURFACE; without Scene::water: hides nothing under it), 31 seen through it (WATER_UNDER): Scene::water
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)
@@ -105,6 +105,7 @@ struct SceneShadow {
     struct Foot { float at[3], side[3], along[3], half[2]; };
     std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
+    float unit = 1;          // the game's units in a metre: the shadows' own lengths (soft edges, the map's least width, the height a caster counts to) are metres
 };
 
 
@@ -164,6 +165,7 @@ struct Scene {
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
+    float unit = 1;   // the game's units in a metre (Real3D::units_per_metre): the limits of scene_between
     // the game's additions to the walk (scene_extras.h): nodes replaced or
     // swapped, cars' nodes, the eye; its object for this picture (with the
     // inputs it took from the board), kept with the scene and reused; null:

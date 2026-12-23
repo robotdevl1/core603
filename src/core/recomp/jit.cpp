@@ -269,6 +269,7 @@ Jit::Jit(ppc::Cpu& c, uint8_t* r, uint32_t rs, const std::string& cache)
     // boot ran 79% -> 50%), up to 4 on 8+ threads
     unsigned n = hw >= 8 ? std::min(4u, hw / 2 - 1) : 1;
     if (const char* w = getenv("M3_JIT_THREADS")) n = std::max(1, atoi(w));
+    worker_count = n;   // before any starts: a worker runs before `workers` holds it
     for (unsigned i = 0; i < n; i++) workers.emplace_back([this, i] { plat::name_thread(("jit " + std::to_string(i)).c_str()); work(); });
 }
 
@@ -667,7 +668,7 @@ void Jit::work() {
             std::unique_lock<std::mutex> l(mu);
             cv.wait(l, [&] { return quit || !queue.empty(); });
             if (quit) break;
-            size_t want = std::min<size_t>(400, queue.size() / workers.size() + 1);
+            size_t want = std::min<size_t>(400, queue.size() / worker_count + 1);
             while (!queue.empty() && batch.size() < want) { batch.push_back(std::move(queue.front())); queue.pop_front(); }
         }
         auto t0 = std::chrono::steady_clock::now();

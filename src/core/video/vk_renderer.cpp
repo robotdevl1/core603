@@ -428,6 +428,8 @@ bool VkRenderer::create_pipelines(std::string& err) {
     }
     spec_data.depth_alpha = layer0_alpha;
     ok = ok && build(true, false, true, pipe_alpha_depth0, 1, false, false) && build(true, false, true, pipe_alpha_depth0_g, 2, false, false);
+    spec_data.depth_alpha = 0.98f;   // the solid pass (model.frag)
+    ok = ok && build(true, true, true, pipe_alpha_solid) && build(true, true, true, pipe_alpha_solid_g, 2);
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
@@ -610,7 +612,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want, bool hdr) const {
 }
 
 void VkRenderer::destroy_pass_pipelines() {
-    for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g,
+    for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
                           &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_shadow, &pipe_bloom_comp}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
@@ -1115,7 +1117,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     bool glows = mask_on;   // the pass being drawn has the glow mask
     VkPipeline p_opaque = mask_on ? pipe_opaque_g : pipe_opaque, p_alpha = mask_on ? pipe_alpha_g : pipe_alpha,
                      p_alpha_z = mask_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = mask_on ? pipe_alpha_depth_g : pipe_alpha_depth,
-                     p_alpha_depth0 = mask_on ? pipe_alpha_depth0_g : pipe_alpha_depth0;
+                     p_alpha_depth0 = mask_on ? pipe_alpha_depth0_g : pipe_alpha_depth0,
+                     p_alpha_solid = mask_on ? pipe_alpha_solid_g : pipe_alpha_solid;
     VkPipeline p_layer = mask_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
     static const bool glow_env = getenv("M3_BLOOM_SELF") != nullptr;   // (over the game's own, SceneViewport::glow_self)
@@ -1386,7 +1389,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const uint32_t nw = vi < alpha_water.size() ? alpha_water[vi] : n1;     // (the water, up to n1)
         static const bool layer0_all = getenv("M3_LAYER0_ALL") != nullptr;   // debug: layer 0 blended whole (before 2026-12-14)
         if (pass == 2 && (!layers || layer0_all)) continue;   // (M3_TRANS_LAYERS=0 too)
-        if (pass == 0 ? !v.opaque_count : pass == 1 ? !nc : pass <= 3 ? n1 <= nc : v.alpha_count <= n1) continue;
+        static const bool no_solid = getenv("M3_NO_SOLID") != nullptr;   // debug: no solid pass (before 2026-12-23)
+        const bool solid = layers && !layer0_all && !no_solid && nw > nc;
+        if (pass == 0 ? !v.opaque_count : pass == 1 ? !nc && !solid : pass <= 3 ? n1 <= nc : v.alpha_count <= n1) continue;
         const auto [vx, vy, vw, vh, sx, sy, shift_ndc] = place(vi);
         // a mirrored race (Scud's "reverse", Scene::mirror): the world flipped
         // about the viewport's middle (the projection's x negated: nothing is
@@ -1432,8 +1437,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (shadows && v.priority < 3 && v.x <= 1.0f && v.x + v.w >= 495.0f) {   // (the eye space the casters are in)
             memcpy(vd.shadow, sun_map.m, sizeof vd.shadow);
             memcpy(vd.shadow_sun, sun_map.sun, sizeof sun_map.sun);
+            vd.shadow_sun[3] = 1.0f / sun_map.unit;
             memcpy(vd.shadow_cells, sun_map.cells, sizeof vd.shadow_cells);
-            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
+            vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span / sun_map.unit; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
         const uint32_t view_at = uint32_t(vi * view_stride);
@@ -1471,8 +1477,14 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                 }
         }
         if (pass == 1) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_alpha_z);
-            vkCmdDraw(cmd, nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha, 0);
+            if (nc) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_alpha_z);
+                vkCmdDraw(cmd, nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha, 0);
+            }
+            if (solid) {   // layer 0's solid texels: seen through the glass in front of them (TECHNICAL 5 "solid texels under glass")
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p_alpha_solid);
+                vkCmdDraw(cmd, nw - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
+            }
         }
         if (pass == 2 || pass == 3) {   // layer 0: the same, before layer 1 (TECHNICAL 5 "Translucency layers: layer 0 too")
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 2 ? p_alpha_depth0 : p_alpha);
@@ -1520,7 +1532,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         gt_mark(GT_BLOOM);
         draw_at(settings.width, settings.height);
         glows = false;
-        p_opaque = pipe_opaque; p_alpha = pipe_alpha; p_alpha_z = pipe_alpha_z; p_alpha_depth = pipe_alpha_depth; p_alpha_depth0 = pipe_alpha_depth0;
+        p_opaque = pipe_opaque; p_alpha = pipe_alpha; p_alpha_z = pipe_alpha_z; p_alpha_depth = pipe_alpha_depth; p_alpha_depth0 = pipe_alpha_depth0; p_alpha_solid = pipe_alpha_solid;
         // the world brought to the output's size; without one the layer below as it is
         auto draw_under = [&](bool hud) {
             if (!world) { p_layer = hud ? pipe_layer : pipe_layer_1x; draw_below(); return; }

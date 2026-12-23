@@ -299,6 +299,8 @@ bool run_to_logo(const LogoBoard& lb, const std::string& data, LogoSource& out, 
             if (title_at && f >= title_at && !out.title) {    // the title picture's frame (the first drawn from it on)
                 out.title = std::make_shared<m3::Scene>();
                 out.title->build(board->real3d);
+                for (auto& v : out.title->viewports)   // the game's HUD: left out as priority 3 (save_title_scene)
+                    if (v.priority >= look.title_hud) v.priority = 3;
                 if (getenv("M3_LOG_TITLE")) printf("title: frame %llu (board %llu)\n", (unsigned long long)f, (unsigned long long)board->frame);
                 out.title_sheet0 = board->real3d.texture_ram[0];
                 out.title_sheet1 = board->real3d.texture_ram[1];

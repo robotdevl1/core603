@@ -78,6 +78,7 @@ a game's program and its callers, `jit_exact.sh` the recompiler against the
 interpreter, `win_check.sh` Windows under Wine against Linux,
 `mem_matrix.sh`, `check_sharing.py`, `check_regions.py` the import against
 MAME's memories, `mame_romsets.py` a game's ROM table from MAME's driver,
+`check_lock.sh` one check at a time in a game's folder,
 `vpad.py` / `vwheel.py` virtual pads and wheels, ...; `tools/mame/` MAME
 scripts: `shots.lua` snapshots with timed inputs, `trace.lua`, sound and
 UART logs). They

@@ -283,7 +283,7 @@ private:
     Image shadow_map;
     VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
     VkPipeline pipe_shadow = VK_NULL_HANDLE;
-    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range; uint32_t cells[128]; uint32_t feet_count; float feet[10][3][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range, unit; uint32_t cells[128]; uint32_t feet_count; float feet[10][3][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
     void create_shadow_map();
     bool create_shadow_pipeline(std::string& err);
     void destroy_shadow();                                      // shutdown
@@ -371,6 +371,8 @@ private:
     // colour; then its colour where that depth is met (TECHNICAL 5 "Translucency layers")
     VkPipeline pipe_alpha_depth = VK_NULL_HANDLE, pipe_alpha_depth_g = VK_NULL_HANDLE;
     VkPipeline pipe_alpha_depth0 = VK_NULL_HANDLE, pipe_alpha_depth0_g = VK_NULL_HANDLE;   // layer 0's: its nearly solid texels (DEPTH_ALPHA)
+    // layer 0's solid texels, drawn with the contour ones, before any glass's depth (TECHNICAL 5 "solid texels under glass")
+    VkPipeline pipe_alpha_solid = VK_NULL_HANDLE, pipe_alpha_solid_g = VK_NULL_HANDLE;
     std::vector<uint32_t> alpha_layer1;    // per viewport: where its layer-1 (non-contour) vertices start
     // per scene instance: where its opaque vertices went in the vertex buffer
     // (each viewport's models are uploaded last to first: TECHNICAL.md 5 "Depth ties")

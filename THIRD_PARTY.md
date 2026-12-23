@@ -11,7 +11,7 @@
 | Z80 core (Nicolas Allemand, github.com/superzazu/z80) | fetched at build time (CMake `FetchContent`, commit `d64fe10`), not in the repo | MIT | the DSBZ80 music board's Z80 (Scud Race) |
 | MIR (Vladimir Makarov) | fetched at build time (CMake `FetchContent`, commit `dc2c763`; our patches in `src/core/recomp/mir-patches/` applied to it), not in the repo | MIT | the recompiler's C compiler (c2mir) and code generator, run on the player's machine |
 | stb_truetype, stb_image (Sean Barrett) | fetched at build time (commit `f58f558`, github.com/nothings/stb), not in the repo | public domain or MIT (the author's choice) | the menu's text, PNGs |
-| Outfit typeface (Light, Regular, SemiBold, Bold) | `assets/fonts/*.ttf`, built into the program; licence `assets/fonts/OFL-Outfit.txt` (copied into the package) | SIL Open Font License 1.1, The Outfit Project Authors | the menu (from github.com/Outfitio/Outfit-Fonts at 9027738, as in SegaBassNative) |
+| Outfit typeface (Light, Regular, SemiBold, Bold) | `assets/fonts/*.ttf`, built into the program; licence `assets/fonts/OFL-Outfit.txt` (copied into the package) | SIL Open Font License 1.1, The Outfit Project Authors | the menu (from github.com/Outfitio/Outfit-Fonts at 9027738, as in Reel603) |
 | miniz 3.0.2 (Rich Geldreich, richgel999/miniz) | fetched at build time (release zip, pinned by SHA-256), not in the repo | MIT | reads the player's zips (the import, `src/core/board/romset_import.cpp`) |
 | SDL3 | the system's, or fetched (`D2_FETCH_SDL`) | zlib | window, sound, controls |
 | Vulkan headers | the system's, or fetched from Khronos | Apache-2.0 / MIT | the renderer |
@@ -29,7 +29,7 @@ References that are **not** part of this project:
   BSD-3-Clause.
 - **Supermodel** (GPL-3): run and read to compare behaviour only. No code
   from it is copied, translated or adapted here.
-- **SegaBassNative** (ours, MIT, robotdevl1): its code is the starting point
+- **Reel603** (SegaBassNative until December 2026; ours, MIT, robotdevl1): its code is the starting point
   (the CPU, board, renderer, sound and the front end: canvas, menus,
   settings, bindings).
 

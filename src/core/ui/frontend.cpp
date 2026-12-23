@@ -682,6 +682,19 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
 }
 
 Request FrontEnd::update(float dt, const Input& in) {
+    const Screen screen0 = screen;
+    const int sel0 = sel, ask0 = ask_sel;
+    const bool asked = ask_on, closing = out_t >= 0;
+    const Request r = update_menus(dt, in);
+    if (!did || closing || (in.nav.empty() && !in.any_press && !in.mouse_click && !in.mouse_moved)) return r;
+    const bool back = std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end();
+    if (screen != screen0 || ask_on != asked || out_t >= 0) did(back ? Did::WENT_BACK : Did::OPENED);
+    else if (r != Request::None) did(Did::CHANGED);
+    else if (sel != sel0 || (ask_on && ask_sel != ask0)) did(Did::MOVED);
+    return r;
+}
+
+Request FrontEnd::update_menus(float dt, const Input& in) {
     frame_dt = std::min(dt, 0.1f);
     t_total += frame_dt;
     t_screen += frame_dt;
@@ -913,7 +926,7 @@ Request FrontEnd::update_ask(const Input& in) {
 }
 
 void FrontEnd::draw_ask(Canvas& c) {
-    if (arcade_menu(c) || (screen == TITLE && c.game_font_ok())) { draw_game_ask(c); return; }
+    if (arcade_menu(c) || (screen == TITLE && game_look(c))) { draw_game_ask(c); return; }
     const float s = c.s(), a = ease_out(ask_t / 0.25f);
     c.rect(0, 0, c.W(), c.H(), Color(0.0f, 0.0f, 0.02f, 0.6f * a));
     const AskText at = ask_words();
@@ -1392,9 +1405,14 @@ float width_g(const Canvas& c, int mult, const std::string& s) {
 }
 }
 
+// the arcade look: the game's font is made, or the game has one still to be
+// made (Outfit in its place until then, the layout the same). Only a game with
+// no font of its own (or none chosen) has the plain menus.
+bool FrontEnd::game_look(const Canvas& c) const { return c.game_font_ok() || has_game_font(game); }
+
 bool FrontEnd::arcade_menu(const Canvas& c) const {
-    if (alone_page()) return true;   // before the game's font is made too: Outfit in its place
-    if (!c.game_font_ok()) return false;
+    if (alone_page()) return true;
+    if (!game_look(c)) return false;
     if (screen == PAUSE || screen == MAIN) return true;
     if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
     if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
@@ -1640,7 +1658,9 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     const Screen base = screen == PAUSE || screen == MAIN || alone || stack.empty() ? screen : stack[0];
     // the chequered band across, a red line under it, PAUSE / MAIN MENU over it
     const float sq = std::max(2.0f, std::round(24 * s)), band = std::round(148 * s);
-    if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
+    const bool own_band = own_look && own_look->band_draw;   // (drawn with the page's name, below)
+    if (own_band) {
+    } else if (own_look && !own_look->menu_band.empty()) {   // the game's band: flat stripes top to bottom, a black line under
         const std::vector<uint32_t>& b = own_look->menu_band;
         const float k = 2 * sq / float(b.size());
         for (size_t i = 0; i < b.size(); i++) {
@@ -1663,7 +1683,8 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
         // (a game's own band: a pill, its ends half circles)
         const float bh = th + 12 * s;
         const bool pill = own_look && !own_look->menu_band.empty();
-        c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
+        if (own_band) own_look->band_draw(c, band + sq, tw, t_total, alpha);
+        else c.rect(W * 0.5f - tw * 0.5f - 24 * s - (pill ? bh * 0.25f : 0.0f), ty - 6 * s, tw + 48 * s + (pill ? bh * 0.5f : 0.0f), bh,
                Color(0, 0, 0, 0.85f * alpha), pill ? bh * 0.5f : 0.0f);
         c.game_text(GAME_BIG, W * 0.5f, ty, t, WHITE.alpha(alpha), CENTER);
         if (base == PAUSE && !pause_note.empty()) c.game_text(GAME_HINT, W * 0.5f, band + 2 * sq + 16 * s, pause_note, AMBER.alpha(alpha), CENTER);
@@ -1877,24 +1898,33 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     else c.background();
 
     float bob = std::sin(time * 0.9f) * 4 * s;
-    if ((screen == TITLE || title_out >= 0) && (c.title.ok || c.game_font_ok())) {   // (the font made, its picture not yet: on black)
+    if ((screen == TITLE || title_out >= 0) && (c.title.ok || game_look(c))) {   // (its picture not made yet: on black)
         // the arcade look's title (local/plans/INGAME_MENU_PLAN.md): the
         // attract's picture edge to edge, the logo in its sky, a chequered
         // band, PRESS START BUTTON in the game's font; going to the main
         // menu, the picture fades and the logo moves to the menu's place
         float p = screen != TITLE ? ease_in_out(title_out / TITLE_DUR) : title_in >= 0 ? 1 - ease_in_out(title_in / TITLE_DUR) : 0.0f;
-        const bool arcade = c.game_font_ok() && (screen == MAIN || title_in >= 0);   // the picture stays behind the menu, darker
+        const bool arcade = game_look(c) && (screen == MAIN || title_in >= 0);   // the picture stays behind the menu, darker
         if (c.title.ok) c.title_image(arcade ? 1.0f : 1 - p);
         if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
         const float band = std::round(H - 210 * s), sq = std::max(2.0f, std::round(18 * s));
         c.rect_v(0, band - 140 * s, W, H - band + 140 * s, Color(0, 0, 0, 0), Color(0, 0, 0, 0.7f * (1 - p)));
-        if (c.strip.ok) {
+        if (own_look && own_look->band_draw) {
+            own_look->band_draw(c, band + sq, 0, t_total, 1 - p);
+        } else if (c.strip.ok) {
             // the game's strip (GameFont::strip) repeated across, its middle on the band's
             const float k = std::max(1.0f, std::round(arcade_look(game).strip_k * s));
             const float sw = float(c.strip.w) * k, sh = float(c.strip.h) * k;
             for (float x = std::round(-sw * 0.25f); x < W; x += sw)
                 c.image_px(c.strip, x, std::round(band + sq - sh * 0.5f), sw, sh, Color(1, 1, 1, 1 - p));
+        } else if (!own_look->menu_band.empty()) {   // its strip not made yet: the band of its menus
+            const std::vector<uint32_t>& b = own_look->menu_band;
+            const float bk = 2 * sq / float(b.size());
+            for (size_t i = 0; i < b.size(); i++) {
+                const float y0 = std::round(band + float(i) * bk), y1 = std::round(band + float(i + 1) * bk);
+                c.rect(0, y0, W, y1 - y0, Color::hex(b[i], 1 - p));
+            }
         } else {
             for (int row = 0; row < 2; row++)
                 for (int k = 0; float(k) * sq < W; k++)

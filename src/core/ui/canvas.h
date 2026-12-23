@@ -104,6 +104,8 @@ public:
     void rect_v(float x, float y, float w, float h, Color top, Color bottom, float radius = 0);
     void rect_h(float x, float y, float w, float h, Color left, Color right, float radius = 0);
     void shadow(float x, float y, float w, float h, float radius, float blur, Color c);
+    // a straight line with round ends, w wide; feather: its edge's softness (a glow: several pixels)
+    void line(float x0, float y0, float x1, float y1, float w, Color c, float feather = 0.6f);
     void circle(float cx, float cy, float r, Color c) { rect(cx - r, cy - r, 2 * r, 2 * r, c, r); }
     void image(const Image& im, float x, float y, float w, float h, Color tint = Color());
     // a part of it: fu0, fv0 - fu1, fv1 in 0..1 of the image (fu0 > fu1: flipped left to right)

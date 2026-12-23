@@ -1,8 +1,12 @@
 # CLAUDE.md: lasting knowledge for core603
 
 A Sega Model 3 core (README.md): split from Cab603 in December 2026 (its
-plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
-`../Cab603` (a submodule at `core/`), later Reel603 (`../SegaBassNative`).
+plan: `../Reel603/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
+`../Cab603` (a submodule at `core/`), Reel603 (`../Reel603`).
+
+**2026-12-23, from Reel603**: its folder is `../Reel603` now (was `../SegaBassNative`).
+GitHub's `main` merged here (solid texels under glass, `bloom_by_default`); this
+`main` is ahead of it, not pushed (the maintainer's call).
 
 ## Rules
 
@@ -19,6 +23,8 @@ plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
 - **Players see no change** from a core change unless meant: after one, in
   each game on it: its build against this checkout (`-DCORE_DIR=../core603`),
   its tests, its `tools/dev/regress.sh` (Cab603: `REGRESS_BUILD=<dir>`).
+  Checks take turns in a game's folder (`tools/dev/check_lock.sh`,
+  `out/check.lock`): a second waits; a new script that clears `out/` sources it.
 - **Keep the context small**: every request re-reads all of it. Independent
   commands together in one reply; find lines with `grep -n`, then read that range
   once (about 150 lines at most). The usage check is the games' skill

@@ -26,6 +26,7 @@ struct GameFont {
     int cw = GAME_GLYPH_W, ch = GAME_GLYPH_H, rows = GAME_FONT_ROWS;
     bool full_colour = false, ascii = false;
     float line = 1.0f;   // ArcadeLook::font_line
+    float narrow = 1.0f;   // ArcadeLook::font_narrow
     std::vector<uint32_t> rgba;
     std::vector<uint8_t> adv;
     // a game's own font only: a picture its font_cut may make on the same
