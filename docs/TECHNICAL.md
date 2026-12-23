@@ -477,6 +477,18 @@ backdrop). Checked: core603_tests; Cab603 built against this core, its
 byte-equal with its build before; Get Bass's logo made by the window's
 PREPARE byte-equal with the one before.
 
+### 2s. A game's own driving cabinet (2026-12-23; `ui/bindings.h`, `ui/controls.*`, `ui/frontend.cpp`, `app/run.cpp`)
+
+A game with its own actions (2g) may still have a steering wheel. `ActionSet::left`
+and `right` name its two steering actions: then keys steer eased and the sum with
+sticks and wheels comes as `ActionState::steer`, and the Controls page has the
+wheel's and force feedback's rows after the first section (`force_help`: the
+strength row's text, where the game's force is not a drive board's). A set
+with no drive board program may set `board.drive.motor` itself in
+`GameModule::after_frame`: the motor is read after it now. The lever held with
+nobody at the cabinet (IN2 0x50) is the default table's alone: another
+game's bits mean other things. First used by Siren603.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 Reel603's renderer (its TECHNICAL.md 8 has the Real3D formats, from

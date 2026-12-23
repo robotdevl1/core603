@@ -41,8 +41,10 @@ struct ActionDef {
     bool steer = false;
 };
 
-// a game's actions, in the Controls page's order (under its sections; the
-// wheel's and force feedback's rows are the driving cabinet's alone);
+// a game's actions, in the Controls page's order (under its sections);
+// left, right: its two steering actions, -1 none. Given, the wheel's and
+// force feedback's rows come after the first section, and keys steer eased
+// (ActionState::steer); force_help: that row's text, "" the core's;
 // start: the cabinet's START action (the pad's Start tapped or held presses
 // it), -1 none; mouse: the action that takes the mouse for the cabinet in
 // play and lets it go again (ActionState::mouse), -1 none: the mouse is the
@@ -52,6 +54,9 @@ struct ActionSet {
     std::vector<ActionDef> actions;
     int start = -1;
     int mouse = -1;
+    int left = -1, right = -1;
+    std::string force_help;
+    bool wheel() const { return left >= 0 && right >= 0; }
 };
 
 // a game's own actions instead of the driving cabinet's: at start-up, before
@@ -100,6 +105,7 @@ struct ActionState {
     const bool* pressed;
     float dt;
     MouseState mouse{};
+    float steer = 0;   // -1 left .. 1 right, keys eased (ActionSet::left, right; else 0)
 };
 
 } // namespace ui

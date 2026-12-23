@@ -96,6 +96,7 @@ private:
     struct Rest { std::vector<float> axis; std::vector<bool> button; std::vector<uint8_t> hat; };
     std::map<SDL_JoystickID, Rest> rest;   // joystick_moved: the last state seen, axes where they rest
     float value(int a, const bool* kb) const;   // kb null: the controllers alone
+    float steering(int left, int right, const bool* kb, float dt);   // -1..1, keys eased; sets wheel_
     void open(SDL_JoystickID id);
 };
 
