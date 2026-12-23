@@ -908,6 +908,19 @@ yet (stage 7).
   Supermodel's is nearly white. Cab603 does not set it: its races as before
   (six ok, `scudplus` at its known 0.23%).
 
+### A shrunk model's light (2026-12-23)
+- A node's matrix may shrink its model; its normals shrink with it, and the
+  sun's part of the light (N.L) by as much, unless the node gives the scale (word
+  1, bit 0 set: a float, its two low bits masked), by which they are divided
+  again. So Supermodel (read only); MAME leaves the normals as the matrix makes
+  them and knows no such scale. Ours made every normal unit length.
+- `Real3D::shrunk_normals` (default off, a game's choice; carried by
+  `refresh_from`): the sun's scale of each vertex (`SceneVertex::probe`) times what is
+  left of the normal's length, so both lightings and the highlight take it. Growth is
+  not followed: the sun's part stops at full. Fixed shading has no normal: as before.
+- Found with Emergency Call Ambulance: a photo shrunk to 0.05 was about three
+  times brighter than Supermodel's. Not compared with a real cabinet.
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread

@@ -120,6 +120,7 @@ struct Walker {
     // polygons (smoke, spray)
     bool vp_lit = false;
     float probe_sun = 1.0f, probe_amb = 1.0f;
+    float model_scale = 1.0f;   // the scale the nodes give for their models' normals (word 1, bit 0)
     float probe_self = 1.0f;
     // a lit viewport's point lights (SceneExtras::lights; Scud's flames, TECHNICAL
     // 5d "Flame light"), asked once a viewport at the first world -> view
@@ -406,7 +407,8 @@ void Walker::block(uint32_t addr) {
         for (int c = 0; c < 3; c++) rec->obj_at.push_back(stack[sp].m[3][c]);
         obj_origin = false;
     }
-    const float save_psun = probe_sun, save_pamb = probe_amb;
+    const float save_psun = probe_sun, save_pamb = probe_amb, save_scale = model_scale;
+    if (off == 0 && (node[1] & 1)) model_scale = f32(node[1] & ~3u);
     // a car's node (display list, depth 2; scene_extras.h): the game's
     // hooks may leave it out (SB's toys in place of Daytona's cars) or draw
     // after it (the player's car shadow)
@@ -425,7 +427,7 @@ void Walker::block(uint32_t addr) {
             sp--;
             tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
             in_static = was_static;
-            probe_sun = save_psun; probe_amb = save_pamb;
+            probe_sun = save_psun; probe_amb = save_pamb; model_scale = save_scale;
             const bool sibling = (node[0] & 7) != 6 && node_depth != inject_depth;
             node_depth--;
             if (sibling) link(node[8 - off]);
@@ -472,7 +474,7 @@ void Walker::block(uint32_t addr) {
     sp--;
     tex_off_x = save_ox; tex_off_y = save_oy; tex_off_page = save_op;
     in_static = was_static;
-    probe_sun = save_psun; probe_amb = save_pamb;
+    probe_sun = save_psun; probe_amb = save_pamb; model_scale = save_scale;
     // the sibling is at this node's depth (a long chain of siblings is not
     // nesting: counted as such, BotE's course chains passed the limit and
     // its water was cut, TECHNICAL 12)
@@ -839,6 +841,12 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             if (len > 0) { n[0] *= side / len; n[1] *= side / len; n[2] *= side / len; }
             float vs = probe_sun, va = probe_amb;   // this vertex's sun and ambient scales
+            if (rp->shrunk_normals && !fixed_shade && len > 0) {   // TECHNICAL 5 "A shrunk model's light"
+                const float hx = float(int32_t(h[1]) >> 8) * n22, hy = float(int32_t(h[2]) >> 8) * n22, hz = float(int32_t(h[3]) >> 8) * n22;
+                const float raw = smooth ? std::sqrt(c.nx * c.nx + c.ny * c.ny + c.nz * c.nz) : std::sqrt(hx * hx + hy * hy + hz * hz);
+                const float k = len / (raw * std::fabs(model_scale));
+                if (k < 0.99f) vs *= k;   // (a grown one's is capped at the full sun)
+            }
             if (inst_light && pidx < inst_polys) {
                 const uint8_t* q = inst_light + (size_t(pidx) * 4 + v) * 2;
                 vs = inst_scales[q[0]]; va = inst_scales[256 + q[1]];
