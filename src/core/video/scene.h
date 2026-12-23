@@ -165,6 +165,7 @@ struct Scene {
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
+    float unit = 1;   // the game's units in a metre (Real3D::units_per_metre): the limits of scene_between
     // the game's additions to the walk (scene_extras.h): nodes replaced or
     // swapped, cars' nodes, the eye; its object for this picture (with the
     // inputs it took from the board), kept with the scene and reused; null:

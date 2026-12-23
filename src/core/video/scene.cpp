@@ -1067,6 +1067,7 @@ void Scene::build(const Real3D& r, int dump) {
     shadow.on = false;
     shadow.level = 0;
     models = polygons = nodes = 0;
+    unit = r.units_per_metre;
     Walker w{&r, *this};
     w.own_rp = &r;
     w.extras = extras.get();
@@ -1138,6 +1139,43 @@ void affine_mul(const float a[4][3], const float b[4][3], float o[4][3]) {
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 3; j++)
             o[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] + (i == 3 ? b[3][j] : 0.0f);
+}
+// what moves a thing drawn with c to where p would draw it: inverse(c) * p. A
+// thing pressed flat (a shadow laid on the road: its three axes in one plane)
+// has no inverse, and one made from the last digits threw it across the
+// picture; all of it lies in that plane, so there the plane's normal stands in
+// for the third axis (TECHNICAL 5b "Smoothing: a flattened shadow")
+bool motion(const float (&c)[4][3], const float (&p)[4][3], float o[4][3]) {
+    auto cross = [](const float* a, const float* b, float* n) {
+        n[0] = a[1] * b[2] - a[2] * b[1]; n[1] = a[2] * b[0] - a[0] * b[2]; n[2] = a[0] * b[1] - a[1] * b[0];
+    };
+    auto len = [](const float* a) { return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); };
+    float n[3], inv[4][3];
+    cross(c[1], c[2], n);
+    const float det = c[0][0] * n[0] + c[0][1] * n[1] + c[0][2] * n[2];
+    if (std::fabs(det) > 1e-3f * len(c[0]) * len(c[1]) * len(c[2])) {
+        if (!affine_inverse(c, inv)) return false;
+        affine_mul(inv, p, o);
+        return true;
+    }
+    int out = -1;   // the axis left out: the other two span the plane best
+    float most = 0;
+    for (int k = 0; k < 3; k++) {
+        cross(c[(k + 1) % 3], c[(k + 2) % 3], n);
+        if (len(n) > most) { most = len(n); out = k; }
+    }
+    if (out < 0) return false;
+    float cf[4][3], pf[4][3];
+    std::memcpy(cf, c, sizeof cf);
+    std::memcpy(pf, p, sizeof pf);
+    cross(c[(out + 1) % 3], c[(out + 2) % 3], cf[out]);
+    cross(p[(out + 1) % 3], p[(out + 2) % 3], pf[out]);
+    const float lc = len(cf[out]), lp = len(pf[out]);
+    if (!(lc > 1e-9f) || !(lp > 1e-9f)) return false;
+    for (int j = 0; j < 3; j++) { cf[out][j] /= lc; pf[out][j] /= lp; }
+    if (!affine_inverse(cf, inv)) return false;
+    affine_mul(inv, pf, o);
+    return true;
 }
 // a jump too big for motion between two pictures (a camera cut, an object
 // moved to another place): the translation changed by more than 35% of its
@@ -1300,6 +1338,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     // in-between picture drawing a wheel between the axles (TECHNICAL 5b
     // "Smoothing: the player car's wheels swapped")
     static const bool no_rematch = getenv("M3_SMOOTH_NO_REMATCH") != nullptr;   // debug: as before
+    thread_local std::vector<uint8_t> hold;   // cur instance: drawn as cur
+    hold.assign(cur.instances.size(), 0);
     const auto rematch_t0 = std::chrono::steady_clock::now();
     if (!no_rematch) {
         // each key's count in both frames, by sorted lists (no hashing: the
@@ -1322,6 +1362,13 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             if (match[i] < 0) continue;
             const uint64_t k = cur.instances[i].key;
             const size_t n = count(ck, k);
+            // the HUD's repeated pieces (a graph's line, each piece in the colour
+            // of its age: the colours move along it, the pieces do not): no motion
+            // to tell, drawn as they are (TECHNICAL 5b "Smoothing: a line of pieces")
+            if (cur.instances[i].viewport < cur.viewports.size() && cur.viewports[cur.instances[i].viewport].priority == 3 && (n > 1 || count(pk, k) > 1)) {
+                match[i] = -1; hold[i] = 1;
+                continue;
+            }
             if (n == 1) { if (count(pk, k) == 1) once.push_back(i); }
             else if (n <= 8 && count(pk, k) == n) again.push_back(i);
         }
@@ -1339,15 +1386,14 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             for (size_t m = 0; m < nm && ok; m++) {
                 const SceneInstance& c = cur.instances[members[m]];
                 int32_t u_best = -1;
-                float ud = 16.0f;
+                float ud = 16.0f * cur.unit * cur.unit;
                 for (uint32_t u : once) {
                     const float* q = cur.instances[u].m[3];
                     const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
                     if (d < ud) { ud = d; u_best = int32_t(u); }
                 }
-                float inv[4][3], k[4][3];
-                if (u_best < 0 || !affine_inverse(cur.instances[size_t(u_best)].m, inv)) { ok = false; break; }
-                affine_mul(inv, prev.instances[size_t(match[size_t(u_best)])].m, k);
+                float k[4][3];
+                if (u_best < 0 || !motion(cur.instances[size_t(u_best)].m, prev.instances[size_t(match[size_t(u_best)])].m, k)) { ok = false; break; }
                 affine_mul(c.m, k, pm_pred[m]);
             }
             if (!ok) continue;
@@ -1402,9 +1448,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     for (size_t i = 0; i < cur.instances.size(); i++) {
         if (match[i] < 0 || spin[i]) continue;
         const SceneInstance& c = cur.instances[i];
-        float inv[4][3], d[4][3];
-        if (!affine_inverse(c.m, inv)) continue;
-        affine_mul(inv, prev.instances[size_t(match[i])].m, d);
+        float d[4][3];
+        if (!motion(c.m, prev.instances[size_t(match[i])].m, d)) continue;
         std::memcpy(back[i].data(), d, sizeof d);
         vp_list[c.viewport].push_back(uint32_t(i));
     }
@@ -1435,7 +1480,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     // other's brazier (TECHNICAL 15 "Flames sliding in the smoothing").
     // Unmatched instead: placed by the camera's motion, it shows or goes
     // as in the game's own frames
-    static const float slide = [] { const char* e = getenv("M3_SMOOTH_SLIDE"); return e ? float(atof(e)) : 12.0f; }();   // world units in a frame (cars, smoke: under 9; MEDIUM's flames 32-60)
+    static const float slide = [] { const char* e = getenv("M3_SMOOTH_SLIDE"); return e ? float(atof(e)) : 12.0f; }();   // metres in a frame (cars, smoke: under 9; MEDIUM's flames 32-60)
     static const bool print_slide = getenv("M3_PRINT_SMOOTH_FAR") != nullptr;
     // a viewport of moving things only (the cars') has no still scenery to
     // tell the camera's motion by: it borrows the fullest viewport's, if by
@@ -1444,7 +1489,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     // them left the game's list or came back, and one was drawn 7-33 units
     // off for a refresh (TECHNICAL 5b "Smoothing: far cars warped")
     static const bool no_borrow = getenv("M3_SMOOTH_NO_BORROW") != nullptr;   // debug: as before
-    constexpr float MOVER = 4.0f;   // world units in a frame: a car at 310 km/h 1.5
+    const float MOVER = 4.0f * cur.unit;   // metres in a frame: a car at 310 km/h 1.5
     thread_local std::vector<uint8_t> borrowed;
     borrowed.assign(cur.viewports.size(), 0);
     auto moved = [&](const SceneInstance& c, const SceneInstance& p, int32_t by) {
@@ -1464,6 +1509,44 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         if (fits * 2 < vp_list[v].size()) continue;
         borrowed[v] = 1;
     }
+    // a thing whose model (and node) is another each picture, such as an
+    // animated head or a walker: its key has no pair, and the camera's motion
+    // left a boy's head behind the car he sits in. Paired with one of those
+    // listed near its matched neighbour's pair before: the one nearest to where
+    // it would have been moving with that neighbour, or standing still, if it
+    // is right there (TECHNICAL 5b "Smoothing: a new model each picture")
+    static const bool no_turn = getenv("M3_SMOOTH_NO_TURN") != nullptr;   // debug: as before
+    size_t by_turn = 0;
+    auto pair_by_turn = [&](size_t i, size_t beside_i) {
+        const SceneInstance &c = cur.instances[i], &n = cur.instances[beside_i];
+        if (match[i] >= 0 || hold[i] || match[beside_i] < 0 || n.viewport != c.viewport || c.viewport >= cur.viewports.size()) return;
+        float ways[2][4][3];   // the neighbour's motion, the camera's
+        int nw = 0;
+        const SceneInstance& np = prev.instances[size_t(match[beside_i])];
+        float k[4][3];
+        if (!spin[beside_i] && motion(n.m, np.m, k)) affine_mul(c.m, k, ways[nw++]);
+        const int32_t by = vp_back[c.viewport] >= 0 ? vp_back[c.viewport] : borrowed[c.viewport] ? camera : -1;
+        if (by >= 0) { std::memcpy(k, back[size_t(by)].data(), sizeof k); affine_mul(c.m, k, ways[nw++]); }
+        constexpr int64_t LOOK = 8;   // so far along the list
+        const int64_t at = match[beside_i];
+        int32_t best = -1;
+        float bd = 0.2f * cur.unit;
+        for (int64_t j = std::max<int64_t>(0, at - LOOK); j <= at + LOOK && j < int64_t(prev.instances.size()); j++) {
+            const SceneInstance& p = prev.instances[size_t(j)];
+            if (taken[size_t(j)] || p.viewport != c.viewport || jumped(p.m, c.m)) continue;
+            for (int w = 0; w < nw; w++) {
+                const float e = std::hypot(p.m[3][0] - ways[w][3][0], p.m[3][1] - ways[w][3][1], p.m[3][2] - ways[w][3][2]);
+                if (e < bd) { bd = e; best = int32_t(j); }
+            }
+        }
+        if (best < 0) return;
+        match[i] = best; taken[size_t(best)] = 1; by_turn++;
+    };
+    if (!no_turn && cur.viewports.size() == prev.viewports.size()) {
+        for (size_t i = 1; i < cur.instances.size(); i++) pair_by_turn(i, i - 1);
+        for (size_t i = cur.instances.size() - 1; i-- > 0;) pair_by_turn(i, i + 1);
+    }
+    if (print_smooth) fprintf(stderr, "smooth: %zu paired by their turn in the list\n", by_turn);
     thread_local std::vector<uint32_t> wrong;
     wrong.clear();
     for (uint32_t i = 0; i < cur.instances.size(); i++) {
@@ -1502,9 +1585,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             const float* q = cur.instances[i].m[3];
             const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
             if (d >= bd) continue;
-            float inv[4][3], b[4][3], turn = 0;
-            if (!affine_inverse(cur.instances[i].m, inv)) continue;
-            affine_mul(inv, prev.instances[size_t(match[i])].m, b);
+            float b[4][3], turn = 0;
+            if (!motion(cur.instances[i].m, prev.instances[size_t(match[i])].m, b)) continue;
             for (int k = 0; k < 9; k++) turn = std::max(turn, std::fabs(b[k / 3][k % 3] - back[size_t(camera)][size_t(k)]));
             if (turn > 0.02f) continue;
             std::memcpy(back[i].data(), b, sizeof b);   // (paired again since: its new one)
@@ -1521,8 +1603,9 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         affine_mul(c.m, k, pred);
         const float* a = prev.instances[size_t(match[i])].m[3];
         const float e = std::sqrt((a[0] - pred[3][0]) * (a[0] - pred[3][0]) + (a[1] - pred[3][1]) * (a[1] - pred[3][1]) + (a[2] - pred[3][2]) * (a[2] - pred[3][2]));
-        if (print_slide && e > 1.0f) fprintf(stderr, "smooth slide: key %llx %.1f in the world%s, vp %u at %.0f %.0f %.0f, %u+%u vertices\n", (unsigned long long)c.key, e, e > slide ? " (unpaired)" : "", c.viewport, c.m[3][0], c.m[3][1], c.m[3][2], c.opaque_count, c.alpha_count);
-        if (e > slide) { match[i] = -1; spin[i] = 0; unpaired++; }
+        if (print_slide && e > cur.unit) fprintf(stderr, "smooth slide: key %llx %.1f in the world%s, vp %u at %.0f %.0f %.0f, %u+%u vertices\n", (unsigned long long)c.key, e, e > slide * cur.unit ? " (unpaired)" : "", c.viewport, c.m[3][0], c.m[3][1], c.m[3][2], c.opaque_count, c.alpha_count);
+        // (a plane the camera flies beside goes 20 m a picture and hardly moves for the eye: one thing)
+        if (e > slide * cur.unit && std::hypot(a[0] - c.m[3][0], a[1] - c.m[3][1], a[2] - c.m[3][2]) > slide * cur.unit) { match[i] = -1; spin[i] = 0; unpaired++; }
     }
     if (print_smooth && unpaired) fprintf(stderr, "smooth: %zu pairs moved too far in the world (unpaired)\n", unpaired);
     static const int print_vp = getenv("M3_PRINT_SMOOTH_VP") ? atoi(getenv("M3_PRINT_SMOOTH_VP")) : -1;   // debug: one viewport's instances
@@ -1574,7 +1657,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (c.viewport >= cur.viewports.size()) continue;
-        if (vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]) continue;   // the camera cut: as cur
+        if (vp_jumped[c.viewport] * 2 > vp_matched[c.viewport] || hold[i]) continue;   // the camera cut: as cur
         float pm[4][3];
         if (match[i] >= 0) std::memcpy(pm, prev.instances[size_t(match[i])].m, sizeof pm);
         else if (vp_back[c.viewport] >= 0 && !no_place) {   // new or jumped (debug: M3_SMOOTH_NO_PLACE draws them as cur): where the camera's motion puts it
@@ -1588,11 +1671,10 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             affine_mul(c.m, k, pm);
             placed++;
         } else continue;
-        float mt[4][3], inv[4][3], d[4][3];
+        float mt[4][3], d[4][3];
         for (int a = 0; a < 4; a++)
             for (int b = 0; b < 3; b++) mt[a][b] = (a < 3 && spin[i]) ? c.m[a][b] : pm[a][b] + (c.m[a][b] - pm[a][b]) * t;
-        if (!affine_inverse(c.m, inv)) continue;
-        affine_mul(inv, mt, d);
+        if (!motion(c.m, mt, d)) continue;
         auto move = [&](std::vector<SceneVertex>& v, uint32_t first_v, uint32_t n) {
             for (uint32_t k = first_v; k < first_v + n; k++) {
                 float* q = v[k].pos;

@@ -1180,6 +1180,42 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
   wheels. Not checked: the 780M PC, Scud's packs (their repeated lamps
   have still neighbours: the prediction is then the camera's motion).
 
+#### Smoothing: a flattened shadow
+
+- **Seen** (2026-12-23, the maintainer, Emergency Call Ambulance from outside): the ambulance's shadow jumped
+  about under it, or was gone. Only in the pictures between (`M3_SMOOTH_T=0.5`); the plain ones are steady.
+- **Why**: the game presses the shadow onto the road with a matrix whose three axes lie in one plane.
+  It has no inverse; ours came from the rounding (the limit was a determinant of 1e-12).
+- **Now** (`motion`): under a thousandth of its axes' lengths multiplied, the plane's normal stands in for
+  the axis the other two span best without. All of the model lies in that plane, so nothing is lost.
+
+#### Smoothing: a new model each picture
+
+- **Seen** (same day): a boy's head moved about in a driving car. The game draws an animated head,
+  and its walkers, as another model on another node each picture: no key pair, so they were placed by the camera's
+  motion as still scenery is, half a picture's drive (17 cm) off.
+- **Now**: what has no pair takes one of the unpaired within 8 places in the list of its matched neighbour's pair:
+  the nearest to where it would have been moving with that neighbour, or standing still, within 0.2 m.
+  The first try, the next in the list within 2 m, paired switched lamps with the lamp beside them.
+  `M3_SMOOTH_NO_TURN=1` (debug): as before.
+
+#### Smoothing: a line of pieces
+
+- A HUD graph (the heart's trace) is drawn in pieces, each in the colour of its age: the colours move along it, the
+  pieces do not. Paired by colour, the line broke into dashes. A priority 3 key drawn more than once
+  in either picture is drawn as it is.
+
+#### Smoothing: a world of another scale
+
+- The limits (12 and 4 a picture, a wheel's 4 to its car) are metres, as Daytona's units are.
+  `Real3D::units_per_metre` (1 unless a game says; carried by `refresh_from` to `Scene::unit`) scales them.
+- The 12 m limit counts only if the thing moved as far for the eye too: a plane the camera flies beside
+  goes 20 m a picture in the world and was drawn a third of the screen off.
+- **Checked** (all four): 116 pictures between, over the whole of Emergency Call Ambulance: pixels like neither
+  neighbour 1.51% to 0.57% on average (what is left: fire, tumbling cones, a light switched on). Cab603, PE and
+  MEDIUM: the same score, up to 0.4% of a picture changed (flags, leaves, a sign). Plain pictures
+  the same to the byte. `core603_tests smooth_between`. Open, small: a cloud right before the eye jumps for one picture.
+
 #### When
 
 - **When** (the window, `Settings::smooth`, "Smooth motion", on by

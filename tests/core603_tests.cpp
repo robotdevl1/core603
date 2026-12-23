@@ -540,6 +540,38 @@ static void test_tile_layers() {
     }
 }
 
+// smooth motion (TECHNICAL 5b): a shadow pressed flat on the road moves with
+// what casts it, a head of another model each picture with the car it is in
+static void test_smooth_between() {
+    auto scene = [](float car, float eye, uint64_t head) {   // the car's and the camera's place along z
+        m3::Scene s;
+        s.unit = 10;
+        s.viewports.resize(1);
+        auto add = [&](uint64_t key, float up, float shear, float x, float z) {
+            m3::SceneInstance in{};
+            in.key = key;
+            const float m[4][3] = {{1, 0, 0}, {shear, up, shear}, {0, 0, 1}, {x, 0, z}};
+            std::memcpy(in.m, m, sizeof m);
+            in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 1;
+            m3::SceneVertex v{};   // the model's (2, 3, 4)
+            for (int j = 0; j < 3; j++) v.pos[j] = 2 * m[0][j] + 3 * m[1][j] + 4 * m[2][j] + m[3][j];
+            s.opaque.push_back(v);
+            s.instances.push_back(in);
+        };
+        for (int i = 0; i < 6; i++) add(100 + uint64_t(i), 1, 0, float(i * 9), 100 - eye);   // still scenery
+        add(1, 1, 0, 5, 60 + car - eye);        // the car
+        add(head, 1, 0, 6, 61 + car - eye);     // the head
+        add(2, 0, 0.7f, 5, 60 + car - eye);     // the shadow
+        return s;
+    };
+    const m3::Scene a = scene(0, 0, 50), b = scene(6, 5, 51);
+    m3::Scene out;
+    CHECK(m3::scene_between(a, b, 0.5f, out));
+    CHECK_EQ(out.opaque.size(), b.opaque.size());
+    for (size_t i = 0; i < out.opaque.size(); i++)
+        for (int j = 0; j < 3; j++) CHECK(std::fabs(out.opaque[i].pos[j] - (a.opaque[i].pos[j] + b.opaque[i].pos[j]) / 2) < 1e-3f);
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
@@ -549,6 +581,7 @@ int main(int argc, char** argv) {
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},
         {"tile_layers", test_tile_layers},
+        {"smooth_between", test_smooth_between},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},
