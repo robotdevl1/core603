@@ -150,6 +150,7 @@ size_t Real3D::refresh_from(Real3D& live) {
     step = live.step;
     light_past_white = live.light_past_white;
     shrunk_normals = live.shrunk_normals;
+    graded_contour = live.graded_contour;
     vrom = live.vrom;
     vrom_words = live.vrom_words;
     frames = live.frames;

@@ -921,6 +921,18 @@ yet (stage 7).
 - Found with Emergency Call Ambulance: a photo shrunk to 0.05 was about three
   times brighter than Supermodel's. Not compared with a real cabinet.
 
+### Contour and the graded format (2026-12-23)
+- Contour (header word 6 bit 31) is a one-bit test: a texel is there or not. Texture
+  format 7 has 16 levels of alpha. MAME keeps only texels of 0xF8 and up, and so did
+  we (`model.frag`, 0.97): a texture whose alpha never reaches 15 is cut away whole.
+  Supermodel (read only) makes no contour test in format 7: such a polygon is solid,
+  or blended when its translucency mode asks for the texture's alpha.
+- `Real3D::graded_contour` (default off, a game's choice; carried by `refresh_from`):
+  the contour flag is not set on format 7 polygons (`scene.cpp`), so they also leave
+  the pass of translucent contour polygons that writes depth.
+- Found with Emergency Call Ambulance: a wet road with alpha 14 of 15 at most, blended on
+  one half of a bridge and contour on the other, was missing on the second half.
+
 ### 5a. The window's threads (`src/main.cpp`)
 
 #### The game thread

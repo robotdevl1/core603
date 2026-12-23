@@ -732,7 +732,10 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         }
         if (h[2] & 2) flags |= 2;
         if (h[2] & 1) flags |= 4;
-        if (h[6] & 0x80000000u) flags |= 8;
+        // (its test is one bit: a road in format 7, no texel wholly solid, was cut away
+        // whole; TECHNICAL 5 "Contour and the graded format")
+        const bool graded = rp->graded_contour && (h[6] & 0x400) && ((h[6] >> 7) & 7) == 7;
+        if ((h[6] & 0x80000000u) && !graded) flags |= 8;
         bool tex_alpha = (h[6] & 7) != 0;               // translucency mode: the texture's alpha counts
         if (tex_alpha) flags |= 64;
         bool alpha = tex_alpha || !opaque || alpha8 < 255;
