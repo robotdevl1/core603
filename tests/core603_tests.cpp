@@ -20,6 +20,7 @@
 #include "core/ui/logo.h"
 #include "core/ui/game_font.h"
 #include "core/ui/title_picture.h"
+#include "core/tools/picture_pipe.h"
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -606,6 +607,31 @@ static void test_smooth_between() {
         }
 }
 
+// --pipe's ranges and command (tools/picture_pipe.h)
+static void picture_pipe() {
+    std::vector<m3::PictureRange> r;
+    CHECK(m3::parse_ranges("100-200,300,310-311", r));
+    CHECK_EQ(r.size(), size_t(3));
+    CHECK(r[0].from == 100 && r[0].until == 200 && r[1].from == 300 && r[1].until == 300 && r[2].until == 311);
+    for (const char* bad : {"", "a", "5-", "9-5", "1-5,5-9", "1-5,", "1-5 ", "7,3"}) CHECK(!m3::parse_ranges(bad, r));
+    CHECK(m3::pipe_command("x -s {size} -r {rate} {from}.mp4 {from}-{until}", {7, 9}, 640, 360, "3/2") == "x -s 640x360 -r 3/2 7.mp4 7-9");
+#ifndef _WIN32
+    m3::PicturePipe p;
+    m3::parse_ranges("2-3,5", p.ranges);
+    p.command = "cat > '" + (temp_dir() / "pipe").string() + "{from}'";
+    const uint32_t px[2] = {0x04030201u, 0x08070605u};
+    for (uint64_t f = 1; f < 7; f++) if (p.wants(f)) p.put(f, px, 2, 1);
+    CHECK(!p.failed);
+    CHECK_EQ(p.pictures, uint64_t(3));
+    CHECK_EQ(fs::file_size(temp_dir() / "pipe2"), uintmax_t(16));
+    CHECK_EQ(fs::file_size(temp_dir() / "pipe5"), uintmax_t(8));
+    m3::PicturePipe q;
+    q.ranges = {{1, 1}}; q.command = "cat > /dev/null; exit 3";
+    q.put(1, px, 2, 1);
+    CHECK(q.failed);
+#endif
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
@@ -620,5 +646,6 @@ int main(int argc, char** argv) {
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},
+        {"picture_pipe", picture_pipe},
     });
 }

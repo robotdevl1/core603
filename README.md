@@ -81,7 +81,8 @@ MAME's memories, `mame_romsets.py` a game's ROM table from MAME's driver,
 `check_lock.sh` one check at a time in a game's folder,
 `vpad.py` / `vwheel.py` virtual pads and wheels, ...; `tools/mame/` MAME
 scripts: `shots.lua` snapshots with timed inputs, `trace.lua`, sound and
-UART logs). They
+UART logs) and `tools/video/make_video.py`, a video from a list of clips
+(docs/TECHNICAL.md 5r). They
 are run from a game's folder and read what they need of it from its
 `core603.conf`: shell lines `KEY=value` (`tools/game_conf.py` reads them for
 Python, `tools/game_conf.sh` for bash). For example, a game with one set:

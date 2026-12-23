@@ -10,6 +10,8 @@
 //   --data DIR  the set's ROMs (data/dayto2pe)
 //   --save DIR  EEPROM and backup RAM read from and written back to DIR
 //               (none: a blank cabinet, nothing written)
+//   --pipe FROM-UNTIL[,..] "COMMAND"  those frames' pictures raw into a command
+//               (picture_pipe.h); no PNGs of them
 //   shots: the 2D layers drawn in software (no 3D yet), out/f<frame>.png
 #include "../app/game_module.h"
 #include "../app/headless.h"
@@ -30,6 +32,7 @@
 #include "image.h"
 #include "press.h"
 #include "picture_file.h"
+#include "picture_pipe.h"
 #include "../video/wide_layout.h"
 #include "../board/romset_import.h"
 #include <filesystem>
@@ -140,6 +143,8 @@ void usage(app::HeadlessGame* hg, const std::string& name) {
                     "            [--trace FROM:COUNT] [--log-io] [--press F-U:NAME,..] [--rtc EPOCH] [--no-sound]\n"
                     "            [--wav FILE] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
                     "            [--gpu [WxH]] [--wide]  (shots by the Vulkan renderer, 2D + 3D, no window)\n"
+                    "            [--pipe FROM-UNTIL[,..] COMMAND]  (these frames raw, RGBA, into the command, one run of it a range;\n"
+                    "             {size} {rate} {from} {until} filled in: ffmpeg -f rawvideo -pix_fmt rgba -s {size} -r {rate} -i - clip{from}.mp4)\n"
                     "            [--dump-3d]  (with each shot: the picture's memories, fNNNNN.pic)\n"
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
                     "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; on by default)\n"
@@ -185,6 +190,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     uint64_t mem_every = 0;   // --mem-every N: a memory line every N frames (the memory-growth plan)
     uint64_t frames = 600, shot_every = 0, trace_from = 0, trace_count = 0;
     std::set<uint64_t> shots;
+    m3::PicturePipe pipe;
     bool log_io = false, sound = true;
     int bloom_opt = -1;   // --bloom / --no-bloom (-1: RenderSettings' default)
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
@@ -212,6 +218,12 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--mem-every") mem_every = strtoull(next().c_str(), nullptr, 0);
         else if (a == "--shot-every") shot_every = strtoull(next().c_str(), nullptr, 0);
         else if (a == "--shot") { std::string v = next(); for (char* p = v.data(); *p;) { shots.insert(strtoull(p, &p, 0)); if (*p == ',') p++; } }
+        else if (a == "--pipe") {
+            if (!m3::parse_ranges(next(), pipe.ranges)) { fprintf(stderr, "--pipe: FROM-UNTIL[,FROM-UNTIL..], in order, then the command\n"); return 2; }
+            pipe.command = next();
+            static_assert(m3::Model3::FRAME_HZ * 2173 > 124999.99 && m3::Model3::FRAME_HZ * 2173 < 125000.01);
+            pipe.rate = "125000/2173";   // Model3::FRAME_HZ, exactly
+        }
         else if (a == "--out") out = next();
         else if (a == "--trace") { std::string v = next(); sscanf(v.c_str(), "%llu:%llu", (unsigned long long*)&trace_from, (unsigned long long*)&trace_count); }
         else if (a == "--log-io") log_io = true;
@@ -418,6 +430,11 @@ int app::headless(GameModule& game, int argc, char** argv) {
     }
     uint64_t last_3d = 0, frames_3d = 0;
     board->on_3d_frame = [&]() { frames_3d++; last_3d = board->frame; };
+    // a frame's picture: into --pipe's command, or its PNG
+    auto put_picture = [&](uint64_t fr, const char* name, int w, int h) {
+        if (pipe.wants(fr)) pipe.put(fr, rgba.data(), w, h);
+        else write_png(name, rgba.data(), w, h);
+    };
     auto take_shot = [&](uint64_t fr) {
         char name[512];
         snprintf(name, sizeof name, "%s/f%05llu.png", out.c_str(), (unsigned long long)fr);
@@ -498,7 +515,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             }
             int shot_w = gpu_w, shot_h = gpu_h;
             gpu.shot_size(shot_w, shot_h);   // (M3_CRT_SCREEN)
-            write_png(name, rgba.data(), shot_w, shot_h);
+            put_picture(fr, name, shot_w, shot_h);
             if (variants) {
                 // the scene again from the same memories, with the walker's debug switches
                 std::string base(name, strlen(name) - 4);
@@ -532,7 +549,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             }
         } else {
             m3::TileGen::draw_all(*board, rgba);
-            write_png(name, rgba.data(), m3::TileGen::W, m3::TileGen::H);
+            put_picture(fr, name, m3::TileGen::W, m3::TileGen::H);
         }
             if (dump_3d) dump_picture(*board, std::string(name, strlen(name) - 4) + ".pic");
 };
@@ -728,7 +745,8 @@ int app::headless(GameModule& game, int argc, char** argv) {
                 }
             }
         }
-        if (shots.count(fr) || (shot_every && fr % shot_every == 0)) take_shot(fr);
+        if (shots.count(fr) || (shot_every && fr % shot_every == 0) || pipe.wants(fr)) take_shot(fr);
+        if (pipe.failed) { fprintf(stderr, "stopped at frame %llu\n", (unsigned long long)fr); return 1; }
         if (mem_every && fr % mem_every == 0) {   // one line, MB: frame rss heap_used heap_free heap_mmap code blocks; t: seconds since the start (speed per interval)
             const plat::MemUse m = plat::mem_use();
             const auto mb = [](int64_t b) { return b < 0 ? -1.0 : double(b) / (1 << 20); };
@@ -751,6 +769,8 @@ int app::headless(GameModule& game, int argc, char** argv) {
     }
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (tc.f) fclose(tc.f);
+    pipe.close();   // (a range past --frames)
+    if (!pipe.ranges.empty()) printf("pipe: %llu pictures\n", (unsigned long long)pipe.pictures);
     if (!dump_ram.empty())
         if (FILE* f = fopen(dump_ram.c_str(), "wb")) { fwrite(board->ram.data(), 1, board->ram.size(), f); fclose(f); }
     if (!save.empty()) { plat::make_dir(save); board->save_nvram(save); }
@@ -871,5 +891,5 @@ int app::headless(GameModule& game, int argc, char** argv) {
         std::string p = out + "/crom_touch.bin";
         if (FILE* f = fopen(p.c_str(), "wb")) { fwrite(board->crom_touch.data(), 4, board->crom_touch.size(), f); fclose(f); printf("banked ROM pages read: %s\n", p.c_str()); }
     }
-    return 0;
+    return pipe.failed ? 1 : 0;
 }

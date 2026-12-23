@@ -2022,6 +2022,39 @@ Checked (the Windows build under Wine, HD 620): one race frame, off and all four
 at 240p on a 1080p screen: byte-equal with Linux's; the window at 384p with each look, slightly curved, captured from the screen: the look is there.
 Not checked: a real HDR screen, a phone, real Windows and its drivers. Not built: the menus kept clean.
 
+### 5q. Pictures into a pipe (2026-12-23; `tools/picture_pipe.h`, the headless program's `--pipe`)
+
+- `--pipe FROM-UNTIL[,FROM-UNTIL..] "COMMAND"`: the pictures of those frames
+  (what `--shot` would write) go raw, R G B A from the top row, to a command's
+  input; one run of the command a range, `{size}` `{rate}` `{from}` `{until}`
+  filled in. The rate is the board's, 125000/2173 (57.52). A minute of 4K as
+  PNGs is some 80 GB; into x264 it is about 2 GB (crf 12).
+- A command that ends early or with an error stops the run, which returns 1
+  (or ends by SIGPIPE). Checked: two frames equal their PNGs, byte for byte.
+
+### 5r. A video from a clip list (2026-12-23; `tools/video/make_video.py`)
+
+From a game's folder: `core/tools/video/make_video.py LIST.toml list | look |
+make | join` (its head says what each does). The runs repeat exactly, so takes
+are chosen small (`look`: a contact sheet; `make --size 640x360`) and only the
+chosen ranges drawn at full size. A clip is made again when anything it comes
+from changes, or with `--again` (a new build of the program is not seen).
+The list (TOML; an unknown word is an error):
+- `[video]`: `size`, `crf` (12), `preset`, `out` (a folder never committed),
+  `font` (the set's `font.png`), `font_cell`, `colour`, `title_colour`, `text_colour`, `sound_fade`.
+- `[look.NAME]`: `env` and `args`, how pictures are drawn. `[take.NAME]`: one run:
+  `press`, `args`, `env`, `set`, `look`, or `like` another take with changes; `size` and
+  `scale` when it is drawn at another size and fitted in (`neighbor` for the arcade's 496x384);
+  `game` (another project's folder), `program`, `eeprom` for a run of a sister project.
+- `[music.NAME]`: `track` (the music board alone, `--dsb-track`) or `file`; `seconds`, `start`, `volume`.
+- `[[clip]]`, in order: `name` and one of `take` + `from` + `until`; `card` (lines in the
+  game's font, `picture` above) + `seconds`; `file` (a recording or a still) + `start` + `seconds`. Also `text` (a
+  caption), `against` (another take of the same frames, wiped to this one), `fade`, `volume`,
+  `music` (a name: from here until another, or `none`).
+Sound: each run's `--wav`, cut by the frame count, so it never drifts from the pictures.
+**ffmpeg 9.1's AAC encoder can hang** (its default search, 384k at 48 kHz, on our sound: it spun
+until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time limit too.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound
