@@ -287,6 +287,7 @@ private:
     void draw_hints(Canvas& c, float alpha);
     // the arcade look (the game's font): the pause and main menus and their
     // pages; `alpha` fades it in (from the title), `own_logo`: draw the logo
+    bool game_look(const Canvas& c) const;
     bool arcade_menu(const Canvas& c) const;
     void draw_arcade_menu(Canvas& c, float alpha, bool own_logo);
     void draw_game_credits(Canvas& c, float x, float y, float w, float h, float alpha);

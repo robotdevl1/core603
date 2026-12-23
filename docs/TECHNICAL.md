@@ -343,6 +343,17 @@ game's lures (its TECHNICAL 13).
 By reading, a program that sets none of these is unchanged (Cab603's
 regress not run).
 
+- **Before the game's font is made** (2026-12-23): leaving PREPARING for the
+  background showed the old plain menus (main menu, Settings, every page) until
+  the font was there: `arcade_menu` asked for the font itself. Now
+  `FrontEnd::game_look`: the font is made, or the game has one to be made
+  (`has_game_font`): the same layout with Outfit in the letters' place, on the
+  title, the menus and the pop-up. With no strip yet the title shows the game's
+  `menu_band` if it has one, not the chequers. The plain menus are left only
+  for a game with no font of its own (the test app). Seen in Reel603: a first
+  start, PREPARING left at once, title, main menu, every row's preview,
+  Settings, and back; Cab603 not run.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are

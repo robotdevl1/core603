@@ -910,7 +910,7 @@ Request FrontEnd::update_ask(const Input& in) {
 }
 
 void FrontEnd::draw_ask(Canvas& c) {
-    if (arcade_menu(c) || (screen == TITLE && c.game_font_ok())) { draw_game_ask(c); return; }
+    if (arcade_menu(c) || (screen == TITLE && game_look(c))) { draw_game_ask(c); return; }
     const float s = c.s(), a = ease_out(ask_t / 0.25f);
     c.rect(0, 0, c.W(), c.H(), Color(0.0f, 0.0f, 0.02f, 0.6f * a));
     const AskText at = ask_words();
@@ -1389,9 +1389,14 @@ float width_g(const Canvas& c, int mult, const std::string& s) {
 }
 }
 
+// the arcade look: the game's font is made, or the game has one still to be
+// made (Outfit in its place until then, the layout the same). Only a game with
+// no font of its own (or none chosen) has the plain menus.
+bool FrontEnd::game_look(const Canvas& c) const { return c.game_font_ok() || has_game_font(game); }
+
 bool FrontEnd::arcade_menu(const Canvas& c) const {
-    if (alone_page()) return true;   // before the game's font is made too: Outfit in its place
-    if (!c.game_font_ok()) return false;
+    if (alone_page()) return true;
+    if (!game_look(c)) return false;
     if (screen == PAUSE || screen == MAIN) return true;
     if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
     if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
@@ -1874,13 +1879,13 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
     else c.background();
 
     float bob = std::sin(time * 0.9f) * 4 * s;
-    if ((screen == TITLE || title_out >= 0) && (c.title.ok || c.game_font_ok())) {   // (the font made, its picture not yet: on black)
+    if ((screen == TITLE || title_out >= 0) && (c.title.ok || game_look(c))) {   // (its picture not made yet: on black)
         // the arcade look's title (local/plans/INGAME_MENU_PLAN.md): the
         // attract's picture edge to edge, the logo in its sky, a chequered
         // band, PRESS START BUTTON in the game's font; going to the main
         // menu, the picture fades and the logo moves to the menu's place
         float p = screen != TITLE ? ease_in_out(title_out / TITLE_DUR) : title_in >= 0 ? 1 - ease_in_out(title_in / TITLE_DUR) : 0.0f;
-        const bool arcade = c.game_font_ok() && (screen == MAIN || title_in >= 0);   // the picture stays behind the menu, darker
+        const bool arcade = game_look(c) && (screen == MAIN || title_in >= 0);   // the picture stays behind the menu, darker
         if (c.title.ok) c.title_image(arcade ? 1.0f : 1 - p);
         if (arcade) c.rect(0, 0, c.W(), c.H(), Color(0, 0, 0, MAIN_DARK * p));
         const float W = c.W(), H = c.H();
@@ -1892,6 +1897,13 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
             const float sw = float(c.strip.w) * k, sh = float(c.strip.h) * k;
             for (float x = std::round(-sw * 0.25f); x < W; x += sw)
                 c.image_px(c.strip, x, std::round(band + sq - sh * 0.5f), sw, sh, Color(1, 1, 1, 1 - p));
+        } else if (!own_look->menu_band.empty()) {   // its strip not made yet: the band of its menus
+            const std::vector<uint32_t>& b = own_look->menu_band;
+            const float bk = 2 * sq / float(b.size());
+            for (size_t i = 0; i < b.size(); i++) {
+                const float y0 = std::round(band + float(i) * bk), y1 = std::round(band + float(i + 1) * bk);
+                c.rect(0, y0, W, y1 - y0, Color::hex(b[i], 1 - p));
+            }
         } else {
             for (int row = 0; row < 2; row++)
                 for (int k = 0; float(k) * sq < W; k++)
