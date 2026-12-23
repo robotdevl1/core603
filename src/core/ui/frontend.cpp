@@ -215,7 +215,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
             case BLOOM: out.back().hint = program.bloom_help; break;
             case MUSIC_VOLUME: out.back().hint = program.music_help; break;
             case SFX_VOLUME: out.back().hint = program.effects_help; break;
-            case ENGINE_VOLUME: out.back().hint = program.engine_help; break;
+            case ENGINE_VOLUME: out.back().hint = program.engine_help; out.back().label = program.engine_label; break;
             default: break;
             }
             continue;

@@ -25,6 +25,8 @@ struct BoardHooks {
     // after load(): where the player's engine lies in the sample ROM (first,
     // end), for its own volume; none = it goes with the effects
     virtual std::vector<std::pair<uint32_t, uint32_t>> engine_samples(const Config&) { return {}; }
+    // the same for voices that are too quiet in the game's own mix, and how much louder they are played (1: as the game has them)
+    virtual std::vector<std::pair<uint32_t, uint32_t>> voice_samples(const Config&, float& gain) { (void)gain; return {}; }
     // Model3::single_if_new: whether the game has written its settings, and
     // those settings made a single cabinet's
     virtual bool settings_written(const Eeprom93C46&) { return true; }

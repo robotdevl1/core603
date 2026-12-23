@@ -102,7 +102,8 @@ struct SceneShadow {
     float strength = 0;      // how much of the light it takes (0..1)
     float contact = 0;       // the light lost right under a caster, whatever the sun: soft, over its foot
     // where casters stand (the first SHADOW_FEET are drawn): the middle on the ground, the unit axes across and along, half its size each way; world space
-    struct Foot { float at[3], side[3], along[3], half[2]; };
+    // (pale: how much of its sun's shadow is missing, 0..1, for a caster high over the ground)
+    struct Foot { float at[3], side[3], along[3], half[2], pale = 0; };
     std::vector<Foot> feet;
     float range = 0;         // gone at this depth from the eye (units)
     float unit = 1;          // the game's units in a metre: the shadows' own lengths (soft edges, the map's least width, the height a caster counts to) are metres

@@ -1765,6 +1765,13 @@ Report: Daytona's START / FINISH line stays bright under the AI cars. The line i
 polygon now takes a shadow when its surface itself (from the derivatives of its place, not its normals, which a card may have any way)
 is level with the casters' feet. Seen with a car standing on the line, before and after; smoke was not looked at on purpose.
 
+#### A caster in the air (2026-12-23)
+
+`SceneShadow::Foot::pale`, 0-1: how much of the sun's shadow this caster does not leave, for a car the game knows to be high over
+the road. `contact_shadow`, which goes over the feet anyway, looks from the pixel towards the sun: if that passes within 1.5 m of
+such a foot and over 0.3 m above the pixel, the shadow there is that much paler. At 0 (any game that does not set it) nothing is
+worked out and the pictures are the same to the byte. The feet are the nearest ten, so a game lists those in the air first.
+
 #### A game of another scale (2026-12-23)
 
 The lengths above are metres: a unit is one in Daytona's and Scud's worlds, but 0.1 m in Emergency Call
@@ -2132,6 +2139,10 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
 - **Checked** (PE, BEGINNER, music off, rms per 2 s): the engine alone is
   silent up to the green flag, then 1430-2470; the rest alone 200-1420 in
   the race. By ear: not yet (the maintainer).
+- **Another game's sound on it, and voices louder** (2026-12-23, for Siren603; `Scsp::kind`): the slider's name is
+  `ProgramText::engine_label` ("Siren" there), and with `engine_half` false it starts where the effects are and leaves them.
+  `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
+  louder than the other effects, by the same marks. A game that gives neither: the sound as before.
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 

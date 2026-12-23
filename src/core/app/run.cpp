@@ -220,7 +220,7 @@ int run(GameModule& module, int argc, char** argv) {
     ui::GameLines* opts = module.lines();   // the game's own lines in settings.ini
     if (module.bloom_by_default()) settings.bloom_by_default();
     settings.load(settings_path, opts);
-    if (!module.program_text().engine_help.empty()) settings.first_engine_volume();
+    if (!module.program_text().engine_help.empty()) settings.first_engine_volume(module.program_text().engine_half);
     if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one

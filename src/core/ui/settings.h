@@ -57,7 +57,7 @@ struct Settings {
     int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
     int sfx_volume = 80;       // 0..100: the sound board (engines, voices, effects); 80 by default (the maintainer, 2026-12-16)
     int engine_volume = -1;    // 0..100: the player's engine, where the game marks it (BoardHooks::engine_samples); -1: not chosen yet (first_engine_volume)
-    void first_engine_volume();
+    void first_engine_volume(bool half = true);
     int max_aspect = 0;        // widescreen at most: 0 the whole screen, 1 16:9, 2 21:9
     static float aspect_of(int m) { return m == 1 ? 16.0f / 9.0f : m == 2 ? 21.0f / 9.0f : 0.0f; }
     int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)

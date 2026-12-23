@@ -177,12 +177,21 @@ vec4 bicubic(vec2 uv, ivec2 base, ivec2 size, uint page, uint fmt) {
 
 // The light left right under the casters, whatever the sun: a soft patch over
 // each one's foot, fainter the higher it stands (a car in the air)
+float shadow_left = 1.0;   // of the sun's shadow here: less where its caster is in the air (SceneShadow::Foot::pale)
 float contact_shadow() {
     int n = int(vw.shhow.w);
     float dark = 0.0;
     for (int i = 0; i < n; i++) {
         vec3 d = (i_vpos - vw.shfeet[3 * i].xyz) * vw.shsun.w;   // metres
         vec4 a = vw.shfeet[3 * i + 1], b = vw.shfeet[3 * i + 2];
+        float pale = vw.shfeet[3 * i].w;
+        if (pale > 0.0) {   // from here towards the sun: through this caster (1.5 m round its foot: its height)?
+            vec3 n = cross(a.xyz, b.xyz);
+            n *= sign(dot(n, vw.shsun.xyz));
+            float below = -dot(d, n);
+            vec3 h = d + vw.shsun.xyz * (below / max(dot(n, vw.shsun.xyz), 0.05));
+            if (below > 0.3 && all(lessThan(abs(vec2(dot(h, a.xyz), dot(h, b.xyz))), vec2(a.w, b.w) * vw.shsun.w + 1.5))) shadow_left = min(shadow_left, 1.0 - pale);
+        }
         vec2 q = abs(vec2(dot(d, a.xyz), dot(d, b.xyz))) - vec2(a.w, b.w) * vw.shsun.w;
         if (max(q.x, q.y) > 0.35) continue;
         float up = abs(dot(d, cross(a.xyz, b.xyz)));
@@ -232,7 +241,7 @@ float sun_shadow() {
         }
     // less where the baked light says there is little sun (Scud's tunnels), and towards its end
     float k = vw.shhow.x * mix(0.4, 1.0, clamp(i_probe.x, 0.0, 1.0)) * facing * (1.0 - smoothstep(0.75 * vw.shhow.z, vw.shhow.z, i_depth));
-    return under * (1.0 - k * sum / all);
+    return under * (1.0 - k * shadow_left * sum / all);
 }
 
 void main() {

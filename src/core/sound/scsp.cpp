@@ -439,15 +439,15 @@ void Scsp::dsp_step() {
 void Scsp::sample(int32_t& left, int32_t& right) {
     samples++;
     int32_t l = 0, rr_ = 0;
-    const bool mixed = engine && (engine_gain != 4096 || other_gain != 4096);
+    const bool mixed = kind && (gain[0] != 4096 || gain[1] != 4096 || gain[2] != 4096);
     const bool vlog = voice_log() > 0;
     for (int i = 0; i < 32; i++) {
         int16_t* dst = ringbuf + bufptr;
         Slot& s = slots[i];
         if (s.active) {
-            const bool eng = mixed && engine[piece(s)];   // (before the slot moves on)
+            const int g = mixed ? gain[kind[piece(s)]] : 4096;   // (before the slot moves on)
             int32_t smp = slot_sample(s, dst);
-            if (mixed) smp = (smp * (eng ? engine_gain : other_gain)) >> 12;
+            if (mixed) smp = (smp * g) >> 12;
             uint16_t enc = uint16_t((sdir(s.r) ? 0 : tl(s.r)) | (imxl(s.r) << 13));
             dsp.mixs[isel(s.r)] += (smp * lpan[enc]) >> (SH - 2);
             enc = uint16_t((sdir(s.r) ? 0 : tl(s.r)) | (dipan(s.r) << 8) | (disdl(s.r) << 13));
