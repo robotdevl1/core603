@@ -75,6 +75,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
         {"HDR", "Lamps, flames, bright skies and the sun's glints shine brighter than the white of the dials and the text. For a screen in HDR mode.", TOGGLE, HDR},
         {"HDR white", "How bright white is, in nits: the dials, the text and the menus, and the picture with them. Around 200 suits most rooms.", CHOICE, HDR_WHITE},
+        {"CRT look", "The look of the arcade cabinet's tube, over the menus too. Scanlines: dark gaps between the picture's lines. Full: the tube's red, green and blue stripes as well. Best on a 1440p or 4K screen.", CHOICE, CRT_LOOK},
         {"Show frame rate", "A small counter in the corner while you play.", TOGGLE, SHOW_FPS},
         {"Menu colour", "The colour of these menus.", CHOICE, MENU_COLOUR},
         {"Sound", "", SECTION, NONE},
@@ -473,6 +474,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case MSAA: return settings->msaa <= 1 ? "Off" : std::to_string(settings->msaa) + "x";
     case RENDER_HEIGHT: return settings->render_height <= 0 ? "Full" : std::to_string(settings->render_height) + "p";
     case HDR_WHITE: return std::to_string(settings->hdr_white) + " nits";
+    case CRT_LOOK: { static const char* const names[3] = {"Off", "Scanlines", "Full"}; return names[std::clamp(settings->crt, 0, 2)]; }
     case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
@@ -658,6 +660,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         settings->hdr_white = Settings::HDR_WHITES[(i + (dir ? dir : 1) + n) % n];
         return Request::SettingsChanged;
     }
+    case CRT_LOOK: settings->crt = (settings->crt + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case AMBIENT_OCCLUSION:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->ao = (settings->ao + (dir ? dir : 1) + 4) % 4;

@@ -40,6 +40,7 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "ambient_occlusion")) ao = std::clamp(v, 0, 3);
         else if (!strcmp(key, "hdr")) hdr = v != 0;
         else if (!strcmp(key, "hdr_white")) hdr_white = nearest_hdr_white(v);
+        else if (!strcmp(key, "crt")) crt = std::clamp(v, 0, 2);
         else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
@@ -115,6 +116,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
     fprintf(f, "# soft shade where little light gets in (under the cars, along the walls): 0 off (the arcade's), 1 low, 2 medium, 3 high\nambient_occlusion = %d\n", ao);
     fprintf(f, "# 1 HDR where the screen offers it (lamps and glints brighter than white), 0 none; the brightness of white then, in nits (100, 150, 200, 250, 300 or 400)\nhdr = %d\nhdr_white = %d\n", hdr, hdr_white);
+    fprintf(f, "# the look of an arcade tube: 0 off, 1 scanlines, 2 scanlines and colour stripes\ncrt = %d\n", crt);
 #ifdef __ANDROID__
     fprintf(f, "# a Vulkan driver installed in the app's drivers/ folder (its folder's name; Adreno only), empty the phone's own\ngpu_driver = %s\n", gpu_driver.c_str());
 #endif

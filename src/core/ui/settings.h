@@ -38,6 +38,7 @@ struct Settings {
     int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
     bool hdr = false;          // HDR10 output, where the screen offers it (RenderSettings::hdr, TECHNICAL 5m)
     int hdr_white = 200;       // its white, nits (HDR_WHITES)
+    int crt = 0;               // the CRT look: 0 off, 1 scanlines, 2 the colour stripes too (RenderSettings::crt, TECHNICAL 5p); in no Quality level
     static constexpr int HDR_WHITES[] = {100, 150, 200, 250, 300, 400};
     static int nearest_hdr_white(int nits);
     // Settings' Quality: each sets the rows below it that cost the graphics card (the game's
