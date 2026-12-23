@@ -379,6 +379,14 @@ regress not run).
   foot of the arcade's screen can then be put higher. The defaults draw as before.
 - `M3_HUD_FROM=N` (debug, `--from-3d`): viewports of priority N and up left out.
 
+### 2m4. What the player did to the menus, for a game's sounds (2026-12-23; `ui/frontend.*`)
+
+`FrontEnd::did`, set by a game in `prepare` (`Shell::fe`): called from `update()`,
+at most once a call, with MOVED (another row), CHANGED (a row's value), OPENED (a
+page, a question, a closing fade) or WENT_BACK. Only for the player's input, not
+for what the menus do by themselves. Not set: nothing changes. A
+game's own screen (`GameScreen`) shows only as CHANGED, when it gives a request. First user: Siren603.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are

@@ -679,6 +679,19 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
 }
 
 Request FrontEnd::update(float dt, const Input& in) {
+    const Screen screen0 = screen;
+    const int sel0 = sel, ask0 = ask_sel;
+    const bool asked = ask_on, closing = out_t >= 0;
+    const Request r = update_menus(dt, in);
+    if (!did || closing || (in.nav.empty() && !in.any_press && !in.mouse_click && !in.mouse_moved)) return r;
+    const bool back = std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end();
+    if (screen != screen0 || ask_on != asked || out_t >= 0) did(back ? Did::WENT_BACK : Did::OPENED);
+    else if (r != Request::None) did(Did::CHANGED);
+    else if (sel != sel0 || (ask_on && ask_sel != ask0)) did(Did::MOVED);
+    return r;
+}
+
+Request FrontEnd::update_menus(float dt, const Input& in) {
     frame_dt = std::min(dt, 0.1f);
     t_total += frame_dt;
     t_screen += frame_dt;
