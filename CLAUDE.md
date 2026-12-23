@@ -23,6 +23,8 @@ GitHub's `main` merged here (solid texels under glass, `bloom_by_default`); this
 - **Players see no change** from a core change unless meant: after one, in
   each game on it: its build against this checkout (`-DCORE_DIR=../core603`),
   its tests, its `tools/dev/regress.sh` (Cab603: `REGRESS_BUILD=<dir>`).
+  Checks take turns in a game's folder (`tools/dev/check_lock.sh`,
+  `out/check.lock`): a second waits; a new script that clears `out/` sources it.
 - **Keep the context small**: every request re-reads all of it. Independent
   commands together in one reply; find lines with `grep -n`, then read that range
   once (about 150 lines at most). The usage check is the games' skill

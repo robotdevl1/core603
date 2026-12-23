@@ -9,6 +9,7 @@
 # each MEM_<kind>="ENV|ARGS", the race's inputs added); MEM_RACE_ARGS goes
 # with the races.
 . "$(dirname "$0")/../game_conf.sh"
+. "$(dirname "$0")/check_lock.sh"
 FRAMES=${1:-30000}; shift
 KINDS=${*:-attract race ${MEM_KINDS:-} races}
 mkdir -p out/mem
