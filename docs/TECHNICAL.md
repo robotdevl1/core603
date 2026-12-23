@@ -1809,6 +1809,15 @@ the road. `contact_shadow`, which goes over the feet anyway, looks from the pixe
 such a foot and over 0.3 m above the pixel, the shadow there is that much paler. At 0 (any game that does not set it) nothing is
 worked out and the pictures are the same to the byte. The feet are the nearest ten, so a game lists those in the air first.
 
+#### The sides the eye does not see (2026-12-23)
+
+Report (Siren603's README picture): a part of the ambulance's live shadow missing. The walk leaves out opaque polygons turned away from the
+eye, as the Real3D does, so a caster was only its visible side: seen from low behind, no roof, and a bite out of the shadow where
+the roof's should be. `SceneExtras::keep_hidden` (off unless a game says) keeps their places in `Scene::hidden`, a range a model
+(`SceneInstance::first_hidden`); the map draws a caster's after its visible ones, never the picture, and `scene_between` moves them alike.
+A model with only such polygons now has an instance. Found by drawing a saved frame with `M3_NO_CULL=1`: 2571 vertices in the map, 5217
+with them. Off, the pictures are the same to the byte. Cab603 and Reel603 do not ask for it yet: their live shadows probably have the same fault (not looked at).
+
 #### A game of another scale (2026-12-23)
 
 The lengths above are metres: a unit is one in Daytona's and Scud's worlds, but 0.1 m in Emergency Call

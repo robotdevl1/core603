@@ -142,6 +142,7 @@ struct Walker {
     void add_lights(const Mat& world_to_view);
     int vp_index = 0;            // viewports with polygons so far (M3_ONLY_VP)
     bool no_cull = getenv("M3_NO_CULL") != nullptr; // debug: draw back faces too
+    bool keep_hidden = false;    // back faces into Scene::hidden
     bool full_light = getenv("M3_FULL_LIGHT") != nullptr; // debug: every polygon at full light
     const bool tint_all = scene_tint_all;   // read once a walk (scene.h)
     const char* skip_tex = getenv("M3_SKIP_TEX");   // debug (read once a walk: getenv is slow on Windows / Wine)
@@ -566,10 +567,12 @@ void Walker::model(uint32_t addr) {
     SceneInstance in{};
     in.first_opaque = uint32_t(s.opaque.size());
     in.first_alpha = uint32_t(s.alpha.size());
+    in.first_hidden = uint32_t(s.hidden.size());
     model_polys(addr, mv);
+    in.hidden_count = uint32_t(s.hidden.size()) - in.first_hidden;
     in.opaque_count = uint32_t(s.opaque.size()) - in.first_opaque;
     in.alpha_count = uint32_t(s.alpha.size()) - in.first_alpha;
-    if (!in.opaque_count && !in.alpha_count) return;
+    if (!in.opaque_count && !in.alpha_count && !in.hidden_count) return;
     uint64_t k = (uint64_t(node_addr & 0xffffff) << 32) | (addr & 0xffffffffu);
     k ^= (uint64_t(vp_addr) * 4 + vp_pri) * 0x9E3779B97F4A7C15ull;
     if (rp != own_rp) k ^= 0xD0E0000000000000ull;   // the dome's models: other memories
@@ -801,7 +804,17 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // MAME culls back faces of opaque polygons only (translucent ones such
         // as Daytona 2's windscreen glass are seen from both sides)
         if (back && !no_cull && opaque) {
-            if (!(h[1] & 0x10)) { if (last) return; continue; }
+            if (!(h[1] & 0x10)) {
+                if (keep_hidden && !alpha)
+                    for (int v = 2; v < nv; v++)
+                        for (int k : {0, v - 1, v}) {
+                            SceneVertex o{};
+                            std::copy(pv[k], pv[k] + 3, o.pos);
+                            s.hidden.push_back(o);
+                        }
+                if (last) return;
+                continue;
+            }
             side = -1.0f;
         }
         const bool smooth = h[1] & 0x08, fixed_shade = (h[1] & 0x20) && !smooth;
@@ -1033,12 +1046,13 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
     if (v.opaque_count || v.alpha_count) vp_index++;
     if (!keep) { s.opaque.resize(v.first_opaque); s.alpha.resize(v.first_alpha); s.instances.resize(first_instance); return; }
     if (v.opaque_count || v.alpha_count) s.viewports.push_back(v);
+    else s.instances.resize(first_instance);   // (models all turned away)
 }
 }
 
 bool scene_tint_all = true;
 void walk_node(const Real3D& mem, uint32_t node, const float* m12, Scene& s, std::vector<float>* bake) {
-    s.opaque.clear(); s.alpha.clear(); s.instances.clear(); s.nodes = 0;
+    s.opaque.clear(); s.alpha.clear(); s.hidden.clear(); s.instances.clear(); s.nodes = 0;
     Walker w{&mem, s};
     w.own_rp = nullptr;          // all of it the node's memories'
     w.no_cull = true;            // both sides of every polygon
@@ -1061,6 +1075,7 @@ void Scene::build(const Real3D& r, int dump) {
     if (extras) extras->begin(pictures_built);
     opaque.clear();
     alpha.clear();
+    hidden.clear();
     viewports.clear();
     instances.clear();
     point_lights.clear();
@@ -1072,6 +1087,7 @@ void Scene::build(const Real3D& r, int dump) {
     Walker w{&r, *this};
     w.own_rp = &r;
     w.extras = extras.get();
+    w.keep_hidden = extras && extras->keep_hidden();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
@@ -1623,6 +1639,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.instances = cur.instances;
     out.opaque = cur.opaque;
     out.alpha = cur.alpha;
+    out.hidden = cur.hidden;
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.scroll_fog = cur.scroll_fog;
@@ -1694,6 +1711,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         };
         move(out.opaque, c.first_opaque, c.opaque_count);
         move(out.alpha, c.first_alpha, c.alpha_count);
+        if (c.caster) move(out.hidden, c.first_hidden, c.hidden_count);
     }
     if (print_smooth)   // debug
         fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,

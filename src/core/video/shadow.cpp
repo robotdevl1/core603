@@ -124,6 +124,11 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
             const float q[3] = {dot3(p, U), dot3(p, V), -dot3(p, L)};   // (the depth grows away from the sun)
             for (int j = 0; j < 3; j++) { lo[j] = std::min(lo[j], q[j]); hi[j] = std::max(hi[j], q[j]); }
         }
+        for (uint32_t i = in.first_hidden; i < in.first_hidden + in.hidden_count; i++) {
+            const float* p = scene.hidden[i].pos;
+            const float q[3] = {dot3(p, U), dot3(p, V), -dot3(p, L)};
+            for (int j = 0; j < 3; j++) { lo[j] = std::min(lo[j], q[j]); hi[j] = std::max(hi[j], q[j]); }
+        }
     }
     if (!(lo[0] <= hi[0])) return false;
     static const float contact = getenv("M3_SHADOW_CONTACT") ? float(atof(getenv("M3_SHADOW_CONTACT"))) : -1.0f;   // debug
@@ -195,6 +200,8 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
         for (uint32_t i = in.first_opaque; i + 2 < in.first_opaque + in.opaque_count; i += 3) {
             mark(scene.opaque[i].pos, scene.opaque[i + 1].pos, scene.opaque[i + 2].pos, reach);
         }
+        for (uint32_t i = in.first_hidden; i + 2 < in.first_hidden + in.hidden_count; i += 3)
+            mark(scene.hidden[i].pos, scene.hidden[i + 1].pos, scene.hidden[i + 2].pos, reach);
     }
     for (uint32_t f = 0; f < out.feet_count; f++) {
         float p[4][3];
@@ -210,7 +217,7 @@ bool VkRenderer::fit_shadow(const Scene& scene, ShadowView& out) const {
     static const bool print = getenv("M3_PRINT_SHADOW_MAP") != nullptr;   // debug
     if (print) {
         uint32_t n = 0, v = 0;
-        for (const SceneInstance& in : scene.instances) if (in.caster) { n++; v += in.opaque_count; }
+        for (const SceneInstance& in : scene.instances) if (in.caster) { n++; v += in.opaque_count + in.hidden_count; }
         fprintf(stderr, "shadow map: %u models, %u vertices, %.1f units wide, a texel %.4f, %.1f deep, sun %.2f %.2f %.2f in the world\n", n, v, size, texel, span, s.sun[0], s.sun[1], s.sun[2]);
     }
     return true;
@@ -307,7 +314,11 @@ void VkRenderer::draw_shadow_map(VkCommandBuffer cb, const Scene& scene, const S
     const VkDeviceSize zero = 0;
     vkCmdBindVertexBuffers(cb, 0, 1, &fr->vertices.buf, &zero);
     for (size_t i = 0; i < scene.instances.size(); i++)
-        if (scene.instances[i].caster && scene.instances[i].opaque_count) vkCmdDraw(cb, scene.instances[i].opaque_count, 1, inst_opaque_at[i], 0);
+        if (scene.instances[i].caster) {
+            const SceneInstance& in = scene.instances[i];
+            if (in.opaque_count) vkCmdDraw(cb, in.opaque_count, 1, inst_opaque_at[i], 0);
+            if (in.hidden_count) vkCmdDraw(cb, in.hidden_count, 1, uint32_t(scene.opaque.size() + scene.alpha.size()) + in.first_hidden, 0);
+        }
     end_rendering(cb);
     barrier(cb, shadow_map.img, ATT, RO, VK_IMAGE_ASPECT_DEPTH_BIT, Z, ZW, FRAG, VK_ACCESS_SHADER_READ_BIT);
     shadow_ready = true;

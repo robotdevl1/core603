@@ -880,7 +880,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (atlas_bytes) memcpy(sp + sheet_bytes + layer_bytes, pending_atlas.data(), size_t(atlas_bytes));
     if (title_bytes) memcpy(sp + sheet_bytes + layer_bytes + atlas_bytes, pending_title.data(), size_t(title_bytes));
     // vertices: opaque then alpha (the alpha triangles reversed: drawn last to first, as MAME)
-    size_t nv = scene.opaque.size() + scene.alpha.size();
+    // (then the casters' polygons turned away from the eye, for the shadow map alone)
+    const size_t nh = scene.shadow.on ? scene.hidden.size() : 0;
+    size_t nv = scene.opaque.size() + scene.alpha.size() + nh;
     ensure_buffer(fr->vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     SceneVertex* vp = static_cast<SceneVertex*>(fr->vertices.map);
     ensure_views(*fr, scene.viewports.size());
@@ -920,6 +922,9 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
     }
     SceneVertex* ap = vp + scene.opaque.size();
+    if (nh)
+        for (const SceneInstance& in : scene.instances)
+            if (in.caster && in.hidden_count) memcpy(ap + scene.alpha.size() + in.first_hidden, &scene.hidden[in.first_hidden], in.hidden_count * sizeof(SceneVertex));
     // each viewport's alpha triangles reversed, its contour ones first: those
     // write depth where they pass the alpha test (MAME's contour drawing), so
     // what is drawn after them in the same priority stays behind (the attract's

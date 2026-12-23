@@ -86,6 +86,7 @@ struct SceneInstance {
     float m[4][3];          // model -> view space (row vectors: p = v * m, row 3 the translation)
     uint32_t viewport;      // index in Scene::viewports
     uint32_t first_opaque, opaque_count, first_alpha, alpha_count;   // vertices
+    uint32_t first_hidden = 0, hidden_count = 0;   // in Scene::hidden
     bool caster = false;    // drawn into the live shadows' map (Scene::shadow)
 };
 
@@ -167,6 +168,9 @@ ScrollFog scroll_fog_of(const std::vector<FogViewport>& vps);
 struct Scene {
     ScrollFog scroll_fog;
     std::vector<SceneVertex> opaque, alpha;
+    // opaque polygons turned away from the eye (places only), where the game asks for them (SceneExtras::keep_hidden):
+    // never in the picture, but a caster's cast its shadow too
+    std::vector<SceneVertex> hidden;
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;

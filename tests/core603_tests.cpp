@@ -583,6 +583,9 @@ static void test_smooth_between() {
             m3::SceneVertex v{};   // the model's (2, 3, 4)
             for (int j = 0; j < 3; j++) v.pos[j] = 2 * m[0][j] + 3 * m[1][j] + 4 * m[2][j] + m[3][j];
             s.opaque.push_back(v);
+            in.caster = true;   // its side turned away from the eye, for the shadow map: with it
+            in.first_hidden = uint32_t(s.hidden.size()); in.hidden_count = 1;
+            s.hidden.push_back(v);
             s.instances.push_back(in);
         };
         for (int i = 0; i < 6; i++) add(100 + uint64_t(i), 1, 0, float(i * 9), 100 - eye);   // still scenery
@@ -595,8 +598,12 @@ static void test_smooth_between() {
     m3::Scene out;
     CHECK(m3::scene_between(a, b, 0.5f, out));
     CHECK_EQ(out.opaque.size(), b.opaque.size());
+    CHECK_EQ(out.hidden.size(), b.hidden.size());
     for (size_t i = 0; i < out.opaque.size(); i++)
-        for (int j = 0; j < 3; j++) CHECK(std::fabs(out.opaque[i].pos[j] - (a.opaque[i].pos[j] + b.opaque[i].pos[j]) / 2) < 1e-3f);
+        for (int j = 0; j < 3; j++) {
+            CHECK(std::fabs(out.opaque[i].pos[j] - (a.opaque[i].pos[j] + b.opaque[i].pos[j]) / 2) < 1e-3f);
+            CHECK(out.hidden[i].pos[j] == out.opaque[i].pos[j]);
+        }
 }
 
 int main(int argc, char** argv) {

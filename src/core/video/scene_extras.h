@@ -47,6 +47,9 @@ struct SceneExtras {
 
     // once a walk (Scene::build), first; picture: pictures built so far (counted by the core, every build)
     virtual void begin(uint32_t picture) const { (void)picture; }
+    // after begin: opaque polygons turned away from the eye kept too (Scene::hidden), for a whole live shadow:
+    // without them a caster lacks what the eye cannot see of it (a roof seen from below; TECHNICAL 5k)
+    virtual bool keep_hidden() const { return false; }
 
     // a culling node of the frame's own memories (not a display list, not
     // below a node in culling RAM, not inside a substitute): walked as it is,
