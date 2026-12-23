@@ -47,7 +47,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
     if (vkAllocateDescriptorSets(dev, &da, sets) != VK_SUCCESS) { err = "Vulkan: bloom's descriptor sets"; return false; }
     bloom_prefilter = sets[0];
     for (int i = 0; i < BLOOM_LEVELS; i++) bloom_read[i] = sets[1 + i];
-    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(BloomPC)};
+    VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, SCREEN_PC_BYTES};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount = 1; pl.pSetLayouts = &bloom_dsl; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pcr;
     vkCreatePipelineLayout(dev, &pl, nullptr, &bloom_layout);

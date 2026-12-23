@@ -35,12 +35,15 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "lighting")) lighting = std::clamp(v, 0, 1);
         else if (!strcmp(key, "texture_filter")) texture_filter = std::clamp(v, 0, 2);
         else if (!strcmp(key, "msaa")) msaa = v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 1;
-        else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
+        else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 240 ? 240 : v <= 384 ? 384 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
         else if (!strcmp(key, "scale_3d")) scale_3d = nearest_scale_3d(v);
         else if (!strcmp(key, "ambient_occlusion")) ao = std::clamp(v, 0, 3);
         else if (!strcmp(key, "hdr")) hdr = v != 0;
         else if (!strcmp(key, "hdr_white")) hdr_white = nearest_hdr_white(v);
-        else if (!strcmp(key, "crt")) crt = std::clamp(v, 0, 2);
+        else if (!strcmp(key, "crt")) crt = std::clamp(v, 0, 4);
+        else if (!strcmp(key, "crt_lines")) { crt_lines = 0; for (int n : CRT_LINES) if (n == v) crt_lines = v; }
+        else if (!strcmp(key, "crt_gaps")) crt_gaps = std::clamp(v, 0, 2);
+        else if (!strcmp(key, "crt_curve")) crt_curve = std::clamp(v, 0, 2);
         else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
@@ -118,12 +121,13 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     if (!f) return false;
     fprintf(f, "# %s settings\n", plat::app_name().c_str());
     fprintf(f, "# the game played: its set (its saves in a folder of that name)\ngame = %s\n", game_set.c_str());
-    fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 540, 720, 1080\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
+    fprintf(f, "fullscreen = %d\nwidescreen = %d\nshow_fps = %d\nsmooth = %d\n# 0 the arcade's lighting, 1 enhanced (per pixel, specular highlights)\nlighting = %d\n# 0 the arcade's texture filter, 1 smooth (less shimmer far away), 2 sharp (smooth, close textures upscaled)\ntexture_filter = %d\n# anti-aliasing samples: 1 off, 2, 4, 8\nmsaa = %d\n# the picture drawn this many lines high, scaled up to the screen: 0 the screen's own, 1080, 720, 540, 384 (the arcade's), 240 (a television's)\nrender_height = %d\nvolume = %d\n", fullscreen, widescreen, show_fps, smooth, lighting, texture_filter, msaa, render_height, volume);
     fprintf(f, "# the 3D's own resolution, percent of the picture's (50, 67, 75, 85, 100, 125, 150, 200); the HUD and the menus always at 100\nscale_3d = %d\n", scale_3d);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
     fprintf(f, "# soft shade where little light gets in (under the cars, along the walls): 0 off (the arcade's), 1 low, 2 medium, 3 high\nambient_occlusion = %d\n", ao);
-    fprintf(f, "# 1 HDR where the screen offers it (lamps and glints brighter than white), 0 none; the brightness of white then, in nits (100, 150, 200, 250, 300 or 400)\nhdr = %d\nhdr_white = %d\n", hdr, hdr_white);
-    fprintf(f, "# the look of an arcade tube: 0 off, 1 scanlines, 2 scanlines and colour stripes\ncrt = %d\n", crt);
+    fprintf(f, "# 1 HDR where the screen offers it (lamps and glints brighter than white), 0 none; the brightness of white then, in nits (100, 150, 200, 250, 300, 400, 500, 600 or 800)\nhdr = %d\nhdr_white = %d\n", hdr, hdr_white);
+    fprintf(f, "# the look of an arcade tube: 0 off, 1 scanlines, 2 scanlines and colour stripes, 3 like a Trinitron, 4 like a JVC\ncrt = %d\n", crt);
+    fprintf(f, "# its lines down the screen (0 by itself, 240, 288, 384, 480), the gaps between them (0 thin, 1 normal, 2 thick), its glass (0 flat, 1 slightly curved, 2 curved)\ncrt_lines = %d\ncrt_gaps = %d\ncrt_curve = %d\n", crt_lines, crt_gaps, crt_curve);
 #ifdef __ANDROID__
     fprintf(f, "# a Vulkan driver installed in the app's drivers/ folder (its folder's name; Adreno only), empty the phone's own\ngpu_driver = %s\n", gpu_driver.c_str());
 #endif

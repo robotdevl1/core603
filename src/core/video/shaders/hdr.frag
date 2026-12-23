@@ -4,7 +4,7 @@
 // white, lamps and glints past it) as HDR10 (hdr10.glsl).
 #include "hdr10.glsl"
 layout(set = 0, binding = 0) uniform sampler2D src;
-layout(push_constant) uniform PC { float white, peak; vec2 unused; } pc;   // nits
+layout(push_constant) uniform PC { float white, peak; } pc;   // nits
 layout(location = 0) in vec2 i_uv;
 layout(location = 0) out vec4 o;
 void main() {

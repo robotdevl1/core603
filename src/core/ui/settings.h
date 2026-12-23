@@ -29,7 +29,8 @@ struct Settings {
     int lighting = 1;          // 0 the arcade's (per vertex), 1 enhanced (per pixel, specular highlights)
     int texture_filter = 1;    // 0 the arcade's bilinear, 1 smooth (less shimmer far away), 2 sharp (smooth + close textures upscaled, bicubic)
     int msaa = 4;              // anti-aliasing samples: 1 off, 2, 4, 8
-    int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (0: the window's own; 540, 720, 1080)
+    int render_height = 0;     // the picture drawn this many lines high and scaled up to the window (RENDER_HEIGHTS; 0: the window's own; 384 the arcade's, 240 a television's)
+    static constexpr int RENDER_HEIGHTS[] = {0, 1080, 720, 540, 384, 240};
     int scale_3d = 100;        // the 3D's resolution, percent of the picture's each way (SCALES_3D); the HUD and the menus always whole (RenderSettings::scale_3d, TECHNICAL 5i)
     static constexpr int SCALES_3D[] = {50, 67, 75, 85, 100, 125, 150, 200};
     static int nearest_scale_3d(int percent);
@@ -38,8 +39,12 @@ struct Settings {
     int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
     bool hdr = false;          // HDR10 output, where the screen offers it (RenderSettings::hdr, TECHNICAL 5m)
     int hdr_white = 200;       // its white, nits (HDR_WHITES)
-    int crt = 0;               // the CRT look: 0 off, 1 scanlines, 2 the colour stripes too (RenderSettings::crt, TECHNICAL 5p); in no Quality level
-    static constexpr int HDR_WHITES[] = {100, 150, 200, 250, 300, 400};
+    int crt = 0;               // the CRT look: 0 off, 1 scanlines, 2 the colour stripes too, 3 a Trinitron's, 4 a JVC's (RenderSettings::crt, TECHNICAL 5p); in no Quality level
+    int crt_lines = 0;         // its lines (CRT_LINES), 0 by itself
+    int crt_gaps = 1;          // between them: 0 thin, 1 normal, 2 thick
+    int crt_curve = 0;         // the glass: 0 flat, 1 slight, 2 full
+    static constexpr int CRT_LINES[] = {0, 240, 288, 384, 480};
+    static constexpr int HDR_WHITES[] = {100, 150, 200, 250, 300, 400, 500, 600, 800};
     static int nearest_hdr_white(int nits);
     // Settings' Quality: each sets the rows below it that cost the graphics card (the game's
     // own with them: GameRows::set_quality). Not saved: read back from the settings themselves,
