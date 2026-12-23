@@ -18,19 +18,20 @@ docs/TECHNICAL.md 5, "A video from a clip list". Needs ffmpeg, Pillow, numpy.
 import argparse, concurrent.futures, hashlib, json, os, shlex, shutil, subprocess, sys, time, tomllib, wave
 from fractions import Fraction
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # tools/
 import game_conf
 
 RATE = Fraction(125000, 2173)   # Model3::FRAME_HZ: 16 MHz / (656 * 424)
 SOUND = 44100
+HANDLE = 288                    # frames of sound kept before and after a take's clip (5 s), for the cards beside it
 MB_4K = 0.54                    # a race picture at 4K, crf 12 (measured)
 
-VIDEO_KEYS = {"size", "crf", "preset", "out", "font", "font_cell", "colour", "text_colour", "title_colour", "sound_fade"}
+VIDEO_KEYS = {"size", "crf", "preset", "out", "font", "font_cell", "colour", "text_colour", "title_colour", "sound_fade", "loudness"}
 LOOK_KEYS = {"env", "args"}
-TAKE_KEYS = {"like", "set", "look", "press", "args", "env", "size", "scale", "game", "program", "eeprom", "note"}
+TAKE_KEYS = {"like", "set", "look", "press", "args", "env", "size", "scale", "game", "program", "eeprom", "volume", "note"}
 MUSIC_KEYS = {"set", "track", "seconds", "file", "start", "volume"}
 CLIP_KEYS = {"name", "take", "from", "until", "against", "card", "picture", "seconds", "file", "start",
-             "text", "fade", "volume", "music", "note"}
+             "text", "text_at", "text_seconds", "crop", "fade", "volume", "music", "note"}
 
 
 def die(msg):
@@ -146,8 +147,10 @@ class List:
         for k in ("take", "against"):
             if k in c:
                 t = self.takes[c[k]]
-                parts[k] = [{x: y for x, y in t.items() if x != "note"}, self.looks.get(t.get("look"), {})]
-        parts["video"] = {k: v for k, v in self.video.items() if k not in ("out", "sound_fade", "size")}
+                parts[k] = [{x: y for x, y in t.items() if x not in ("note", "volume")}, self.looks.get(t.get("look"), {})]
+        if "take" in c:
+            parts["handle"] = HANDLE
+        parts["video"] = {k: v for k, v in self.video.items() if k not in ("out", "sound_fade", "loudness", "size")}
         for f in (c.get("file"), c.get("picture")):
             if f:
                 parts["mtime " + f] = os.path.getmtime(f) if os.path.exists(f) else 0
@@ -214,25 +217,28 @@ class List:
             return None
         lines = [c["text"]] if isinstance(c["text"], str) else c["text"]
         p = os.path.abspath(self.path(c, ".text.png"))
-        self.text_picture(lines, small=True).save(p)
+        self.text_picture(lines, small=True, top=c.get("text_at") == "top").save(p)
         return p
 
     def encode(self, inputs, c, n, out, scale="bicubic", crf=None, plain=False):
         """The ffmpeg command: the pictures of `inputs` as clip c, n pictures."""
-        cap = None if plain else self.caption(c)
+        cap, crop = None if plain else self.caption(c), ""
+        if "crop" in c and not plain:   # a part of the picture, filling the frame: left, top, size (0..1)
+            x, y, k = c["crop"]
+            crop = f"crop=iw*{k}:ih*{k}:iw*{x}:ih*{y},"
         cmd, last = FFMPEG + inputs, "" if plain else self.finish(c, n)
         if cap:
-            secs = float(n / RATE)
+            secs = min(float(n / RATE), c.get("text_seconds", 5) + 0.6)
             cmd += ["-loop", "1", "-framerate", str(RATE), "-i", cap]
-            graph = (f"[0:v]{self.fit(scale)}[a];[1:v]format=rgba,fade=t=in:st=0.3:d=0.3:alpha=1,"
+            graph = (f"[0:v]{crop}{self.fit(scale)}[a];[1:v]format=rgba,fade=t=in:st=0.3:d=0.3:alpha=1,"
                      f"fade=t=out:st={max(secs - 0.6, 0.6):.4f}:d=0.3:alpha=1[b];[a][b]overlay=shortest=1{last}[v]")
         else:
-            graph = f"[0:v]{self.fit(scale)}{last}[v]"
+            graph = f"[0:v]{crop}{self.fit(scale)}{last}[v]"
         return cmd + ["-filter_complex", graph, "-map", "[v]", "-frames:v", str(n)] + self.x264(crf) + [out]
 
     # --- the game's font
 
-    def text_picture(self, lines, small=False, picture=None):
+    def text_picture(self, lines, small=False, picture=None, top=False):
         from PIL import Image, ImageColor
         font = self.video.get("font") or f"data/{game_conf.sets(self.conf)[0]}/font.png"
         if not os.path.exists(font):
@@ -277,15 +283,13 @@ class List:
             return k
         rows = [r.resize((r.width * k, r.height * k), Image.NEAREST) for i, r in enumerate(rows) for k in [times(i, r)]]
         gap = round(self.h * (0.006 if small else 0.03))
-        top = None
         if picture:
-            top = Image.open(picture).convert("RGBA")
-            k = min(self.w * 0.6 / top.width, self.h * 0.4 / top.height)
-            top = top.resize((round(top.width * k), round(top.height * k)), Image.LANCZOS)
-            rows.insert(0, top)
+            pic = Image.open(picture).convert("RGBA")
+            k = min(self.w * 0.6 / pic.width, self.h * 0.4 / pic.height)
+            rows.insert(0, pic.resize((round(pic.width * k), round(pic.height * k)), Image.LANCZOS))
         high = sum(r.height for r in rows) + gap * (len(rows) - 1)
         im = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0) if small else ImageColor.getrgb(self.video.get("colour", "#10183a")) + (255,))
-        y = round(self.h * 0.95) - high if small else (self.h - high) // 2
+        y = round(self.h * 0.02) if small and top else round(self.h * 0.95) - high if small else (self.h - high) // 2
         for r in rows:
             im.alpha_composite(r, (round(self.w * 0.04) if small else (self.w - r.width) // 2, max(y, 0)))
             y += r.height + gap
@@ -356,19 +360,19 @@ class List:
         pair(size)
         cmd, env = self.headless(t, os.path.join(d, "save"), size)
         for a, b, c, part in ranges:   # each range's encoder, a script of its own: {from}.sh
-            enc = self.encode(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-r", str(RATE), "-i", "-"], c, b - a + 1,
+            enc = self.encode(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "SIZE", "-r", str(RATE), "-i", "-"], c, b - a + 1,
                               self.part_path(c, part), t.get("scale", "bicubic"), 8 if "against" in c else None, "against" in c)
             with open(os.path.join(d, f"{a}.sh"), "w") as f:
-                f.write("exec " + shlex.join(enc) + "\n")
+                f.write("exec " + shlex.join(enc).replace("-s SIZE", '-s "$1"') + "\n")   # (the CRT look's pictures have a size of their own)
         wav = os.path.join(d, "sound.wav")
         log = os.path.join(d, "log")
         t0 = time.time()
-        run(cmd + ["--frames", str(max(r[1] for r in ranges)), "--out", d, "--wav", wav,
-                   "--pipe", ",".join(f"{a}-{b}" for a, b, *_ in ranges), f"sh \"{d}/{{from}}.sh\""],
+        run(cmd + ["--frames", str(max(r[1] for r in ranges) + HANDLE), "--out", d, "--wav", wav,
+                   "--pipe", ",".join(f"{a}-{b}" for a, b, *_ in ranges), f"sh \"{d}/{{from}}.sh\" {{size}}"],
             log, env, cwd=self.conf_of(t)["ROOT"])
         for a, b, c, part in ranges:
             if part == "take":
-                cut_sound(wav, a, b, self.path(c, ".wav"))
+                cut_sound(wav, max(1, a - HANDLE), b + HANDLE, self.path(c, ".wav"))
             if "against" not in c:
                 self.done(c, b - a + 1)
         print(f"  ({take}: {sum(r[1] - r[0] + 1 for r in ranges)} pictures in {time.time() - t0:.0f} s)", flush=True)
@@ -433,13 +437,26 @@ class List:
         total = sum(self.frames(c) for c in clips)
         mix = np.zeros((sample_at(total), 2), np.float32)
         at, starts, fade = 0, [], self.video.get("sound_fade", 0.15)
-        for c in clips:
+        for i, c in enumerate(clips):
             a, b = sample_at(at), sample_at(at + self.frames(c))
-            s = read_sound(self.path(c, ".wav"))[:b - a] * c.get("volume", 1.0)
+            s = read_sound(self.path(c, ".wav")) * c.get("volume", self.takes[c["take"]].get("volume", 1.0) if "take" in c else 1.0)
             fin, fout = (max(f, fade) for f in self.fades(c))
-            mix[a:a + len(s)] += faded(s, fin, fout)
+            if "take" in c:
+                # a card beside it hears it too: its sound comes in before its picture
+                # (a J cut, under the card's last two thirds) and goes on after (an L cut,
+                # under the first two thirds of the next card)
+                kept = sample_at(c["from"] - 1) - sample_at(max(0, c["from"] - 1 - HANDLE))
+                before = self.under_card(clips[i - 1], kept) if i else 0
+                after = self.under_card(clips[i + 1], len(s) - kept - (b - a)) if i + 1 < len(clips) else 0
+                s = s[kept - before:kept + (b - a) + after]
+                fin, fout = before / SOUND or fin, after / SOUND or fout
+                a -= before
+            else:
+                s = s[:b - a]
+            s = faded(s, fin, fout)[:len(mix) - a]
+            mix[a:a + len(s)] += s
             if "music" in c:
-                starts.append((a, c["music"]))
+                starts.append((sample_at(at), c["music"]))
             at += self.frames(c)
         for (a, name), b in zip(starts, [s[0] for s in starts[1:]] + [len(mix)]):
             if name != "none":
@@ -447,12 +464,14 @@ class List:
                 if len(s) < b - a:
                     print(f"music {name}: {len(s) / SOUND:.0f} s for {(b - a) / SOUND:.0f}: silent after (its seconds)")
                 mix[a:a + len(s)] += faded(s, 0.05, 1.5)
-        peak = float(np.abs(mix).max()) if len(mix) else 0
-        if peak > 32000:
-            mix *= 32000 / peak
-        print(f"sound: peak {peak / 32768:.2f} of full" + (", brought down to fit" if peak > 32000 else ""))
         wav, names = os.path.join(self.dir, "video.wav"), os.path.join(self.dir, "clips.txt")
-        write_sound(wav, mix)
+        write_sound(wav, mix * (0.5 * 32767 / max(float(np.abs(mix).max()), 1)))
+        # the whole brought to one loudness (LUFS; -14 is what YouTube plays at), its peaks held under -1.5 dB
+        want, is_ = self.video.get("loudness", -14), loudness(wav)
+        limit = f"volume={want - is_:.2f}dB,aresample=176400,alimiter=limit=0.84:level=disabled,aresample={SOUND}"
+        run(FFMPEG + ["-i", wav, "-af", limit, "-c:a", "pcm_s16le", wav + ".new.wav"], os.path.join(self.dir, "join.log"), limit=600)
+        os.replace(wav + ".new.wav", wav)
+        print(f"sound: {loudness(wav):.1f} LUFS")
         with open(names, "w") as f:
             f.writelines(f"file '{c['name']}.mp4'\n" for c in clips)
         out = os.path.join(self.out, f"video-{self.size}.mp4")
@@ -462,6 +481,10 @@ class List:
         if got != total:
             die(f"{out}: {got} pictures, {total} wanted")
         print(f"{out}: {got} pictures, {float(total / RATE):.1f} s, {os.path.getsize(out) / 1e6:.0f} MB")
+
+    def under_card(self, c, most):
+        """How long (samples) a clip beside the card c is heard under it; 0: not a card."""
+        return min(round(sample_at(self.frames(c)) * 2 / 3), most) if "card" in c else 0
 
     # --- looking
 
@@ -513,6 +536,7 @@ def sample_at(pictures):
 
 
 def cut_sound(wav, first, last, out):
+    """The sound of frames first to last (or the run's end)."""
     a = sample_at(first - 1)
     with wave.open(wav, "rb") as w, wave.open(out, "wb") as o:
         o.setparams((2, 2, SOUND, 0, "NONE", ""))
@@ -551,6 +575,12 @@ def faded(s, fin, fout):
             else:
                 s[:n] *= ramp
     return s
+
+
+def loudness(p):
+    """A sound file's loudness (EBU R128, LUFS)."""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", p, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True)
+    return float(r.stderr.rsplit("I:", 1)[1].split()[0])
 
 
 def count_pictures(p):

@@ -2041,17 +2041,21 @@ chosen ranges drawn at full size. A clip is made again when anything it comes
 from changes, or with `--again` (a new build of the program is not seen).
 The list (TOML; an unknown word is an error):
 - `[video]`: `size`, `crf` (12), `preset`, `out` (a folder never committed),
-  `font` (the set's `font.png`), `font_cell`, `colour`, `title_colour`, `text_colour`, `sound_fade`.
+  `font` (the set's `font.png`), `font_cell`, `colour`, `title_colour`, `text_colour`, `sound_fade`, `loudness` (the whole brought to it, -14 LUFS).
 - `[look.NAME]`: `env` and `args`, how pictures are drawn. `[take.NAME]`: one run:
   `press`, `args`, `env`, `set`, `look`, or `like` another take with changes; `size` and
   `scale` when it is drawn at another size and fitted in (`neighbor` for the arcade's 496x384);
-  `game` (another project's folder), `program`, `eeprom` for a run of a sister project.
+  `game` (another project's folder), `program`, `eeprom` for a run of a sister project; `volume` for all its clips.
 - `[music.NAME]`: `track` (the music board alone, `--dsb-track`) or `file`; `seconds`, `start`, `volume`.
 - `[[clip]]`, in order: `name` and one of `take` + `from` + `until`; `card` (lines in the
   game's font, `picture` above) + `seconds`; `file` (a recording or a still) + `start` + `seconds`. Also `text` (a
-  caption), `against` (another take of the same frames, wiped to this one), `fade`, `volume`,
+  caption; `text_at = "top"`, `text_seconds`), `against` (another take of the same frames, wiped to this one),
+  `crop` (left, top, size, 0 to 1: that part fills the frame), `fade`, `volume`,
   `music` (a name: from here until another, or `none`).
 Sound: each run's `--wav`, cut by the frame count, so it never drifts from the pictures.
+A card between two takes has their sound under it: the one before goes on under its first two thirds,
+fading out (an L cut), the one after comes in under its last two thirds (a J cut); each clip's sound is
+kept with 5 s before and after it for that (`HANDLE`).
 **ffmpeg 9.1's AAC encoder can hang** (its default search, 384k at 48 kHz, on our sound: it spun
 until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time limit too.
 
