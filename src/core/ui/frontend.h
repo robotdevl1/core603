@@ -1,6 +1,6 @@
 // The front end: the title screen, the main menu, settings, controls,
 // credits and the pause menu over the game. Keyboard, gamepad and mouse.
-// Our code (first written for SegaBassNative, ours too). TECHNICAL.md 10.
+// Our code (first written for Reel603, ours too). TECHNICAL.md 10.
 #pragma once
 #include "canvas.h"
 #include "settings.h"

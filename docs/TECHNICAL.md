@@ -9,7 +9,7 @@ sound), 7 (the poll-loop skip), 8 (the recompiler), 16 (the import, the
 Windows build), 17 (Android). The numbers missing here (1, 3, 4, 9-15,
 18) are Cab603's (`../Cab603/TECHNICAL.md`; written "Cab603's TECHNICAL
 N" below). Model 3 findings shared with Step 1.0 are in
-`../SegaBassNative/TECHNICAL.md`.
+`../Reel603/TECHNICAL.md`.
 
 Most of these were found on Cab603's games (Daytona USA 2: Power Edition
 `dayto2pe`, Battle on the Edge `daytona2`, Scud Race Plus `scudplus`) and
@@ -52,7 +52,7 @@ A new finding about the core is written here, in the section it belongs to.
 
 ### 2a. Our board (`src/core/board/model3.*`, stage 2)
 
-Started from SegaBassNative's Step 1.0 board (ours); what Step 2.1 changed:
+Started from Reel603's Step 1.0 board (ours); what Step 2.1 changed:
 
 - **What a set needs** comes from `data/<set>/romset.json`
   (`m3::Config::load`): `step` ("2.1" -> 0x21), `cpu_mhz`, `key_5881`,
@@ -97,7 +97,7 @@ Started from SegaBassNative's Step 1.0 board (ours); what Step 2.1 changed:
 - **From the books**: the PowerPC architecture books and IBM's 603e
   user's manual; MAME only for board-level values (the PVR, the time
   base divisor, the ignored SPR 268 write; 2a above). Came from
-  `../SegaBassNative` (Step 1.0, a 603e at 66 MHz).
+  `../Reel603` (Step 1.0, a 603e at 66 MHz).
 - **State**: plain fields (`ppc::State`), `XER` split into SO / OV / CA /
   byte count; the recompiler's code reads the same struct.
 - **Memory**: no address translation (games map 1:1 with BATs, seen in the
@@ -435,7 +435,7 @@ PREPARE byte-equal with the one before.
 
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
-SegaBassNative's renderer (its TECHNICAL.md 8 has the Real3D formats, from
+Reel603's renderer (its TECHNICAL.md 8 has the Real3D formats, from
 MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
 
 #### Step-dependent formats
@@ -591,7 +591,7 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   our stage 2 shots had it), CAR SELECT, the race HUD's lap counter and the
   "/40" under the position; ours draws all of them whole. Scud Race Plus
   (Step 1.5) agrees: its attract's AM2 badge fits our order exactly and is
-  lost in MAME's (Cab603's TECHNICAL 14). SegaBassNative
+  lost in MAME's (Cab603's TECHNICAL 14). Reel603
   (Step 1.0) now reads it this way too (2026-12-15); Bass never shows a
   lopsided mask (none in 20000 frames), so it is not seen there.
 - A race played by script (`--press 700:coin,800:start,1000-1010:gas,
@@ -1797,7 +1797,7 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   memory and interrupt-acknowledge callbacks go to it). The interrupt
   acknowledge is now a handler (`m68kconf.h`), so the DSB2's held timer
   interrupt clears when taken; the sound board answers autovector as before.
-- **The sound board**: SegaBassNative's (SCSP pair, 68000 at 11.29 MHz,
+- **The sound board**: Reel603's (SCSP pair, 68000 at 11.29 MHz,
   44.1 kHz), with the 16 MB sample ROM banking (stage 2).
 - **The DSB2** (`dsb2.*`, ours after MAME's `sega/dsb2.cpp`): a 68000 (MAME
   guesses 8 MHz) with a 128 KB program (`dsb_prog.bin`, big-endian; SP

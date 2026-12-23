@@ -1,8 +1,13 @@
 # CLAUDE.md: lasting knowledge for core603
 
 A Sega Model 3 core (README.md): split from Cab603 in December 2026 (its
-plan: `../SegaBassNative/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
-`../Cab603` (a submodule at `core/`), later Reel603 (`../SegaBassNative`).
+plan: `../Reel603/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
+`../Cab603` (a submodule at `core/`), Reel603 (`../Reel603`).
+
+**2026-12-23, from Reel603**: its folder is `../Reel603` now (was `../SegaBassNative`).
+This `main` and GitHub's have parted: three commits here (0e9d9e8, 9ba1c94, 4206481, for
+Siren603) are not pushed, and GitHub's has Reel603's 6848e15 (solid texels under glass,
+`bloom_by_default`). Merge `origin/main` before the next push (this note goes then).
 
 ## Rules
 

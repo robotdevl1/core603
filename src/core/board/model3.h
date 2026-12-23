@@ -1,6 +1,6 @@
 // The Sega Model 3 board (our code; the hardware as MAME 0.289's
 // sega/model3.cpp models it, BSD-3-Clause, R. Belmont, Ville Linde).
-// Started from SegaBassNative's Step 1.0 board (ours); here for Step 2.1
+// Started from Reel603's Step 1.0 board (ours); here for Step 2.1
 // (Daytona USA 2) first, Step 1.5 (Scud Race Plus) later. TECHNICAL.md 2.
 #pragma once
 #include "../cpu/ppc.h"

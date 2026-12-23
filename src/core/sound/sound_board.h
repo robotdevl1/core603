@@ -26,7 +26,7 @@ public:
     void run(int n, std::vector<int16_t>& out);
     // jukebox (the front end's music, no main board): reset, let the sound
     // program start, send the game's sound reset and "play music track";
-    // replies to the main board are dropped (SegaBassNative TECHNICAL.md 11a)
+    // replies to the main board are dropped (Reel603 TECHNICAL.md 11a)
     void play_track(int track);
     void stop_track() { play_track(-1); }
     // alone, for one game's effects (Scud's specials beside Daytona's board):
