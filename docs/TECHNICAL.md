@@ -1962,7 +1962,9 @@ all looks at 4K from 384, 240 and 2160 lines, and 1080p; the rows in the window;
 Trinitron under the validation layer: nothing new. Mean linear light of that frame at 4K: 0.317 off, 0.298 Scanlines, 0.26-0.28 the
 televisions (what white cuts off without HDR). HD 620, a 1920x1080 window, curve Slight, 4x MSAA (one reading each):
 the last step 0.7 ms the blit, 2.9 Trinitron, 2.7 JVC at 384p; the picture itself 46 ms at full size, 9.7 at 384p.
-Not checked: a real HDR screen, a phone, Windows. Not built: the menus kept clean.
+Checked (the Windows build under Wine, HD 620): one race frame, off and all four looks at 1080p, all four at 384p and the televisions
+at 240p on a 1080p screen: byte-equal with Linux's; the window at 384p with each look, slightly curved, captured from the screen: the look is there.
+Not checked: a real HDR screen, a phone, real Windows and its drivers. Not built: the menus kept clean.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 
