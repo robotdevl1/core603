@@ -79,17 +79,24 @@ const Settings::Quality Settings::QUALITIES[QUALITY_COUNT] = {
     {"Highest", 1, 2, 8, 0, false, 3},
 };
 
+void Settings::bloom_by_default() {
+    int at = 2;   // the level the defaults stand at (a phone's: Low)
+    for (int l = 0; l < QUALITY_COUNT; l++) if (quality_is(l)) at = l;
+    game_bloom = true;
+    bloom = quality_bloom(at);
+}
+
 void Settings::set_quality(int level) {
     const Quality& q = QUALITIES[std::clamp(level, 0, QUALITY_COUNT - 1)];
     lighting = q.lighting; texture_filter = q.texture_filter; msaa = q.msaa; render_height = q.render_height;
-    bloom = q.bloom; ao = q.ao;
+    bloom = quality_bloom(std::clamp(level, 0, QUALITY_COUNT - 1)); ao = q.ao;
 }
 
 bool Settings::quality_is(int level) const {
     if (level < 0 || level >= QUALITY_COUNT) return false;
     const Quality& q = QUALITIES[level];
     return lighting == q.lighting && texture_filter == q.texture_filter && msaa == q.msaa && render_height == q.render_height
-        && bloom == q.bloom && ao == q.ao;
+        && bloom == quality_bloom(level) && ao == q.ao;
 }
 
 int Settings::nearest_scale_3d(int percent) {

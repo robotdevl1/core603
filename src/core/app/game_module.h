@@ -94,6 +94,7 @@ public:
     virtual HeadlessGame* headless() { return nullptr; }
 
     // ---- set-up (main thread, once, in this order)
+    virtual bool bloom_by_default() const { return false; }   // bloom on for new players, and in Quality's Medium and up
     virtual void register_looks() = 0;                     // first: the sets' arcade looks
     // its cabinet's actions (ui/bindings.h: their bindings, the Controls
     // page), or null: the driving cabinet's. Given, cabinet turns them into

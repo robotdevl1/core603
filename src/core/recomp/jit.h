@@ -87,7 +87,8 @@ private:
     std::vector<Result> done;
     size_t in_flight = 0;
     bool quit = false;
-    std::vector<std::thread> workers;
+    std::vector<std::thread> workers;   // (the constructor's and destructor's only: filled while the first ones run)
+    size_t worker_count = 1;            // how many there are: set before they start
     void work();
     ppc::NativeEntry* entry(uint32_t pc) {
         ppc::NativeEntry* p = cpu.ntab[pc >> 16];

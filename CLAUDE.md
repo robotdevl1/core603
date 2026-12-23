@@ -5,9 +5,8 @@ plan: `../Reel603/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
 `../Cab603` (a submodule at `core/`), Reel603 (`../Reel603`).
 
 **2026-12-23, from Reel603**: its folder is `../Reel603` now (was `../SegaBassNative`).
-This `main` and GitHub's have parted: three commits here (0e9d9e8, 9ba1c94, 4206481, for
-Siren603) are not pushed, and GitHub's has Reel603's 6848e15 (solid texels under glass,
-`bloom_by_default`). Merge `origin/main` before the next push (this note goes then).
+GitHub's `main` merged here (solid texels under glass, `bloom_by_default`); this
+`main` is ahead of it, not pushed (the maintainer's call).
 
 ## Rules
 
@@ -24,6 +23,10 @@ Siren603) are not pushed, and GitHub's has Reel603's 6848e15 (solid texels under
 - **Players see no change** from a core change unless meant: after one, in
   each game on it: its build against this checkout (`-DCORE_DIR=../core603`),
   its tests, its `tools/dev/regress.sh` (Cab603: `REGRESS_BUILD=<dir>`).
+- **Keep the context small**: every request re-reads all of it. Independent
+  commands together in one reply; find lines with `grep -n`, then read that range
+  once (about 150 lines at most). The usage check is the games' skill
+  `token-check` (core work is done from a game's folder, so it is counted there).
 - A change touching a game and the core: committed here first, then the
   game's submodule bumped, in one session.
 - Commits as `robotdevl1 <360178232+robotdevl1@users.noreply.github.com>`;

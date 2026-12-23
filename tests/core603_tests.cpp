@@ -331,6 +331,15 @@ static void test_settings() {
     CHECK(!b.smooth); CHECK(b.bloom);
     // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
     { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
+    {   // a game that asks for bloom: on, still Medium; each level itself alone; a saved "off" kept
+        ui::Settings c; c.bloom_by_default(); CHECK(c.bloom); CHECK(c.quality_is(2));
+        for (int l = 0; l < ui::Settings::QUALITY_COUNT; l++) {
+            c.set_quality(l); CHECK_EQ(int(c.bloom), int(l >= 2));
+            for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK_EQ(int(c.quality_is(m)), int(l == m));
+        }
+        c.set_quality(2); c.bloom = false; CHECK(c.save(path));
+        ui::Settings r; r.bloom_by_default(); CHECK(r.load(path)); CHECK(!r.bloom);
+    }
     for (int l = 0; l < ui::Settings::QUALITY_COUNT; l++) {
         ui::Settings c; c.set_quality(l);
         CHECK(c.save(path)); ui::Settings r; CHECK(r.load(path));

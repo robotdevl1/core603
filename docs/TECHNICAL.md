@@ -343,6 +343,17 @@ game's lures (its TECHNICAL 13).
 By reading, a program that sets none of these is unchanged (Cab603's
 regress not run).
 
+- **Before the game's font is made** (2026-12-23): leaving PREPARING for the
+  background showed the old plain menus (main menu, Settings, every page) until
+  the font was there: `arcade_menu` asked for the font itself. Now
+  `FrontEnd::game_look`: the font is made, or the game has one to be made
+  (`has_game_font`): the same layout with Outfit in the letters' place, on the
+  title, the menus and the pop-up. With no strip yet the title shows the game's
+  `menu_band` if it has one, not the chequers. The plain menus are left only
+  for a game with no font of its own (the test app). Seen in Reel603: a first
+  start, PREPARING left at once, title, main menu, every row's preview,
+  Settings, and back; Cab603 not run.
+
 ### 2n. A game's change to the built scene (2026-12-22; `video/scene_extras.h`, `video/scene.cpp`)
 `SceneExtras::built(Scene&)`, called once a walk, last (`Scene::build`):
 the game may change the finished triangles and viewports before they are
@@ -555,8 +566,11 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   times faster on the board: not modelled, so clears are too slow with it on.
 - The wait moves the CPU's clock inside the device write (`Cpu::tick`), exact
   with translated code because a block ends at every device access.
-- **Off by default**: Cab603's games are as before. Supermodel's notes say Scud
-  Race's broken palettes and its "corrupted frames" need it: worth a try there.
+- **Off by default**, and off in Cab603. Tried with Scud Race Plus (2026-12-23):
+  its settled screens are the same either way, and with slow writes each change
+  of screen shows a corrupted frame or two and a few black ones. Supermodel's
+  notes say the real board shows those frames, so this is a choice of faithful
+  or clean, not a fault mended (Cab603's TECHNICAL 14).
 - Found with Emergency Call Ambulance, which loads the next still picture
   into the buffer on the screen a frame before the map changes: with free
   writes the whole picture was spoilt for a frame, with slow ones the map
@@ -896,6 +910,27 @@ yet (stage 7).
   same in all; exactness ok. `scudplus` is over it (0.23% at 4200) and **wants a new
   recording** (`regress.sh --accept scudplus` at Cab603's bump): the yellow
   car's far window no longer shows as a white wedge through its windscreen.
+
+#### Translucency layers: solid texels under glass
+
+- **What went wrong** (2026-12-23, Get Bass's regression runs): with layer 0's
+  glass counted whole (above), the lake's surface (one colour, alpha 0x8f, no
+  texture alpha) hid the mirrored trees and far bank under it: cards of layer
+  0 cut out by their texture's alpha, in another viewport of the same
+  priority. Up to 10.6% of a picture. `M3_PICK` on a `.pic` showed the pair.
+- **The board** (Supermodel, read and run: its HOW TO PLAY shows the trees in
+  the water): the wholly solid texels of a card with texture alpha are drawn
+  with the opaque polygons, so glass blends over them; only its soft texels
+  belong to the layer.
+- **Ours**: `pipe_alpha_solid`, drawn with the contour polygons, before layer
+  0's depth: layer 0's polygons with texture alpha and an opaque colour, their
+  texels from alpha 0.98, blended and writing depth. The soft edge of such a
+  card is hidden under glass, as on the board. Layer 1's cards are not in it
+  (not needed so far). `M3_NO_SOLID=1` (debug): without.
+- **Water a game marks** (`WATER_SURFACE` with `Scene::water` off) keeps the 0.75
+  rule: all under it shows (Get Bass's Clear water: the bass's soft fins and tail).
+- **Checked**: Cab603's seven races with and without it: RAM the same, at most
+  0.08% of a picture changed; the tests; Get Bass's runs: its TECHNICAL 15o.
 
 ### A Step 2.x game's light past white (2026-12-23)
 - The board does not cap a polygon's light (sun x N.L + ambient) at 1 from Step
@@ -1809,6 +1844,8 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   pictures a second (Cab603's TECHNICAL 5d); Highest was expected not to hold 60 there, but
   the maintainer finds it fine on the 780M PC (2026-12-22).
 - **Bloom is off at every level** (the maintainer, 2026-12-22): turned on by hand, Quality reads Custom.
+  A game may ask for it (`GameModule::bloom_by_default`, `Settings::game_bloom`; Get Bass,
+  2026-12-23): then on by default and in Medium, High and Highest; a saved setting is kept.
 - **The same levels on a phone** (the maintainer, 2026-12-22: a name means the same everywhere). A Pixel 3
   (Adreno 630, Turnip, 2160x1080), the frame counter in one PE race: Lowest 54, Low 57, Medium 28, High 5, Highest 3 (the last two with bloom, off there since);
   an old phone, and it starts at Low.
@@ -2790,6 +2827,16 @@ the host's float-to-double conversion sets the quiet bit.
 - Also seen: with a new save folder headless loads the kept code twice
   (`enable_recompiler` before `single_if_new`'s run and again after
   power on), ~1.3 s each on the laptop; only on that folder's first start.
+
+### 8z. A crash at a second start: the workers' count (2026-12-23; `recomp/jit.cpp`)
+
+"Unhandled division by zero" in Reel603's Windows package under Wine, at its
+second start (the first with a kept `blocks.bin`). The address, disassembled in the
+stripped program, was `queue.size() / workers.size()` in `Jit::work`: the
+constructor fills `workers` as it starts the threads, so the first one could run
+before the vector held it and divide by 0. Only with work waiting at once,
+so never at a first start; any system, any game. Now `worker_count`, set
+before the first thread starts.
 
 ## 16. The import (stage 12; `src/core/board/romset_import.*`)
 

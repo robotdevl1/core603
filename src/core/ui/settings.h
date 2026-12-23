@@ -46,6 +46,11 @@ struct Settings {
     struct Quality { const char* name; int lighting, texture_filter, msaa, render_height; bool bloom; int ao; };
     static constexpr int QUALITY_COUNT = 5;
     static const Quality QUALITIES[QUALITY_COUNT];   // Lowest .. Highest; Medium the PC's defaults, Low the phone's
+    // a game whose look asks for bloom (GameModule::bloom_by_default, before load): on by
+    // default, and part of Quality's Medium and up; else as QUALITIES has it (off)
+    bool game_bloom = false;
+    void bloom_by_default();
+    bool quality_bloom(int level) const { return QUALITIES[level].bloom || (game_bloom && level >= 2); }
     void set_quality(int level);
     bool quality_is(int level) const;
     int volume = 80;           // 0..100: everything
