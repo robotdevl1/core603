@@ -147,7 +147,7 @@ void usage(app::HeadlessGame* hg, const std::string& name) {
                     "             {size} {rate} {from} {until} filled in: ffmpeg -f rawvideo -pix_fmt rgba -s {size} -r {rate} -i - clip{from}.mp4)\n"
                     "            [--dump-3d]  (with each shot: the picture's memories, fNNNNN.pic)\n"
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
-                    "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; on by default)\n"
+                    "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; off by default)\n"
                     "            [--arcade-pieces DIR]  (the menus' font.png, title.scene and title.png at --gpu's size; nothing else run)\n"
                     "            [--from-3d FILE.pic]  (draw that frame again: no game run; --variants works)\n"
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
@@ -192,7 +192,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     std::set<uint64_t> shots;
     m3::PicturePipe pipe;
     bool log_io = false, sound = true;
-    int bloom_opt = -1;   // --bloom / --no-bloom (-1: RenderSettings' default)
+    bool bloom_opt = false;   // --bloom / --no-bloom
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
     int music_vol = 100, sfx_vol = 100, engine_vol = -1;   // --music-volume / --sfx-volume / --engine-volume N: the window's sliders (0..200)
     int dsb_track = -1;              // --dsb-track N: the music board alone plays music N (DSB2 AE 10 N, DSBZ80 AF 6F N) for --seconds
@@ -230,8 +230,8 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--press") press_s = next();
         else if (a == "--rtc") rtc = atoll(next().c_str());
         else if (a == "--no-sound") sound = false;
-        else if (a == "--bloom") bloom_opt = 1;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); default: RenderSettings'
-        else if (a == "--no-bloom") bloom_opt = 0;
+        else if (a == "--bloom") bloom_opt = true;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); off unless asked, as in the window
+        else if (a == "--no-bloom") bloom_opt = false;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
@@ -396,7 +396,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         gpu.set_layout(game.wide_layout());   // the game's widescreen layout (wide_layout.h)
         if (getenv("M3_NO_SPREAD")) rs.game_layout = false;   // debug: the HUD left where the arcade draws it
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
-        if (bloom_opt >= 0) rs.bloom = bloom_opt != 0;
+        rs.bloom = bloom_opt;
         gpu.set_output(rs);
         printf("GPU: %s (%s)%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.driver_info.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
     }

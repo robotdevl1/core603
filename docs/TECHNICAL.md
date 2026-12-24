@@ -1427,7 +1427,7 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   MSAA 1 too: the second write per fragment over the hall's overdraw, not
   the multisampled memory), the split pass + chain + composite ~2 ms (a
   half-size chain and a 9-tap full-size composite were 1.4 ms more). Over
-  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default until 2026-12-22 (`ui::Settings`; `RenderSettings::bloom`, the headless tool's, stays on). Debug: `M3_BLOOM_STRENGTH=K`,
+  the plan's 1.5 ms, first off by default; the maintainer liked it on the 780M PC (2026-12-07): on by default until 2026-12-22 (`ui::Settings`; the headless tool's too since 2026-12-24, the maintainer's word: no bloom in videos; a game's reference pictures made before with neither flag need `--bloom`, or making again: Reel603's regress). Debug: `M3_BLOOM_STRENGTH=K`,
   `M3_BLOOM_SELF=0.75`, `M3_BLOOM_LIT=0.05` (model.frag's push `lights.z/w`).
   Not done: a cheaper mask (the glow in the colour's alpha would need
   alpha-to-coverage replaced and dual-source blending).
