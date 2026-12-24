@@ -2058,6 +2058,9 @@ fading out (an L cut), the one after comes in under its last two thirds (a J cut
 kept with 5 s before and after it for that (`HANDLE`).
 **ffmpeg 9.1's AAC encoder can hang** (its default search, 384k at 48 kHz, on our sound: it spun
 until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time limit too.
+- The last tune goes down with the last clip's own fade when that is longer than
+  1.5 s (2026-12-24): a closing card with `fade = [0.8, 3.2]` ends picture and
+  music together.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

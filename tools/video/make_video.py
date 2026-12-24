@@ -458,12 +458,14 @@ class List:
             if "music" in c:
                 starts.append((sample_at(at), c["music"]))
             at += self.frames(c)
-        for (a, name), b in zip(starts, [s[0] for s in starts[1:]] + [len(mix)]):
+        ends = [s[0] for s in starts[1:]] + [len(mix)]
+        for (a, name), b in zip(starts, ends):
             if name != "none":
                 s = self.music_sound(name)[:b - a]
                 if len(s) < b - a:
                     print(f"music {name}: {len(s) / SOUND:.0f} s for {(b - a) / SOUND:.0f}: silent after (its seconds)")
-                mix[a:a + len(s)] += faded(s, 0.05, 1.5)
+                out_ = max(1.5, self.fades(clips[-1])[1]) if b == len(mix) else 1.5   # the last tune goes down with the last picture
+                mix[a:a + len(s)] += faded(s, 0.05, out_)
         wav, names = os.path.join(self.dir, "video.wav"), os.path.join(self.dir, "clips.txt")
         write_sound(wav, mix * (0.5 * 32767 / max(float(np.abs(mix).max()), 1)))
         # the whole brought to one loudness (LUFS; -14 is what YouTube plays at), its peaks held under -1.5 dB
