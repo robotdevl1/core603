@@ -2076,6 +2076,26 @@ until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time 
   1.5 s (2026-12-24): a closing card with `fade = [0.8, 3.2]` ends picture and
   music together.
 
+### 5s. Ray traced reflections: a prototype (2026-12-25; branch `ray-reflections`; `video/rays.cpp`, `shaders/rays.glsl`)
+
+`M3_RAYS=1` only, no setting; else nothing of it is made and the picture is the old one.
+- **How**: the world's polygons (priority below 3, full-width viewports), already in one view space, become one
+  acceleration structure a picture. `model.frag` is compiled a second time (`RAYS`) and asks it by ray queries, so the
+  forward renderer, MSAA and fog stay. A hit's colour comes from the same raw sheets (all in one image: any ray can
+  read any texel) and the arcade's light per vertex; alpha-tested polygons are looked at as the ray passes.
+- **What reflects**: the live shadows' casters (so the level must be on) where the polygon asks for the Real3D's
+  highlight. On Daytona's cars that is the paint and the glass, not the tyres or the inside.
+- **Polygons turned away from the eye are kept** (`Scene::ray_back`): about 40% of the triangles traced.
+- **Not sent, not reflected**: what is behind the eye. Such a ray is asked again with its depth turned forward (what is ahead
+  stands in), then gets a plain sky.
+- **Tried**: one ray a pixel speckles at grazing edges, 4 over the pixel's footprint do not. The game's deep blue sky
+  turned red paint pink: paler in the reflection (a choice by eye). Rays start 0.25 on, past the body's own seams.
+- **Size**: 57,000-71,000 triangles, a structure of 5.6-7.1 MB (Mesa's llvmpipe).
+- **Tested on Mesa's software driver** (`M3_GPU_CPU=1`: it has ray queries), stills only; the validation layer finds nothing new.
+  Not tested: any GPU with ray hardware (speed unknown), the window, smooth motion (`ray_back` is not moved between
+  pictures), Windows and Android builds. The buffers are host-visible: to be the GPU's own before any timing counts.
+- Switches: `M3_RAYS_AMOUNT=1` (strength), `M3_RAYS_COUNT=4` (1-16), `M3_RAYS_SHOW=1` (the reflection alone) `| 2` (what reflects).
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

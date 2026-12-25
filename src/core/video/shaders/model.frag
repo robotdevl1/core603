@@ -1,5 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#ifdef RAYS
+#extension GL_EXT_ray_query : require
+#endif
 // Real3D texturing and shading. The texture sheets hold the raw 16-bit
 // texels; the format is decoded here (formats 0, 1, 3, 5-7 as MAME 0.289
 // decodes them; 2 and 4 and the contour forms as Supermodel reads them:
@@ -54,7 +57,17 @@ layout(location = 0) out vec4 o;
 // Written always; kept only when the frame is drawn with bloom or ambient occlusion.
 layout(location = 1) out vec4 o_glow;
 
+#ifdef RAYS
+// Reflections by ray queries (rays.cpp, a prototype). texel.glsl goes by
+// i_flags: here by those of the polygon being read, this one's or one a ray met
+uint tx_flags = i_flags;
+#define i_flags tx_flags
 #include "texel.glsl"
+#undef i_flags
+#include "rays.glsl"
+#else
+#include "texel.glsl"
+#endif
 
 // "Enhanced" lighting (TECHNICAL.md 5c): the sun's diffuse light worked out
 // per pixel from the interpolated normal (the arcade's way, as MAME draws it,
@@ -319,6 +332,9 @@ void main() {
     if (translucent && ((i_flags & 65u) == 65u || (i_flags & (1u << 30)) != 0u) && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;
     // the solid pass: only what its texture alone makes solid, drawn before any glass
     if (translucent && DEPTH_ALPHA > 0.9 && ((i_flags & 65u) != 65u || i_color.a < 0.998 || c.a < DEPTH_ALPHA)) discard;
+#ifdef RAYS
+    if (DEPTH_ALPHA < 0.1) reflections(c, translucent);   // (not in the depth-only passes)
+#endif
     // fog: by the distance along the view axis, scaled by the polygon's light modifier
     float lm = float((i_flags >> 8) & 31u) / 16.0;
     float f = lm * clamp(pc.fogp.y + i_depth * pc.fogp.x, 0.0, 1.0);

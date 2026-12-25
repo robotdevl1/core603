@@ -295,6 +295,21 @@ private:
     VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
     VkPipeline pipe_shadow = VK_NULL_HANDLE;
     struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range, unit, bias; bool self_lit; uint32_t cells[128]; uint32_t feet_count; float feet[10][4][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    // ray traced reflections, a prototype (rays.cpp; M3_RAYS=1)
+    bool rays = false;
+    struct RayFrame {
+        Buffer verts, inst, blas_mem, blas_scratch, tlas_mem, tlas_scratch;
+        VkAccelerationStructureKHR blas = VK_NULL_HANDLE, tlas = VK_NULL_HANDLE;
+        VkDescriptorSet dset = VK_NULL_HANDLE;
+    } ray_frames[MAX_FRAMES];
+    std::vector<SceneVertex> ray_tris[2];
+    VkDescriptorSetLayout ray_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool ray_dpool = VK_NULL_HANDLE;
+    bool rays_supported(const std::vector<VkExtensionProperties>& have, uint32_t api, std::vector<const char*>& want) const;
+    VkDeviceAddress address(const Buffer& b) const;
+    void create_ray_sets();
+    void build_rays(VkCommandBuffer cb, const Scene& scene);
+    void destroy_rays();
     void create_shadow_map();
     bool create_shadow_pipeline(std::string& err);
     void destroy_shadow();                                      // shutdown

@@ -20,6 +20,9 @@ const uint32_t model_vert_spv[] = {
 const uint32_t model_frag_spv[] = {
 #include "model.frag.inc"
 };
+const uint32_t model_rays_frag_spv[] = {   // the prototype of rays.cpp
+#include "model_rays.frag.inc"
+};
 const uint32_t water_frag_spv[] = {
 #include "water.frag.inc"
 };
@@ -146,6 +149,17 @@ bool VkRenderer::create_device(std::string& err) {
     vkEnumerateDeviceExtensionProperties(phys, nullptr, &ne, exts.data());
     for (auto& e : exts) if (want_swapchain && !strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) dexts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     for (auto& e : exts) if (!dexts.empty() && !strcmp(e.extensionName, VK_EXT_HDR_METADATA_EXTENSION_NAME)) { dexts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME); hdr_metadata = true; break; }
+    VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR asf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceBufferDeviceAddressFeatures daf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+    if (rays_asked()) {
+        rays = rays_supported(exts, props.apiVersion, dexts);
+        if (!rays) fprintf(stderr, "rays: not on this GPU (%s)\n", props.deviceName);
+        else {
+            rq.rayQuery = asf.accelerationStructure = daf.bufferDeviceAddress = VK_TRUE;
+            rq.pNext = &asf; asf.pNext = &daf; daf.pNext = f2.pNext; f2.pNext = &rq;
+        }
+    }
     dci.enabledExtensionCount = uint32_t(dexts.size()); dci.ppEnabledExtensionNames = dexts.data();
     if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) { err = "Vulkan device could not be created"; return false; }
     volkLoadDevice(dev);   // straight to the driver, no loader trampoline
@@ -240,6 +254,9 @@ VkRenderer::Buffer VkRenderer::make_buffer(VkDeviceSize size, VkBufferUsageFlags
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VkMemoryAllocateFlagsInfo fi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    fi.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ai.pNext = &fi;   // (rays.cpp)
     VKCHECK(vkAllocateMemory(dev, &ai, nullptr, &b.mem));
     vkBindBufferMemory(dev, b.buf, b.mem, 0);
     vkMapMemory(dev, b.mem, 0, size, 0, &b.map);
@@ -331,20 +348,27 @@ bool VkRenderer::create_pipelines(std::string& err) {
 
     VkPushConstantRange mpc{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, MODEL_PC_BYTES};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    pl.setLayoutCount = 1; pl.pSetLayouts = &dsl; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &mpc;
+    if (rays) create_ray_sets();
+    const VkDescriptorSetLayout model_sets[2] = {dsl, ray_dsl};
+    pl.setLayoutCount = rays ? 2 : 1; pl.pSetLayouts = model_sets; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &mpc;
     vkCreatePipelineLayout(dev, &pl, nullptr, &model_layout);
+    pl.setLayoutCount = 1;
     VkPushConstantRange lpc{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(LayerPC)};
     pl.pPushConstantRanges = &lpc;
     vkCreatePipelineLayout(dev, &pl, nullptr, &layer_layout);
   }
 
-    VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
+    VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = rays ? shader(dev, model_rays_frag_spv, sizeof model_rays_frag_spv) : shader(dev, model_frag_spv, sizeof model_frag_spv);
     pipe_filter = filter_now();
     // model.frag's constants: 0 FILTER, 1 DEPTH_ALPHA (a depth-only pass's
     // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW
-    const VkSpecializationMapEntry spec_entry[3] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}};
-    struct { int32_t filter; float depth_alpha; int32_t shadow; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level};
-    const VkSpecializationInfo spec{3, spec_entry, sizeof spec_data, &spec_data};
+    // (3 RAY_AMOUNT, 4 RAY_SHOW, 5 RAY_COUNT: the reflections' prototype, rays.cpp)
+    const VkSpecializationMapEntry spec_entry[6] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}, {3, 12, sizeof(float)}, {4, 16, sizeof(int32_t)}, {5, 20, sizeof(int32_t)}};
+    static const float ray_amount = getenv("M3_RAYS_AMOUNT") ? float(atof(getenv("M3_RAYS_AMOUNT"))) : 1.0f;   // debug
+    static const int ray_show = getenv("M3_RAYS_SHOW") ? atoi(getenv("M3_RAYS_SHOW")) : 0;   // debug: 1 the reflection alone, 2 where the polygons ask for a highlight
+    static const int ray_count = getenv("M3_RAYS_COUNT") ? std::clamp(atoi(getenv("M3_RAYS_COUNT")), 1, 16) : 4;   // debug: rays a pixel
+    struct { int32_t filter; float depth_alpha; int32_t shadow; float ray_amount; int32_t ray_show, ray_count; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level, ray_amount, ray_show, ray_count};
+    const VkSpecializationInfo spec{rays ? 6u : 3u, spec_entry, sizeof spec_data, &spec_data};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
@@ -1049,6 +1073,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         sheets_ready = true;
     }
 
+    if (rays && game) build_rays(cmd, scene);
+
     const bool bg = ui && ui->background > 0;
     const float desat = ui ? std::clamp(ui->game_desat, 0.0f, 1.0f) : 0.0f;   // the pause menu: the race towards grey
     if (bg) {
@@ -1489,6 +1515,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         if (no_fog) pc[8] = pc[9] = 0;
         vkCmdPushConstants(cmd, model_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 0, 1, &fr->dset, 1, &view_at);
+        if (rays) vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, model_layout, 1, 1, &ray_frames[fr - frames].dset, 0, nullptr);
         // the pipeline with the shadows' code, or its twin without (none made: a game without them)
         static const bool all_shaded = getenv("M3_SHADOW_ALL") != nullptr;   // debug: as before 2026-12-23
         auto pick = [&](VkPipeline with, VkPipeline without, bool takes) { return takes || all_shaded || !without ? with : without; };
@@ -1975,7 +2002,7 @@ void VkRenderer::shutdown() {
     destroy_crt();
     destroy_bloom();
     destroy_scale();
-    destroy_ao(); destroy_shadow();
+    destroy_ao(); destroy_shadow(); destroy_rays();
     destroy_water();
     destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);
