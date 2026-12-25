@@ -1826,8 +1826,12 @@ eye, as the Real3D does, so a caster was only its visible side: seen from low be
 the roof's should be. `SceneExtras::keep_hidden` (off unless a game says) keeps their places in `Scene::hidden`, a range a model
 (`SceneInstance::first_hidden`); the map draws a caster's after its visible ones, never the picture, and `scene_between` moves them alike.
 A model with only such polygons now has an instance. Found by drawing a saved frame with `M3_NO_CULL=1`: 2571 vertices in the map, 5217
-with them. Off, the pictures are the same to the byte. Cab603 asks for it at Live
-(its map lacked 23-43% of the casters' vertices); Reel603 does not yet: its live shadows probably have the same fault (not looked at).
+ with them. Off, the pictures are the same to the byte. Cab603 asks for it at Live, Reel603 does not. Looked at
+ (2026-12-23, both built on ab80b2e, the hook off and on in one binary, live shadows, 960x720): **Cab603 has the fault, small**: its map
+ lacks 23-43% of the casters' vertices; of 11 pictures (PE's garage 330-500, a race to 4200) five change, all only darker, 5 to 2408 pixels:
+ the ground right of the player's car at 3900, the garage's floor by the crew. **Reel603 does not need it**: its map lacks half, but
+ of eight pictures (the attract's boat, LODGE's deck 5394-5470) one changes, by 3 pixels. `M3_NO_CULL=1` cannot answer this: it draws those sides in
+ the picture too (Get Bass's lake loses its reflections).
 
 #### A game of another scale (2026-12-23)
 
