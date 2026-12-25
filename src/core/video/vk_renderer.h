@@ -68,6 +68,7 @@ float half_float(uint16_t h);
 void hdr10_code(const float rgb[3], float white, float out[3]);
 // the CRT look's numbers for crt.frag (crt.cpp), shown this many pixels high
 constexpr int CRT_STYLES = 5;
+struct SceneViewport;
 struct CrtLook { int lines = 0, mask = 0; bool rows = false; float gap_dark = 0, gap_bright = 0, mask_dark = 0, mask_bright = 0, curve_x = 0, curve_y = 0; };
 int crt_lines(int height, int want = 384);
 CrtLook crt_look(const RenderSettings& s, int height);
@@ -295,6 +296,16 @@ private:
     VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
     VkPipeline pipe_shadow = VK_NULL_HANDLE;
     struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range, unit, bias; bool self_lit; uint32_t cells[128]; uint32_t feet_count; float feet[10][4][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): the surroundings, small, without the cars
+    bool reflect_made = false;    // the picture and the pipelines are made for them (from the first scene that asks; kept)
+    static constexpr VkFormat AROUND_FMT = VK_FORMAT_R8G8B8A8_UNORM;
+    Image around, around_depth;
+    bool around_ready = false;
+    VkPipeline pipe_around = VK_NULL_HANDLE;
+    static bool reflects(const SceneViewport& v);   // the world's viewports
+    void create_reflect();
+    void reflect_view(const SceneViewport& v, float wide, float out[4]) const;
+    bool draw_reflect(VkCommandBuffer cb, const Scene* scene, float wide, uint32_t zero_view);
     void create_shadow_map();
     bool create_shadow_pipeline(std::string& err);
     void destroy_shadow();                                      // shutdown
@@ -394,10 +405,13 @@ private:
     // none; made with shadow_level only (TECHNICAL 5k "Only where one can fall")
     struct PlainPipes { VkPipeline opaque = VK_NULL_HANDLE, alpha = VK_NULL_HANDLE, alpha_z = VK_NULL_HANDLE, solid = VK_NULL_HANDLE, under = VK_NULL_HANDLE; };
     PlainPipes plain[2];
-    struct ShadowRun { uint32_t first, count; bool takes; };
-    std::vector<ShadowRun> runs;   // shadow_runs's: a viewport's opaque vertices as uploaded
+    // the same with the reflections' code (and the shadows'), for the viewports and models marked: it is slower for
+    // every pixel, reflecting or not; made with reflect_made only (TECHNICAL 5s)
+    PlainPipes coat[2];
+    struct ModelRun { uint32_t first, count; bool takes, reflects; };
+    std::vector<ModelRun> runs;   // model_runs's: a viewport's opaque vertices as uploaded
     static bool takes_shadow(const ShadowView& m, const std::vector<SceneVertex>& vs, uint32_t first, uint32_t count);
-    void shadow_runs(const Scene& scene, const ShadowView& m, uint32_t vi);
+    void model_runs(const Scene& scene, const ShadowView* m, uint32_t vi);
     // HDR output (TECHNICAL 5m; hdr.cpp). hdr_on: the targets hold light past white
     // (16-bit floats); sc_hdr: the swapchain is HDR10 and present() draws into it
     bool hdr_on = false, sc_hdr = false;

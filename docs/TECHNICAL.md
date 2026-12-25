@@ -1767,7 +1767,7 @@ at 1080p, the same with `SceneShadow::on` false or strength 0; the map itself ne
 level the model pipelines have twins without it (`VkRenderer::plain`), and each draw takes the heavy one only if it needs it:
 - `takes_shadow`: a triangle that is no caster, is lit (or `self_lit` with feet), is within `range` and touches a marked cell of
   the 64 x 64 grid. These are `sun_shadow`'s own ways out, so what is drawn does not change.
-- Opaque polygons model by model in the buffer's order (`shadow_runs`; neighbours of one kind in one draw); a viewport's
+- Opaque polygons model by model in the buffer's order (`model_runs`; neighbours of one kind in one draw); a viewport's
   translucent ones all together. Depth-only pipelines never have it.
 - `M3_SHADOW_ALL=1`: the heavy one wherever the viewport is shaded, as before (to compare; the look at the triangles is still paid).
 
@@ -2075,6 +2075,42 @@ until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time 
 - The last tune goes down with the last clip's own fade when that is longer than
   1.5 s (2026-12-24): a closing card with `fade = [0.8, 3.2]` ends picture and
   music together.
+
+### 5s. Reflections in the cars' paint and glass (2026-12-25; `video/reflect.cpp`, `shaders/reflect.glsl`, `shaders/paint.glsl`)
+
+Off unless a game asks (`Scene::reflections`, set in `SceneExtras::built`) and marks its cars there (`Scene::mark_reflects`: bit 22 of `tex0`,
+for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and stay on the branch `ray-reflections`.
+
+- **What**: the world's opaque polygons are drawn once more into a 320 x 180 picture without the cars; each pixel of a marked
+  model that asks for a highlight (flag 15) looks up the way its mirrored view goes. A clear coat is added over the paint
+  (0.26 straight on, about six times a real coat's, or it is not seen from the chase camera; at most 0.60 at a grazing angle).
+- **As if all of it were far off**: a place in the picture is a direction only. No car is seen in another, nor a car's own parts.
+  A view that goes behind the eye is looked up ahead; past the sides the look-up widens (else stripes); over the picture's top edge a
+  plain blue sky takes over (else the wall at the edge covers a roof seen from above). **Indoors that sky is wrong**: a hall's roof
+  or a tunnel's is not seen in the paint, which goes a little pale and blue there. Fences and smoke are not in the reflection.
+- **A car's cabin, driver and wheels** may not be marked and hung in the paint as a black blot: a model wholly within a
+  marked one's reach (its ball, 1.2 times the squared radius) is left out of the small picture too.
+- **Apart from live shadows** (5k): either alone or both; with reflections alone nothing is set down or cast.
+- **Its own shader build** (`-DAROUND`): with `model.frag` the pass had the picture it draws into bound as a texture
+  (VUID-vkCmdDraw-imageLayout-00344).
+- **Made when first asked for** (`reflect_made`: the picture, the pipelines with `REFLECT`), then kept, as the shadows' level. Never asked: a texel for the descriptor.
+- **The Vulkan 1.1 path** names formats by view: a new target goes into `view_format` too (the validation layer found it missing;
+  the picture was right all the same on the HD 620).
+- `M3_REFLECT_SHOW=1` the reflection alone, `M3_REFLECT_AMOUNT=A` its strength (1). `M3_LOG_GPU_TIME` prints the run's mean at the end of a headless run.
+
+- **Only the cars pay for the shader**: `model.frag` with `REFLECT` compiled in is slower for every pixel, reflecting or not (as with the
+  shadows, 5k; the Pixel 3's whole 3D +16 ms, the HD 620 hardly at all). So the pipelines have a third set with it (`VkRenderer::coat`),
+  taken by marked models alone (`model_runs`, with the shadows' choice) and by the translucent polygons of a viewport that has marked ones.
+- **What lies in a car's reach** is looked for by depth (the marked parts sorted): every model against every part was 3 ms of the CPU here, 11 on the phone.
+
+**Cost**, one saved frame of PE BEGINNER (4000), off and on, two runs each, within 0.5 ms of each other:
+
+| | the GPU's whole ms, off | on | the CPU's part, off | on |
+|---|---|---|---|---|
+| HD 620, 1920x1080, 4x MSAA | 25.7 | 26.5 | 3.3 | 4.4 |
+| Pixel 3 (Adreno 630, its own driver, Vulkan 1.1), 1280x720, 2x MSAA | 24.9 | 31.1 | 9.4 | 12.5 |
+
+The pictures stayed byte-equal through both changes. Not measured: the SER8.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

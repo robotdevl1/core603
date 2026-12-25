@@ -20,6 +20,9 @@ const uint32_t model_vert_spv[] = {
 const uint32_t model_frag_spv[] = {
 #include "model.frag.inc"
 };
+const uint32_t model_around_frag_spv[] = {   // reflect.cpp
+#include "model_around.frag.inc"
+};
 const uint32_t water_frag_spv[] = {
 #include "water.frag.inc"
 };
@@ -280,7 +283,7 @@ VkShaderModule shader(VkDevice dev, const uint32_t* code, size_t bytes) {
 }
 
 namespace {
-struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][4][4]; };   // model.frag's View (std140)
+struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][4][4]; float reflect[4]; };   // model.frag's View (std140)
 }
 
 void VkRenderer::ensure_views(Frame& f, size_t n) {
@@ -301,16 +304,17 @@ void VkRenderer::ensure_views(Frame& f, size_t n) {
 
 bool VkRenderer::create_pipelines(std::string& err) {
   if (!model_layout) {   // layouts and descriptors once; the pipelines again when the sample count changes
-    VkDescriptorSetLayoutBinding b[5]{};
+    VkDescriptorSetLayoutBinding b[6]{};
+    b[5].binding = 5; b[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[5].descriptorCount = 1; b[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;   // the surroundings (reflect.cpp)
     b[4].binding = 4; b[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;   // the live shadows' map
     b[3].binding = 3; b[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC; b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;   // ViewData
     b[2].binding = 2; b[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;   // point lights (flame light)
     b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[1].descriptorCount = 2; b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dl.bindingCount = 5; dl.pBindings = b;
+    dl.bindingCount = 6; dl.pBindings = b;
     vkCreateDescriptorSetLayout(dev, &dl, nullptr, &dsl);
-    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, MAX_FRAMES}};
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, MAX_FRAMES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, MAX_FRAMES}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = MAX_FRAMES; dp.poolSizeCount = 3; dp.pPoolSizes = ps;
     vkCreateDescriptorPool(dev, &dp, nullptr, &dpool);
@@ -328,6 +332,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         ensure_views(f, 16);
     }
     create_shadow_map();
+    create_reflect();
 
     VkPushConstantRange mpc{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, MODEL_PC_BYTES};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -341,15 +346,18 @@ bool VkRenderer::create_pipelines(std::string& err) {
     VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
     pipe_filter = filter_now();
     // model.frag's constants: 0 FILTER, 1 DEPTH_ALPHA (a depth-only pass's
-    // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW
-    const VkSpecializationMapEntry spec_entry[3] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}};
-    struct { int32_t filter; float depth_alpha; int32_t shadow; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level};
-    const VkSpecializationInfo spec{3, spec_entry, sizeof spec_data, &spec_data};
+    // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW, 3 REFLECT, 4 COAT_AMOUNT
+    const VkSpecializationMapEntry spec_entry[5] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}, {3, 12, sizeof(int32_t)}, {4, 16, sizeof(float)}};
+    static const bool reflect_show = getenv("M3_REFLECT_SHOW") != nullptr;   // debug: the reflection alone
+    static const float reflect_amount = getenv("M3_REFLECT_AMOUNT") ? float(atof(getenv("M3_REFLECT_AMOUNT"))) : 1.0f;   // debug
+    struct { int32_t filter; float depth_alpha; int32_t shadow, reflect; float coat; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level, 0, reflect_amount};   // (reflect: build_coat only)
+    const VkSpecializationInfo spec{5, spec_entry, sizeof spec_data, &spec_data};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
     // wf: water.frag, while its pipelines are made; coverage false: no alpha to coverage (what is marked under the water)
     VkShaderModule wf = VK_NULL_HANDLE;
+    bool small = false;   // the surroundings' pass (reflect.cpp): one sample, 8 bits a colour
     auto build = [&](bool model, bool blend, bool depth_write, VkPipeline& out, int ncol = 1, bool single = false, bool colour = true, bool coverage = true) {
         VkPipelineShaderStageCreateInfo st[2]{};
         st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -377,7 +385,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE; rs.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        ms.rasterizationSamples = single ? VK_SAMPLE_COUNT_1_BIT : samples;
+        ms.rasterizationSamples = single || small ? VK_SAMPLE_COUNT_1_BIT : samples;
         // opaque polygons' alpha test as coverage when multisampled (model.frag)
         ms.alphaToCoverageEnable = model && !blend && colour && coverage && ms.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -400,7 +408,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dys{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
         dys.dynamicStateCount = 2; dys.pDynamicStates = dyn;
-        VkFormat cf[2] = {color_fmt(), glow_fmt()};
+        VkFormat cf[2] = {small ? AROUND_FMT : color_fmt(), glow_fmt()};
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         ri.colorAttachmentCount = uint32_t(ncol); ri.pColorAttachmentFormats = cf;
         ri.depthAttachmentFormat = single ? VK_FORMAT_UNDEFINED : DEPTH_FMT;
@@ -427,7 +435,19 @@ bool VkRenderer::create_pipelines(std::string& err) {
             if (ok && water_made) ok = build(true, false, true, q.under, g + 1, false, true, false);
         }
     };
+    // and with the reflections' code, for the cars alone (reflect.cpp)
+    auto build_coat = [&](bool solid) {
+        if (!reflect_made) return;
+        spec_data.shadow = shadow_level; spec_data.reflect = reflect_show ? 2 : 1;
+        for (int g = 0; g < 2 && ok; g++) {
+            PlainPipes& q = coat[g];
+            if (solid) ok = build(true, true, true, q.solid, g + 1);
+            else ok = build(true, false, true, q.opaque, g + 1) && build(true, true, false, q.alpha, g + 1) && build(true, true, true, q.alpha_z, g + 1);
+        }
+        spec_data.shadow = spec_data.reflect = 0;
+    };
     build_plain(false);
+    build_coat(false);
     ok = ok && build(true, false, true, pipe_alpha_depth, 1, false, false) && build(true, false, true, pipe_alpha_depth_g, 2, false, false);
     static const float layer0_alpha = getenv("M3_LAYER0_ALPHA") ? float(atof(getenv("M3_LAYER0_ALPHA"))) : 0.75f;   // debug
     if (water_made) {
@@ -445,6 +465,13 @@ bool VkRenderer::create_pipelines(std::string& err) {
     spec_data.shadow = shadow_level;
     ok = ok && build(true, true, true, pipe_alpha_solid) && build(true, true, true, pipe_alpha_solid_g, 2);
     build_plain(true);
+    build_coat(true);
+    if (reflect_made) {
+        spec_data.depth_alpha = 1.0f / 32.0f; spec_data.shadow = 0; small = true;
+        vkDestroyShaderModule(dev, mf, nullptr);
+        mf = shader(dev, model_around_frag_spv, sizeof model_around_frag_spv);
+        ok = ok && build(true, false, true, pipe_around);
+    }
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
@@ -633,11 +660,13 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want, bool hdr) const {
 }
 
 void VkRenderer::destroy_pass_pipelines() {
-    for (VkPipeline* p : {&pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
+    for (VkPipeline* p : {&pipe_around, &pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
                           &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_shadow, &pipe_bloom_comp,
                           &plain[0].opaque, &plain[0].alpha, &plain[0].alpha_z, &plain[0].solid, &plain[0].under,
-                          &plain[1].opaque, &plain[1].alpha, &plain[1].alpha_z, &plain[1].solid, &plain[1].under}) {
+                          &plain[1].opaque, &plain[1].alpha, &plain[1].alpha_z, &plain[1].solid, &plain[1].under,
+                          &coat[0].opaque, &coat[0].alpha, &coat[0].alpha_z, &coat[0].solid,
+                          &coat[1].opaque, &coat[1].alpha, &coat[1].alpha_z, &coat[1].solid}) {
         if (*p) vkDestroyPipeline(dev, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -799,12 +828,18 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     if (!frame_ready) wait_ready();
     // (live shadows: made for the level last asked for, and kept while a scene has none: its viewports then read no map)
     const bool shadow_new = scene_p && scene_p->shadow.level && std::clamp(scene_p->shadow.level, 1, 2) != shadow_level;
-    if (filter_now() != pipe_filter || shadow_new) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
+    const bool reflect_new = scene_p && scene_p->reflections && !reflect_made;   // (the same)
+    if (filter_now() != pipe_filter || shadow_new || reflect_new) {   // the texture filter changed: the pipelines again (model.frag's FILTER)
         wait_all();
         if (shadow_new) {
             shadow_level = std::clamp(scene_p->shadow.level, 1, 2);
             destroy_framebuffers();   // (the 1.1 path's: one names the old map)
             create_shadow_map();
+        }
+        if (reflect_new) {
+            reflect_made = true;
+            destroy_framebuffers();
+            create_reflect();
         }
         destroy_pass_pipelines();
         std::string err;
@@ -896,7 +931,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     size_t nv = scene.opaque.size() + scene.alpha.size() + nh;
     ensure_buffer(fr->vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     SceneVertex* vp = static_cast<SceneVertex*>(fr->vertices.map);
-    ensure_views(*fr, scene.viewports.size());
+    ensure_views(*fr, scene.viewports.size() + 1);   // (one more, all 0: draw_reflect's)
     // the point lights (flame light)
     memcpy(fr->lights.map, scene.point_lights.data(), std::min<size_t>(scene.point_lights.size(), MAX_LIGHTS * 8) * sizeof(float));
     // opaque: each viewport's models in reverse order, each model's polygons
@@ -1171,6 +1206,20 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     ShadowView sun_map{};
     const bool shadows = game && world && fit_shadow(scene, sun_map);   // TECHNICAL 5k
     draw_shadow_map(cmd, scene, shadows ? &sun_map : nullptr);
+    float around_wide = 1;   // the viewports' x scale in the picture's own width (place, below)
+    bool reflecting = false;
+    {
+        const bool on = game && world && reflect_made && scene.reflections;
+        const uint32_t zero_view = uint32_t(scene.viewports.size() * view_stride);
+        if (on) {
+            memset(static_cast<uint8_t*>(fr->views.map) + zero_view, 0, sizeof(ViewData));
+            float gx, gy, gw, gh, all = float(w3);
+            game_area(float(w3), float(h3), gx, gy, gw, gh);
+            if (settings.max_aspect > 0) all = std::min(all, std::max(float(h3) * 4.0f / 3.0f, float(h3) * settings.max_aspect));
+            if (settings.widescreen && all > gw + 1) around_wide = gw / all;
+        }
+        reflecting = draw_reflect(cmd, on ? &scene : nullptr, around_wide, zero_view);
+    }
     gt_mark(GT_SHADOW);
     // multisampled targets are averaged at the end of the parts that need it
     // only: the last, and the one before the water's copy (TECHNICAL 5h)
@@ -1400,6 +1449,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         const int t = std::max(at, int(std::floor(px(p.vy, p.vh, y0))) - 1), b = std::min(ab, int(std::ceil(px(p.vy, p.vh, y1))) + 1);
         return {{l, t}, {uint32_t(std::max(0, r - l)), uint32_t(std::max(0, b - t))}};
     };
+    // what reflects, by viewport: 1 opaque models, 2 translucent polygons
+    std::vector<uint8_t> coated(scene.viewports.size(), 0);
+    if (reflecting)
+        for (const SceneInstance& in : scene.instances)
+            if (in.reflects && reflects(scene.viewports[in.viewport])) coated[in.viewport] |= (in.opaque_count ? 1 : 0) | (in.alpha_count ? 2 : 0);
     std::vector<int8_t> alpha_shaded(scene.viewports.size(), -1);   // whether its translucent polygons take the live shadow; -1 not looked at
     // viewports from..to in the pass begun; only: those marked true (null: all)
     auto draw_viewports = [&](size_t from, size_t to, const std::vector<uint8_t>* only) {
@@ -1477,6 +1531,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span / sun_map.unit; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
+        if (reflecting && reflects(v)) reflect_view(v, around_wide, vd.reflect);
         const uint32_t view_at = uint32_t(vi * view_stride);
         memcpy(static_cast<uint8_t*>(fr->views.map) + view_at, &vd, sizeof vd);   // (the same in each pass)
         // only the race picture glows: a viewport not covering the 4:3 picture's
@@ -1493,20 +1548,23 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         static const bool all_shaded = getenv("M3_SHADOW_ALL") != nullptr;   // debug: as before 2026-12-23
         auto pick = [&](VkPipeline with, VkPipeline without, bool takes) { return takes || all_shaded || !without ? with : without; };
         const PlainPipes& pl = plain[glows ? 1 : 0];
+        const PlainPipes& ct = coat[glows ? 1 : 0];
+        auto pick_alpha = [&](VkPipeline with, VkPipeline without, VkPipeline coat_pipe) { return coated[vi] & 2 ? coat_pipe : pick(with, without, alpha_shaded[vi] > 0); };
         if (alpha_shaded[vi] < 0 && pass > 0) alpha_shaded[vi] = shaded && takes_shadow(sun_map, scene.alpha, v.first_alpha, v.alpha_count);   // (once for all its passes)
-        const bool alpha_takes = alpha_shaded[vi] > 0;
         if (pass == 0) {
             const bool under = water && (scene.opaque[v.first_opaque].flags & WATER_UNDER);
             auto bind = [&](bool takes) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, under ? pick(glows ? pipe_under_g : pipe_under, pl.under, takes) : pick(p_opaque, pl.opaque, takes));
             };
-            if (shaded && pl.opaque) {   // model by model, in the buffer's order
-                shadow_runs(scene, sun_map, uint32_t(vi));
-                for (const ShadowRun& run : runs) {
-                    bind(run.takes);
+            const bool coats = !under && (coated[vi] & 1);
+            if ((shaded && pl.opaque) || coats) {   // model by model, in the buffer's order
+                model_runs(scene, shaded ? &sun_map : nullptr, uint32_t(vi));
+                for (const ModelRun& run : runs) {
+                    if (coats && run.reflects) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ct.opaque);
+                    else bind(run.takes);
                     vkCmdDraw(cmd, run.count, 1, run.first, 0);
                 }
-                bind(true);
+                bind(shaded);
             } else {
                 bind(shaded);
                 vkCmdDraw(cmd, v.opaque_count, 1, v.first_opaque, 0);
@@ -1531,16 +1589,16 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         }
         if (pass == 1) {
             if (nc) {
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pick(p_alpha_z, pl.alpha_z, alpha_takes));
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pick_alpha(p_alpha_z, pl.alpha_z, ct.alpha_z));
                 vkCmdDraw(cmd, nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha, 0);
             }
             if (solid) {   // layer 0's solid texels: seen through the glass in front of them (TECHNICAL 5 "solid texels under glass")
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pick(p_alpha_solid, pl.solid, alpha_takes));
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pick_alpha(p_alpha_solid, pl.solid, ct.solid));
                 vkCmdDraw(cmd, nw - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
             }
         }
         if (pass == 2 || pass == 3) {   // layer 0: the same, before layer 1 (TECHNICAL 5 "Translucency layers: layer 0 too")
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 2 ? p_alpha_depth0 : pick(p_alpha, pl.alpha, alpha_takes));
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 2 ? p_alpha_depth0 : pick_alpha(p_alpha, pl.alpha, ct.alpha));
             if (nw > nc) vkCmdDraw(cmd, nw - nc, 1, uint32_t(scene.opaque.size()) + v.first_alpha + nc, 0);
         }
         if (pass == 3 && n1 > nw) {
@@ -1554,7 +1612,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             pass_break(false, false);
         }
         if (pass >= 4) {   // layer 1: the nearest depth of every viewport's, then the colour where it is met (depth test >=)
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 4 ? p_alpha_depth : pick(p_alpha, pl.alpha, alpha_takes));
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 4 ? p_alpha_depth : pick_alpha(p_alpha, pl.alpha, ct.alpha));
             vkCmdDraw(cmd, v.alpha_count - n1, 1, uint32_t(scene.opaque.size()) + v.first_alpha + n1, 0);
         }
     }
@@ -1960,10 +2018,15 @@ void VkRenderer::present() {
 
 void VkRenderer::shutdown() {
     if (!dev) return;
-    vkDeviceWaitIdle(dev);
+    wait_all();
+    if (gt.on && gt.gpu_draws && !gt.presents) {   // (M3_LOG_GPU_TIME without a window: the whole run's mean)
+        fprintf(stderr, "gpu time %dx%d msaa %d: GPU %.2f ms a picture (%llu);", w3, h3, int(samples), gt.gpu_draw / double(gt.gpu_draws), (unsigned long long)gt.gpu_draws);
+        for (int i = 0; i + 1 < GT_MARKS; i++) fprintf(stderr, "%s %s %.2f", i ? "," : "", GPU_PASS[i], gpu_pass_mean(i));
+        fprintf(stderr, " ms\n");
+    }
     destroy_swapchain();
     destroy_targets();
-    free_image(sheets);
+    free_image(sheets); free_image(around); free_image(around_depth);
     for (auto& im : layer_img) free_image(im);
     for (Frame& f : frames)
         for (Buffer* b : {&f.staging, &f.vertices, &f.ui_vertices, &f.lights, &f.views}) free_buffer(*b);

@@ -37,7 +37,7 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
 // spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
 // 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth); z a live shadow's bias, w 1: self-lit polygons take none
-layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[40]; } vw;
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[40]; vec4 mir; } vw;   // (mir: reflect.glsl)
 // live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
 // the map's place and depth; shsun: towards the sun, w metres in a unit; shhow: x strength (0: none in
 // this viewport), y the metres its depth spans, z gone at this depth from the eye;
@@ -54,6 +54,14 @@ layout(location = 0) out vec4 o;
 // Written always; kept only when the frame is drawn with bloom or ambient occlusion.
 layout(location = 1) out vec4 o_glow;
 
+// REFLECT: the cars' reflections (TECHNICAL 5s; reflect.cpp): 0 not compiled in, 1 on, 2 the
+// reflection alone (debug). AROUND: the build for the surroundings' own pass, which
+// must not name the picture it draws into
+#ifndef AROUND
+layout(constant_id = 3) const int REFLECT = 0;
+#include "paint.glsl"
+#include "reflect.glsl"
+#endif
 #include "texel.glsl"
 
 // "Enhanced" lighting (TECHNICAL.md 5c): the sun's diffuse light worked out
@@ -319,6 +327,9 @@ void main() {
     if (translucent && ((i_flags & 65u) == 65u || (i_flags & (1u << 30)) != 0u) && DEPTH_ALPHA > 1.0 / 32.0 && c.a < DEPTH_ALPHA) discard;
     // the solid pass: only what its texture alone makes solid, drawn before any glass
     if (translucent && DEPTH_ALPHA > 0.9 && ((i_flags & 65u) != 65u || i_color.a < 0.998 || c.a < DEPTH_ALPHA)) discard;
+#ifndef AROUND
+    if (REFLECT != 0 && (DEPTH_ALPHA < 0.1 || DEPTH_ALPHA > 0.9)) reflect_paint(c, translucent);   // (in every pass that draws colour)
+#endif
     // fog: by the distance along the view axis, scaled by the polygon's light modifier
     float lm = float((i_flags >> 8) & 31u) / 16.0;
     float f = lm * clamp(pc.fogp.y + i_depth * pc.fogp.x, 0.0, 1.0);

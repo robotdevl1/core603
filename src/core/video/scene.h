@@ -18,7 +18,8 @@ struct SceneVertex {
     float uv[2];       // texels
     float shade;       // light intensity 0..1
     uint32_t color;    // polygon colour RGB (bits 0-23: R low), alpha byte = translucency 0..255
-    uint32_t tex0;     // texture: x/32 (0-5), y/32 (6-10), log2 w/32 (11-13), log2 h/32 (14-16), format (17-19), page (20-21: 2-3 = a graft's sheets)
+    uint32_t tex0;     // texture: x/32 (0-5), y/32 (6-10), log2 w/32 (11-13), log2 h/32 (14-16), format (17-19), page (20-21: 2-3 = a graft's sheets);
+                       // 22 its paint and glass reflect (REFLECTS)
     uint32_t flags;    // bit 0 textured, 1 mirror U, 2 mirror V, 3 contour (alpha test), 4 colour modulation,
                        // 5 translucent, 6 texture alpha used,
                        // 7 of a caster of live shadows (takes none itself: Scene::shadow), 8-12 light modifier (fog taken, 16 = all),
@@ -88,12 +89,14 @@ struct SceneInstance {
     uint32_t first_opaque, opaque_count, first_alpha, alpha_count;   // vertices
     uint32_t first_hidden = 0, hidden_count = 0;   // in Scene::hidden
     bool caster = false;    // drawn into the live shadows' map (Scene::shadow)
+    bool reflects = false;  // its paint and glass reflect the surroundings (Scene::reflections)
 };
 
 // Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)
 // and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
 // eye space the full-width viewports below the HUD's share.
 constexpr uint32_t SHADOW_CASTER = 1u << 7;
+constexpr uint32_t REFLECTS = 1u << 22;   // (in tex0)
 constexpr int SHADOW_FEET = 10;   // (model.frag's too)
 struct SceneShadow {
     int level = 0;           // 0 none, 1 on, 2 high (the map's size, the filter); kept from picture to picture
@@ -200,6 +203,10 @@ struct Scene {
     SceneWater water;
     SceneShadow shadow;
     void mark_caster(SceneInstance& in, bool takes = false);   // it casts, and takes no live shadow (takes: it does, its own too; SceneShadow::bias) (after the walk)
+    // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): off unless a game
+    // asks for them (SceneExtras::built) and marks its cars, whatever its shadows
+    bool reflections = false;
+    void mark_reflects(SceneInstance& in);   // (after the walk)
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)
     static void record(const Real3D& r, SectionRecord& rec);

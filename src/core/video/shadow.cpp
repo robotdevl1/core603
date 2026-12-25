@@ -260,31 +260,36 @@ bool VkRenderer::takes_shadow(const ShadowView& m, const std::vector<SceneVertex
     return false;
 }
 
-// A viewport's opaque vertices, in the order they were uploaded, in runs that take the shadow or do not.
-// What belongs to no model of its own is taken to.
-void VkRenderer::shadow_runs(const Scene& scene, const ShadowView& m, uint32_t vi) {
+// A viewport's opaque vertices, in the order they were uploaded, in runs that take the shadow or do not
+// (m null: none does) and reflect or do not (reflect.cpp). What belongs to no model of its own is taken to
+// take the shadow, and not to reflect.
+void VkRenderer::model_runs(const Scene& scene, const ShadowView* m, uint32_t vi) {
     runs.clear();
     const SceneViewport& v = scene.viewports[vi];
-    std::vector<ShadowRun> models;
+    const bool shaded = m != nullptr;
+    std::vector<ModelRun> models;
+    bool any = false;
     for (size_t i = 0; i < scene.instances.size(); i++) {
         const SceneInstance& in = scene.instances[i];
-        if (in.viewport == vi && in.opaque_count) models.push_back({inst_opaque_at[i], in.opaque_count, takes_shadow(m, scene.opaque, in.first_opaque, in.opaque_count)});
+        if (in.viewport != vi || !in.opaque_count) continue;
+        models.push_back({inst_opaque_at[i], in.opaque_count, shaded && takes_shadow(*m, scene.opaque, in.first_opaque, in.opaque_count), in.reflects});
+        any = any || in.reflects;
     }
-    std::sort(models.begin(), models.end(), [](const ShadowRun& a, const ShadowRun& b) { return a.first < b.first; });
+    std::sort(models.begin(), models.end(), [](const ModelRun& a, const ModelRun& b) { return a.first < b.first; });
     uint32_t at = v.first_opaque;
     const uint32_t end = v.first_opaque + v.opaque_count;
-    auto add = [&](uint32_t count, bool takes) {
+    auto add = [&](uint32_t count, bool takes, bool reflects) {
         if (!count) return;
-        if (!runs.empty() && runs.back().takes == takes) runs.back().count += count;
-        else runs.push_back({at, count, takes});
+        if (!runs.empty() && runs.back().takes == takes && runs.back().reflects == reflects) runs.back().count += count;
+        else runs.push_back({at, count, takes, reflects});
         at += count;
     };
-    for (const ShadowRun& r : models) {
-        if (r.first < at || r.first + r.count > end) { runs.assign(1, {v.first_opaque, v.opaque_count, true}); return; }   // (not plain ranges)
-        add(r.first - at, true);
-        add(r.count, r.takes);
+    for (const ModelRun& r : models) {
+        if (r.first < at || r.first + r.count > end) { runs.assign(1, {v.first_opaque, v.opaque_count, shaded, any}); return; }   // (not plain ranges)
+        add(r.first - at, shaded, false);
+        add(r.count, r.takes, r.reflects);
     }
-    add(end - at, true);
+    add(end - at, shaded, false);
 }
 
 // the map drawn (fit null: only made readable, the first time)

@@ -154,6 +154,7 @@ void VkRenderer::end_rendering(VkCommandBuffer cb) {
 VkFormat VkRenderer::view_format(VkImageView v) const {
     if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == hud_ms.view) return color_fmt();
     if (v == glow.view || v == glow_ms.view) return glow_fmt();
+    if (v == around.view) return AROUND_FMT;
     if (v == ao_img[0].view) return AO_DIST_FMT;
     if (v == ao_img[1].view || v == ao_img[2].view) return AO_FMT;
     for (VkImageView s : sc_views) if (v == s) return sc_format;
