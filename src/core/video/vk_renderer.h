@@ -125,8 +125,9 @@ public:
     // the dome (stage 9): a second game's texture sheets, pages 2-3 (scene tex0 page bits 20-21)
     const uint16_t* graft_sheet[2] = {nullptr, nullptr};
     bool graft_dirty = false;
-    // the UI's texture: RGBA8 up to ATLAS_W x ATLAS_H, uploaded with the next draw
-    static constexpr int ATLAS_W = 2048, ATLAS_H = 4096;
+    // the UI's texture: RGBA8, w ATLAS_W or ATLAS_W_MAX (the image made again when it
+    // changes), up to ATLAS_H lines, uploaded with the next draw
+    static constexpr int ATLAS_W = 2048, ATLAS_W_MAX = 4096, ATLAS_H = 4096;
     void set_ui_atlas(const uint32_t* rgba, int w, int h);
     // the split title picture (UiVertex mode 4): layers pictures w x h, front
     // to back, one after the other; a texture of its own, uploaded with the next draw
@@ -338,6 +339,8 @@ private:
     std::vector<uint32_t> pending_atlas;
     int atlas_w = 0, atlas_h = 0;
     bool atlas_dirty = false, atlas_ready = false;
+    int atlas_img_w = 0;              // the image's width
+    void make_atlas(int w);           // the image, and the UI set's binding 0
     Image ui_title;                   // a 2D array, two layers at least
     std::vector<uint32_t> pending_title;
     int title_w = 0, title_h = 0, title_layers = 0;

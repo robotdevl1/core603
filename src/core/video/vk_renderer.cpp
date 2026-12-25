@@ -453,7 +453,6 @@ bool VkRenderer::create_pipelines(std::string& err) {
 
 bool VkRenderer::create_ui_pipeline(std::string& err) {
   if (!ui_layout) {   // once; the pipelines again when the sample count changes
-    ui_atlas = make_image(ATLAS_W, ATLAS_H, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     VkDescriptorSetLayoutBinding b[2]{};   // the atlas (or the background's picture), the title's layers
     for (uint32_t i = 0; i < 2; i++) {
         b[i].binding = i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -469,10 +468,7 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     da.descriptorPool = ui_dpool; da.descriptorSetCount = 1; da.pSetLayouts = &ui_dsl;
     vkAllocateDescriptorSets(dev, &da, &ui_dset);
     vkAllocateDescriptorSets(dev, &da, &bg_dset);
-    VkDescriptorImageInfo ii{sampler_linear, ui_atlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = ui_dset; w.dstBinding = 0; w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(dev, 1, &w, 0, nullptr);
+    make_atlas(ATLAS_W);
     set_ui_title({0}, 1, 1, 1);   // (one clear texel until a game has one: the sets are whole)
 
     VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(UiPC)};
@@ -544,8 +540,18 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     return ok;
 }
 
+void VkRenderer::make_atlas(int w) {
+    ui_atlas = make_image(uint32_t(w), ATLAS_H, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    atlas_img_w = w;
+    atlas_ready = false;
+    VkDescriptorImageInfo ii{sampler_linear, ui_atlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet s{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    s.dstSet = ui_dset; s.dstBinding = 0; s.descriptorCount = 1; s.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; s.pImageInfo = &ii;
+    vkUpdateDescriptorSets(dev, 1, &s, 0, nullptr);
+}
+
 void VkRenderer::set_ui_atlas(const uint32_t* rgba, int w, int h) {
-    w = std::min(w, int(ATLAS_W)); h = std::min(h, int(ATLAS_H));
+    w = std::min(w, int(ATLAS_W_MAX)); h = std::min(h, int(ATLAS_H));
     pending_atlas.assign(rgba, rgba + size_t(w) * h);
     atlas_w = w; atlas_h = h;
     atlas_dirty = true;
@@ -854,6 +860,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkDeviceSize layer_bytes = game && layers_dirty ? 2ull * layer_w * 384 * 4 : 0;
     VkDeviceSize atlas_bytes = atlas_dirty ? VkDeviceSize(atlas_w) * atlas_h * 4 : 0;
     VkDeviceSize title_bytes = title_dirty ? pending_title.size() * 4 : 0;
+    if (atlas_bytes && atlas_w != atlas_img_w) {
+        wait_all();   // (the frame before may use the old one)
+        free_image(ui_atlas);
+        make_atlas(atlas_w);
+    }
     if (title_bytes) {
         wait_all();   // (the frame before may use the old one)
         free_image(ui_title);

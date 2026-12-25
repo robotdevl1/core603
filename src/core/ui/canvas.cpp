@@ -350,6 +350,13 @@ bool Canvas::layout(int w, int h) {
     if (std::fabs(sc - scale) < 1e-4f && !atlas_px.empty() && !atlas_stale) return false;
     scale = sc;
     atlas_stale = false;
+    AW = m3::VkRenderer::ATLAS_W;
+    if (!pack_atlas()) { AW = m3::VkRenderer::ATLAS_W_MAX; pack_atlas(); }   // 4K: the game's font has no room beside Outfit
+    return true;
+}
+
+bool Canvas::pack_atlas() {
+    bool fits = true;
     // fonts: every style packed at its size for this scale
     std::vector<unsigned char> alpha(size_t(AW) * ATLAS_H, 0);
     stbtt_pack_context pc;
@@ -369,7 +376,7 @@ bool Canvas::layout(int w, int h) {
         r[2].font_size = STBTT_POINT_SIZE(px); r[2].array_of_unicode_codepoints = extra_cps; r[2].num_chars = int(sizeof EXTRA / sizeof EXTRA[0]);
         r[2].chardata_for_range = pk.data() + 95 + 96;
         const unsigned char* fdata[4] = {font_outfit_light, font_outfit_regular, font_outfit_semibold, font_outfit_bold};
-        stbtt_PackFontRanges(&pc, fdata[d.font], 0, r, 3);
+        if (!stbtt_PackFontRanges(&pc, fdata[d.font], 0, r, 3)) fits = false;
         Face& f = faces[st];
         f.font = d.font;
         f.size = px;
@@ -407,7 +414,7 @@ bool Canvas::layout(int w, int h) {
             for (int y = 0; y < lh; y++) memcpy(&atlas_px[size_t(used + y) * AW], &img[size_t(y) * lw], size_t(lw) * 4);
             logo = Image{0.0f, float(used) / ATLAS_H, float(lw) / AW, float(used + lh) / ATLAS_H, lw, lh, true};
             used += lh + 1;
-        }
+        } else fits = false;
     }
     // the pictures, at their own size (shelves left to right)
     pictures.assign(picture_src.size(), Image{});
@@ -420,7 +427,7 @@ bool Canvas::layout(int w, int h) {
             int pw = p.pixel_art ? p.w * 2 : p.w, ph = p.pixel_art ? p.h * 2 : p.h;
             if (pw > AW) continue;
             if (x + pw > AW) { shelf += shelf_h + 1; x = 0; shelf_h = 0; }
-            if (shelf + ph > ATLAS_H) continue;
+            if (shelf + ph > ATLAS_H) { fits = false; continue; }
             for (int y = 0; y < ph; y++) memcpy(&atlas_px[size_t(shelf + y) * AW + size_t(x)], &px[size_t(y) * pw], size_t(pw) * 4);
             pictures[i] = Image{float(x) / AW, float(shelf) / ATLAS_H, float(x + pw) / AW, float(shelf + ph) / ATLAS_H, pw, ph, true};
             x += pw + 1;
@@ -443,7 +450,7 @@ bool Canvas::layout(int w, int h) {
             game_ks[i] = k;
             const int pw = GAME_FONT_W * k, ph = GAME_SHEET_ROWS * GAME_GLYPH_H * k;
             if (x + pw > AW) { shelf += shelf_h + 1; x = 0; shelf_h = 0; }
-            if (pw > AW || shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
+            if (pw > AW || shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; fits = false; break; }
             for (int y = 0; y < ph; y++)
                 for (int xx = 0; xx < pw; xx++)
                     atlas_px[size_t(shelf + y) * AW + size_t(x + xx)] = src[size_t(y / k) * GAME_FONT_W + size_t(xx / k)];
@@ -466,7 +473,7 @@ bool Canvas::layout(int w, int h) {
             const int cpw = std::max(1, int(std::lround(float(f.cw) * fw))), gap = 1;
             const int cols = std::max(1, std::min(GAME_FONT_COLS, AW / (cpw + 2 * gap))), rows = (n + cols - 1) / cols;
             const int pw = cols * (cpw + 2 * gap), ph = rows * (cph + 2 * gap);
-            if (shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; break; }
+            if (shelf + ph > ATLAS_H) { for (auto& g : game_sheet) g = Image{}; fits = false; break; }
             const float sx = float(f.cw) / float(cpw), sy = float(f.ch) / float(cph);   // source pixels per atlas pixel
             for (int gi = 0; gi < n; gi++) {
                 const int gx = (gi % GAME_FONT_COLS) * f.cw, gy = (gi / GAME_FONT_COLS) * f.ch;
@@ -509,7 +516,7 @@ bool Canvas::layout(int w, int h) {
         for (int y = 0; y < sh; y++) memcpy(&atlas_px[size_t(used + 1 + y) * AW + 1], &game_src.strip[size_t(y) * sw], size_t(sw) * 4);
         strip = Image{1.0f / AW, float(used + 1) / ATLAS_H, float(1 + sw) / AW, float(used + 1 + sh) / ATLAS_H, sw, sh, true};
         used += sh + 3;
-    }
+    } else if (!game_src.strip.empty()) fits = false;
     // the title picture: made for this window's size; scaled down when wider than the atlas or than the rows left
     title = Image{};
     light_x = -1;
@@ -523,7 +530,7 @@ bool Canvas::layout(int w, int h) {
                     atlas_px[size_t(used + 1 + y) * AW + size_t(1 + x)] = title_light.px[size_t((y + n) % n) * n + size_t((x + n) % n)];
             light_x = 1; light_y = used + 1;
             used += n + 3;
-        }
+        } else fits = false;
     } else if (!title_src.empty()) {
         int dw = std::min(title_sw, AW), dh = int(std::lround(double(dw) * title_sh / title_sw));
         const int left = ATLAS_H - used - 1;
@@ -539,7 +546,7 @@ bool Canvas::layout(int w, int h) {
     }
     atlas_used_h = std::min(used, ATLAS_H);
     atlas_px.resize(size_t(AW) * atlas_used_h);
-    return true;
+    return fits;
 }
 
 void Canvas::begin(float t) {

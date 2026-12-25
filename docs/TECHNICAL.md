@@ -489,6 +489,16 @@ with no drive board program may set `board.drive.motor` itself in
 nobody at the cabinet (IN2 0x50) is the default table's alone: another
 game's bits mean other things. First used by Siren603.
 
+### 2t. The menus at 4K: an atlas twice as wide (2026-12-25; `ui/canvas.*`, `video/vk_renderer.*`)
+
+At 3840x2160 the arcade look's text came out in Outfit: the atlas was always 2048x4096, and at that
+scale the game font's three sheets had no room below Outfit's styles, the logo and the pictures (when
+one does not fit, all three are dropped). `Canvas::layout` packs at 2048 wide as before and, when any
+piece had no room (`pack_atlas` false), again at 4096, the widest every Vulkan device has. The renderer
+makes its image again when the width changes (`make_atlas`: after `wait_all`, with the UI set's binding
+0), so smaller windows keep the 32 MB image; the wide one is 64 MB.
+Checked in the window (a rootful Xwayland, HD 620): 4K shows the title and Settings as 1080p does; 1440p as before.
+
 ## 5. The picture (stage 3; `src/core/video/scene.*`, `vk_renderer.*`, `src/main.cpp`)
 
 Reel603's renderer (its TECHNICAL.md 8 has the Real3D formats, from

@@ -144,7 +144,8 @@ private:
     void quad4(const float* xy, const float* uv, const Color* c, uint32_t mode, float hw, float hh, float radius, float feather, float border);
     uint32_t pack(Color c) const;
 
-    static constexpr int AW = 2048;
+    bool pack_atlas();             // at `scale`, AW wide; false when a piece had no room
+    int AW = 2048;                 // the atlas's width: 4096 when 2048 has no room for it all (4K)
     std::vector<uint32_t> atlas_px;
     int atlas_used_h = 0;
     int width = 0, height = 0;
