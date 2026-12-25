@@ -2,11 +2,7 @@
 
 A Sega Model 3 core (README.md): split from Cab603 in December 2026 (its
 plan: `../Reel603/docs/plans/CORE_SPLIT.md`, phase 2). Games on it:
-`../Cab603` (a submodule at `core/`), Reel603 (`../Reel603`).
-
-**2026-12-23, from Reel603**: its folder is `../Reel603` now (was `../SegaBassNative`).
-GitHub's `main` merged here (solid texels under glass, `bloom_by_default`); this
-`main` is ahead of it, not pushed (the maintainer's call).
+`../Cab603`, `../Reel603`, `../Siren603`, each with this as its submodule `core/`.
 
 ## Rules
 
@@ -29,11 +25,33 @@ GitHub's `main` merged here (solid texels under glass, `bloom_by_default`); this
   commands together in one reply; find lines with `grep -n`, then read that range
   once (about 150 lines at most). The usage check is the games' skill
   `token-check` (core work is done from a game's folder, so it is counted there).
-- A change touching a game and the core: committed here first, then the
-  game's submodule bumped, in one session.
+- A change touching a game and the core: "Keeping core and the games in sync" below.
 - Commits as `robotdevl1 <360178232+robotdevl1@users.noreply.github.com>`;
   public on GitHub (`robotdevl1/core603`): never anything naming the
   maintainer. MIT, holder "robotdevl1".
+
+## Keeping core and the games in sync
+
+(The maintainer, 2026-12-25; the games' CLAUDE.md have the short form.) GitHub's
+`main` is the one truth. There are four checkouts of this repository on the
+machine (`../core603` and each game's `core/`): a commit left in one of them is
+unknown to the others, and their histories part.
+
+1. **Before work on core, or on a game's code**: `git fetch` in the checkout and
+   look at `git status` and `git log --oneline HEAD..origin/main`. Start a core
+   change from `origin/main`, never from an older pin.
+2. **A core change is pushed the same session**, once checked (tests, the
+   regress of the game in hand and of Cab603, `check_sharing.py`): no need to
+   ask. Not finished or not checked: not on `main`; a local branch, named in the hand-over.
+3. `origin/main` moved meanwhile: **rebase** commits no game has pinned; **merge**
+   when one is already pinned by a game's commit (a rebase would lose the pin). Never
+   force-push `main`: a pin must stay reachable.
+4. **Then the game's bump**, its own commit naming the core commit and what it
+   brings. A game's pin is always a commit on GitHub and one that game was tested with:
+   it does not follow `main` by itself.
+5. **The other games** take it at the start of their next code task, not in this
+   session. What they must do for it (a hook changed, a default, a `regress.sh`
+   switch) goes in the core commit's message, on a line beginning `Games:`.
 
 ## Commands
 
