@@ -2,7 +2,6 @@
 // build; rays.cpp). The world stands in view space, as i_vpos does.
 layout(set = 1, binding = 0) uniform accelerationStructureEXT world;
 layout(set = 1, binding = 1) readonly buffer RayVerts { uint w[]; } rv;   // SceneVertex: 15 words
-layout(constant_id = 3) const float RAY_AMOUNT = 1.0;
 layout(constant_id = 4) const int RAY_SHOW = 0;
 layout(constant_id = 5) const int RAY_COUNT = 4;   // rays a pixel, spread over what it covers
 
@@ -67,18 +66,5 @@ void reflections(inout vec4 c, bool translucent) {
         seen += one / float(RAY_COUNT);
     }
     if (RAY_SHOW == 1) { c = vec4(seen.rgb, 1.0); return; }
-    // a clear coat over the paint: its light is added, the paint keeps its colour (mixed in, the deep
-    // blue sky turned red paint pink). Straight on 0.26, about six times a real coat's, or it is not
-    // seen from the chase camera; at a grazing angle no more than 0.60, or the roof is a strip of chrome
-    float grazing = 1.0 - clamp(-dot(view, n), 0.0, 1.0);
-    float k = clamp(RAY_AMOUNT * mix(0.26, 0.60, pow(grazing, 2.0)), 0.0, 1.0);
-    float y = dot(seen.rgb, vec3(0.2126, 0.7152, 0.0722));
-    vec3 seen_c = mix(seen.rgb, vec3(y), 0.65) * (0.5 + 1.5 * y);   // (paler, and the bright things more than the dark)
-    if (translucent) {   // on glass it covers what is seen through
-        float a = c.a + k * (1.0 - c.a);
-        c = vec4((c.rgb * c.a * (1.0 - k) + seen_c * k) / max(a, 1e-3), a);
-    } else {
-        vec3 paint = c.rgb * (1.0 - 0.6 * k);
-        c.rgb = paint + seen_c * k * (1.0 - 0.5 * clamp(paint, 0.0, 1.0));
-    }
+    clear_coat(c, translucent, seen.rgb, -dot(view, n));
 }

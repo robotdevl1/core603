@@ -2100,6 +2100,22 @@ until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time 
   pictures), Windows and Android builds. The buffers are host-visible: to be the GPU's own before any timing counts.
 - Switches: `M3_RAYS_AMOUNT=1` (strength), `M3_RAYS_COUNT=4` (1-16), `M3_RAYS_SHOW=1` (the reflection alone) `| 2` (what reflects).
 
+### 5t. Reflections without rays: a prototype (2026-12-25; branch `reflections`; `video/mirror.cpp`, `shaders/mirror.glsl`, `shaders/paint.glsl`)
+- **What**: `M3_MIRROR=1` (2: the reflection alone), off by default, on any GPU. The world's opaque polygons are drawn once more
+  into a 320 x 180 picture without the cars; each pixel of paint or glass looks up the way its mirrored view goes. The same
+  polygons reflect as in 5s and the coat is the same (`paint.glsl`, `M3_RAYS_AMOUNT` its strength for both).
+- **As if all of it were far off**: a place in the picture is a direction only. No car is seen in another, nor a car's own parts
+  (the rays show both). A view that goes behind the eye is looked up ahead; over the picture's top edge a plain sky takes over
+  (else the wall at the edge covers a roof seen from above); past the sides the look-up widens (else stripes).
+- **A car's cabin, driver and wheels** are not marked as casters and hung in the paint as a black blot: a model wholly within a
+  caster's reach (its ball, 1.2 times the squared radius) is left out too. Cars are known by the live shadows' mark, so live shadows must be on.
+- **Its own shader build** (`-DAROUND`): with `model.frag` the pass had the picture it draws into bound as a texture
+  (validation: VUID-vkCmdDraw-imageLayout-00344).
+- **Cost**: HD 620, 1920 x 1080, MSAA 4, PE BEGINNER frames 4000-4060, two runs each: 34.9 and 35.6 ms a picture off, 37.2 and 36.5 on;
+  the small pass about 1.8 ms (in the "car shadows' map" mark), the look-up within the noise.
+- `M3_LOG_GPU_TIME` now also prints the run's mean at the end of a headless run.
+- **Not done**: a Settings row, Scud and the dome, a mark for cars apart from live shadows, translucent things (fences) in the reflection, the SER8, Android, Windows.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

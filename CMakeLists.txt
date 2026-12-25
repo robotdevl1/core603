@@ -230,7 +230,7 @@ find_program(GLSLC glslc REQUIRED)
 set(SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${SHADER_DIR})
 set(SHADER_INCS)
-set(SHADER_SRC_TEXEL ${CORE603_DIR}/src/core/video/shaders/texel.glsl ${CORE603_DIR}/src/core/video/shaders/hdr10.glsl)   # included by model.frag and water.frag; hdr.frag and crt.frag
+set(SHADER_SRC_TEXEL ${CORE603_DIR}/src/core/video/shaders/texel.glsl ${CORE603_DIR}/src/core/video/shaders/hdr10.glsl ${CORE603_DIR}/src/core/video/shaders/paint.glsl ${CORE603_DIR}/src/core/video/shaders/mirror.glsl)   # included by model.frag and water.frag; hdr.frag and crt.frag
 foreach(s model.vert model.frag layer.vert layer.frag ui.vert ui.frag bloom.vert bloom.frag scale.frag hdr.frag crt.frag shadow.vert)
   set(src ${CORE603_DIR}/src/core/video/shaders/${s})
   set(out ${SHADER_DIR}/${s}.inc)
@@ -273,10 +273,16 @@ add_custom_command(OUTPUT ${out}
   COMMAND ${GLSLC} -O --target-env=vulkan1.2 -std=460 -mfmt=num -DRAYS -o ${out} ${src}
   DEPENDS ${src} ${SHADER_SRC_TEXEL} ${CORE603_DIR}/src/core/video/shaders/rays.glsl COMMENT "glslc model_rays.frag")
 list(APPEND SHADER_INCS ${out})
+# and for the surroundings the reflections without rays look up (mirror.cpp)
+set(out ${SHADER_DIR}/model_around.frag.inc)
+add_custom_command(OUTPUT ${out}
+  COMMAND ${GLSLC} -O --target-env=vulkan1.1 -mfmt=num -DAROUND -o ${out} ${src}
+  DEPENDS ${src} ${SHADER_SRC_TEXEL} COMMENT "glslc model_around.frag")
+list(APPEND SHADER_INCS ${out})
 add_custom_target(shaders DEPENDS ${SHADER_INCS})
 
 # ---- the picture: the Real3D scene and our Vulkan renderer
-add_library(core603_video STATIC src/core/video/scene.cpp src/core/video/vk_renderer.cpp src/core/video/vk_passes.cpp src/core/video/bloom.cpp src/core/video/hdr.cpp src/core/video/crt.cpp src/core/video/ao.cpp src/core/video/scale.cpp src/core/video/shadow.cpp src/core/video/rays.cpp src/core/video/water.cpp src/core/video/wide_layout.cpp ${volk_SOURCE_DIR}/volk.c)
+add_library(core603_video STATIC src/core/video/scene.cpp src/core/video/vk_renderer.cpp src/core/video/vk_passes.cpp src/core/video/bloom.cpp src/core/video/hdr.cpp src/core/video/crt.cpp src/core/video/ao.cpp src/core/video/scale.cpp src/core/video/shadow.cpp src/core/video/rays.cpp src/core/video/mirror.cpp src/core/video/water.cpp src/core/video/wide_layout.cpp ${volk_SOURCE_DIR}/volk.c)
 add_dependencies(core603_video shaders)
 target_include_directories(core603_video PUBLIC ${VULKAN_HEADER_DIR} ${volk_SOURCE_DIR} ${SHADER_DIR})
 target_compile_definitions(core603_video PUBLIC VK_NO_PROTOTYPES)

@@ -72,6 +72,7 @@ struct CrtLook { int lines = 0, mask = 0; bool rows = false; float gap_dark = 0,
 int crt_lines(int height, int want = 384);
 CrtLook crt_look(const RenderSettings& s, int height);
 
+struct SceneViewport;
 class VkRenderer {
 public:
     static constexpr uint32_t SCREEN_PC_BYTES = 64;   // push constants of the passes on bloom's layout
@@ -295,6 +296,15 @@ private:
     VkPipelineLayout shadow_layout = VK_NULL_HANDLE;
     VkPipeline pipe_shadow = VK_NULL_HANDLE;
     struct ShadowView { float m[3][4]; float sun[3]; float span, strength, contact, range, unit, bias; bool self_lit; uint32_t cells[128]; uint32_t feet_count; float feet[10][4][4]; };   // m: view space -> the map's x, y (0..1), depth (0..1 over span units); cells: 64 x 64 bits, where on the map a caster may be within the filter's reach
+    // reflections without rays (mirror.cpp; M3_MIRROR=1): the surroundings, small, without the cars
+    Image around, around_depth;
+    bool around_ready = false;
+    VkPipeline pipe_around = VK_NULL_HANDLE;
+    static bool mirror_asked();
+    static bool mirrors(const SceneViewport& v);   // the world's viewports
+    void create_mirror();
+    void mirror_view(const SceneViewport& v, float wide, float out[4]) const;
+    bool draw_mirror(VkCommandBuffer cb, const Scene* scene, float wide, uint32_t zero_view);
     // ray traced reflections, a prototype (rays.cpp; M3_RAYS=1)
     bool rays = false;
     struct RayFrame {
