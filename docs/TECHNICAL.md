@@ -2090,6 +2090,10 @@ until killed, and ignored SIGTERM); `-aac_coder fast` ends. The join has a time 
   stands in), then gets a plain sky.
 - **Tried**: one ray a pixel speckles at grazing edges, 4 over the pixel's footprint do not. The game's deep blue sky
   turned red paint pink: paler in the reflection (a choice by eye). Rays start 0.25 on, past the body's own seams.
+- **The blend, second version** (2026-12-25, by eye on two frames): the first mixed the reflection in (0.08 straight on, 0.85
+  grazing); made stronger (`M3_RAYS_AMOUNT` 2, 3.5) it turned red paint pink and the roof into a strip of chrome over its number.
+  Now it is added as light over paint darkened a little: 0.26 straight on, at most 0.60 grazing, 65% towards grey,
+  bright things weighted up. Yellow paint still turns a little orange under blue sky.
 - **Size**: 57,000-71,000 triangles, a structure of 5.6-7.1 MB (Mesa's llvmpipe).
 - **Tested on Mesa's software driver** (`M3_GPU_CPU=1`: it has ray queries), stills only; the validation layer finds nothing new.
   Not tested: any GPU with ray hardware (speed unknown), the window, smooth motion (`ray_back` is not moved between
