@@ -608,6 +608,23 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   RANKING tables. Ours draws the smoke and some billboards MAME shows as
   grey squares or blank.
 
+#### List entries with bit 24: empty slots (2026-12-25; `Walker::list`)
+
+- In a display list's entry bit 25 marks the last one and **bit 24 an entry
+  not drawn, whatever its address**. Both Daytona 2 sets end lists, and fill
+  otherwise empty ones, with `0x03080000` (last + empty); Scud Race Plus has
+  none (4200 frames of each, attract to a race; no bit 24 on an entry that is
+  not the last was met). We drew the last entry whatever its bit 24, so culling
+  RAM's node 0x80000, the first loaded model (in Battle on the Edge a sheet of
+  the car's textures), was drawn in each such list: over CAR SELECT after the
+  choice and as it opens, over AT/MT's, and as thin strips at two other screens.
+- MAME's walk has the same fault, and shows the same sheet as CAR SELECT opens.
+  Supermodel skips the entry (read only, our own code).
+- Checked: 168 pictures of each Daytona set, old against new: Power Edition's
+  all identical (its node was drawn too, never seen); Battle on the Edge's
+  differ in 24, those looked at only by the sheet or strip gone.
+- Found with `M3_PICK` on the sheet, then `M3_PRINT_PATH=80000` (the lists' entries).
+
 #### The tile generator's slow writes (2026-12-22; `Model3::tile_wait`, `tile_write_wait`)
 
 - **On the real board a write to the tile generator takes time**; ours took

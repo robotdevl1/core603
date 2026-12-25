@@ -246,12 +246,13 @@ void Walker::list(uint32_t addr) {
         if (!e) break;
         uint32_t a = *e;
         if (a & 0x02000000) { n++; break; }
-        if (a == 0 || (a >> 24) != 0) break;
+        if (a == 0 || (a >> 24) > 1) break;
     }
     static const bool print_lists = getenv("M3_PRINT_PATH") != nullptr;   // debug: lists' entries
     if (print_lists) { fprintf(stderr, "list %06x:", addr); for (int i = 0; i < n; i++) fprintf(stderr, " %08x", *mem(addr + i, 1)); fprintf(stderr, "\n"); }
     while (n > 0) {
-        uint32_t a = *mem(addr + --n, 1) & 0xffffff;
+        const uint32_t e = *mem(addr + --n, 1), a = e & 0xffffff;
+        if (e & 0x01000000) continue;   // an empty slot, whatever its address (Daytona 2 ends lists with 0x03080000; core TECHNICAL 5 "List entries with bit 24")
         if (a != 0 && a != 0x800800) block(a);
     }
     list_depth--;
