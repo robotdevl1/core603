@@ -2105,6 +2105,8 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
   A view that goes behind the eye is looked up ahead; past the sides the look-up widens (else stripes); over the picture's top edge a
   plain blue sky takes over (else the wall at the edge covers a roof seen from above). **Indoors that sky is wrong**: a hall's roof
   or a tunnel's is not seen in the paint, which goes a little pale and blue there. Fences and smoke are not in the reflection.
+- **The sky is the game's to say** (2026-12-26): `Scene::reflect_sky`, level with the eye and straight up, a clear day's unless set in
+  `SceneExtras::built`. Siren603's nights showed the need: a black car's glass went pale blue. It gives its fog's colour, which is its sky's haze in every case.
 - **A car's cabin, driver and wheels** may not be marked and hung in the paint as a black blot: a model wholly within a
   marked one's reach (its ball, 1.2 times the squared radius) is left out of the small picture too.
 - **Apart from live shadows** (5k): either alone or both; with reflections alone nothing is set down or cast.

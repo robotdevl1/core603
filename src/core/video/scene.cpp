@@ -1084,6 +1084,7 @@ void Scene::build(const Real3D& r, int dump) {
     shadow.on = false;
     shadow.level = 0;
     reflections = false;
+    reflect_sky = Sky{};
     models = polygons = nodes = 0;
     unit = r.units_per_metre;
     Walker w{&r, *this};
@@ -1648,6 +1649,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.mirror = cur.mirror;
     out.water = cur.water;
     out.reflections = cur.reflections;
+    out.reflect_sky = cur.reflect_sky;
     out.shadow = cur.shadow;   // (its matrix goes between below, unless the camera cut)
     if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
         out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;

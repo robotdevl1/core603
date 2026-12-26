@@ -37,7 +37,7 @@ layout(push_constant) uniform PC { vec4 proj; vec4 fog; vec4 fogp; vec4 sun; vec
 // spot: the spotlight's ellipse, its centre (output pixels) and 1 / radii;
 // spotc: its colour, w 1 when on, + 2 * its colour on fog (0-7: 4 red, 2 green,
 // 1 blue) + 16 * its level there (0-255); spotd: x its start, y its extent (depth); z a live shadow's bias, w 1: self-lit polygons take none
-layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[40]; vec4 mir; } vw;   // (mir: reflect.glsl)
+layout(set = 0, binding = 3) uniform View { vec4 spot; vec4 spotc; vec4 spotd; vec4 sh[3]; vec4 shsun; vec4 shhow; uvec4 shcells[32]; vec4 shfeet[40]; vec4 mir; vec4 sky[2]; } vw;   // (mir, sky: reflect.glsl)
 // live shadows (TECHNICAL 5k): the casters' depth from the sun. sh: view space to
 // the map's place and depth; shsun: towards the sun, w metres in a unit; shhow: x strength (0: none in
 // this viewport), y the metres its depth spans, z gone at this depth from the eye;

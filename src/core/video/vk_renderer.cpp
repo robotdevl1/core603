@@ -283,7 +283,7 @@ VkShaderModule shader(VkDevice dev, const uint32_t* code, size_t bytes) {
 }
 
 namespace {
-struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][4][4]; float reflect[4]; };   // model.frag's View (std140)
+struct ViewData { float spot[4], spotc[4], spotd[4], shadow[3][4], shadow_sun[4], shadow_how[4]; uint32_t shadow_cells[128]; float shadow_feet[SHADOW_FEET][4][4]; float reflect[4], sky[2][4]; };   // model.frag's View (std140)
 }
 
 void VkRenderer::ensure_views(Frame& f, size_t n) {
@@ -1531,7 +1531,11 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vd.shadow_how[0] = sun_map.strength; vd.shadow_how[1] = sun_map.span / sun_map.unit; vd.shadow_how[2] = sun_map.range; vd.shadow_how[3] = sun_map.contact * 0.99f + float(sun_map.feet_count);
             std::memcpy(vd.shadow_feet, sun_map.feet, sizeof vd.shadow_feet);
         }
-        if (reflecting && reflects(v)) reflect_view(v, around_wide, vd.reflect);
+        if (reflecting && reflects(v)) {
+            reflect_view(v, around_wide, vd.reflect);
+            std::copy(scene.reflect_sky.level, scene.reflect_sky.level + 3, vd.sky[0]);
+            std::copy(scene.reflect_sky.up, scene.reflect_sky.up + 3, vd.sky[1]);
+        }
         const uint32_t view_at = uint32_t(vi * view_stride);
         memcpy(static_cast<uint8_t*>(fr->views.map) + view_at, &vd, sizeof vd);   // (the same in each pass)
         // only the race picture glows: a viewport not covering the 4:3 picture's

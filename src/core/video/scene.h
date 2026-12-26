@@ -206,6 +206,8 @@ struct Scene {
     // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): off unless a game
     // asks for them (SceneExtras::built) and marks its cars, whatever its shadows
     bool reflections = false;
+    struct Sky { float level[3] = {0.75f, 0.85f, 1.0f}, up[3] = {0.12f, 0.3f, 0.85f}; };
+    Sky reflect_sky;   // what they show over the picture's top edge: level with the eye, straight up (a clear day's, unless the game says)
     void mark_reflects(SceneInstance& in);   // (after the walk)
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)

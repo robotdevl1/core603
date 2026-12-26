@@ -26,7 +26,7 @@ void reflect_paint(inout vec4 c, bool translucent) {
                         textureLod(around, at + vec2(-d.x, -0.4 * d.y), 0.0) + textureLod(around, at + vec2(0.4 * d.x, -d.y), 0.0));
     // over its top edge the sky, whatever stands at the edge
     seen *= 1.0 - smoothstep(0.0, 0.5, at.y > 0.0 ? 0.0 : past.y);
-    seen.rgb += (1.0 - seen.a) * mix(vec3(0.75, 0.85, 1.0), vec3(0.12, 0.3, 0.85), clamp(-r.y, 0.0, 1.0));   // (a plain sky: a stand-in)
+    seen.rgb += (1.0 - seen.a) * mix(vw.sky[0].rgb, vw.sky[1].rgb, clamp(-r.y, 0.0, 1.0));   // (a plain sky: a stand-in; Scene::reflect_sky)
     if (REFLECT == 2) { c = vec4(seen.rgb, 1.0); return; }
     clear_coat(c, translucent, seen.rgb, -dot(view, n));
 }
