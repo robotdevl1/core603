@@ -1439,6 +1439,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     }
     if (print_smooth)
         fprintf(stderr, "smooth: rematch %.3f ms (%zu instances)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rematch_t0).count(), cur.instances.size());
+    thread_local std::vector<std::pair<uint32_t, uint32_t>> leapt, near_kept;   // cur, prev instances: paired, but jumped
+    leapt.clear(); near_kept.clear();
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (match[i] < 0) continue;
@@ -1447,9 +1449,45 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
         vp_matched[c.viewport]++;
         const int jump = jumped(p.m, c.m);
         if (jump) vp_jumped[c.viewport]++;
-        if (jump == 2) { match[i] = -1; if (print_smooth) { float d2 = c.m[3][0]*c.m[3][0]+c.m[3][1]*c.m[3][1]+c.m[3][2]*c.m[3][2]; fprintf(stderr, "smooth jump: vp %u key %llx dist %.1f\n", c.viewport, (unsigned long long)c.key, std::sqrt(d2)); } }
+        if (jump == 2) { leapt.push_back({uint32_t(i), uint32_t(match[i])}); match[i] = -1; if (print_smooth) { float d2 = c.m[3][0]*c.m[3][0]+c.m[3][1]*c.m[3][1]+c.m[3][2]*c.m[3][2]; fprintf(stderr, "smooth jump: vp %u key %llx dist %.1f\n", c.viewport, (unsigned long long)c.key, std::sqrt(d2)); } }
         else if (jump == 1) { spin[i] = 1; spun++; }
     }
+    // a part of a car that sweeps close past the eye moves by more than the jump's
+    // share of its distance, and was unpaired, though its car's body, larger and
+    // further off, was not: the wheels stood off the car, or were left out of it.
+    // Kept if the nearest thing that moved plainly says it was just there
+    // (TECHNICAL 5b "Smoothing: a car close past the eye")
+    static const bool no_near = getenv("M3_SMOOTH_NO_NEAR") != nullptr;   // debug: as before
+    size_t kept_near = 0;
+    if (!no_near)
+        for (auto [i, j] : leapt) {
+            const SceneInstance& c = cur.instances[i];
+            int32_t by = -1;
+            float bd = 16.0f * cur.unit * cur.unit;   // 4 m
+            for (uint32_t u = 0; u < cur.instances.size(); u++) {
+                if (match[u] < 0 || spin[u] || cur.viewports[cur.instances[u].viewport].priority != cur.viewports[c.viewport].priority) continue;
+                const float* q = cur.instances[u].m[3];
+                const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
+                if (d < bd) { bd = d; by = int32_t(u); }
+            }
+            float k[4][3], pred[4][3];
+            if (by < 0 || !motion(cur.instances[size_t(by)].m, prev.instances[size_t(match[size_t(by)])].m, k)) continue;
+            affine_mul(c.m, k, pred);
+            const SceneInstance& p = prev.instances[j];
+            if (std::hypot(p.m[3][0] - pred[3][0], p.m[3][1] - pred[3][1], p.m[3][2] - pred[3][2]) > 0.3f * cur.unit) continue;
+            near_kept.push_back({i, j});
+        }
+    for (auto [i, j] : near_kept) {   // (after the search: a kept one is no witness for the next)
+        const SceneInstance &c = cur.instances[i], &p = prev.instances[j];
+        match[i] = int32_t(j);
+        vp_jumped[c.viewport]--;
+        float turned[4][3];
+        std::memcpy(turned, p.m, sizeof turned);
+        std::memcpy(turned[3], c.m[3], sizeof turned[3]);
+        if (jumped(turned, c.m)) { spin[i] = 1; spun++; }
+        kept_near++;
+    }
+    if (print_smooth) fprintf(stderr, "smooth: %zu of %zu jumps kept by the thing beside them\n", kept_near, leapt.size());
     if (print_smooth)
         fprintf(stderr, "smooth: %zu of %zu instances matched (prev %zu), %zu turned too far (place only)\n", matched, cur.instances.size(), prev.instances.size(), spun);
     if (!matched) return false;
