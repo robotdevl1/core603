@@ -479,6 +479,8 @@ int app::headless(GameModule& game, int argc, char** argv) {
             const m3::Scene* shown = &scene;
             if (const char* st = getenv("M3_SMOOTH_T"))   // debug: the picture that fraction of the way from the last scene
                 if (m3::scene_between(prev_scene, scene, float(atof(st)), between)) shown = &between;
+            static const bool blur = getenv("M3_MBLUR") && atoi(getenv("M3_MBLUR")) > 0;   // debug: motion blur (TECHNICAL 5t)
+            if (blur && m3::scene_between(prev_scene, scene, getenv("M3_SMOOTH_T") ? float(atof(getenv("M3_SMOOTH_T"))) : 1.0f, between, true)) shown = &between;
             gpu.draw(shown, &board->real3d, nullptr);
             gpu.read_back(rgba);
             if (const char* rep = getenv("M3_DRAW_REPEAT")) {   // debug: the time a picture takes to draw (GPU included)

@@ -117,7 +117,7 @@ void VkRenderer::create_scale_targets() {
     hud_depth = make_image(W, H, 1, DEPTH_FMT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
         hud_ms = make_image(W, H, 1, color_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
-    const VkDescriptorImageInfo pic{sampler_linear, color_3d.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+    const VkDescriptorImageInfo pic{sampler_linear, picture_3d().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                 glo{sampler_linear, bloom_lv[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet w[4]{};
     for (uint32_t i = 0; i < 4; i++) {   // set 0 without bloom: the picture stands in for the glow (not read)

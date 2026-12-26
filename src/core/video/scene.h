@@ -92,6 +92,15 @@ struct SceneInstance {
     bool reflects = false;  // its paint and glass reflect the surroundings (Scene::reflections)
 };
 
+// Motion blur (TECHNICAL 5t): where things were a board's picture before
+// (scene_between with `motion`): view space now -> then (row vectors: p * m)
+struct SceneMotion {
+    bool on = false;           // known: no camera cut
+    float camera[4][3] = {};   // still scenery's
+    struct Mover { uint32_t instance; float back[4][3]; };
+    std::vector<Mover> movers; // what moves otherwise: cars, the player's too
+};
+
 // Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)
 // and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
 // eye space the full-width viewports below the HUD's share.
@@ -202,6 +211,7 @@ struct Scene {
     std::vector<float> point_lights;
     SceneWater water;
     SceneShadow shadow;
+    SceneMotion motion;
     void mark_caster(SceneInstance& in, bool takes = false);   // it casts, and takes no live shadow (takes: it does, its own too; SceneShadow::bias) (after the walk)
     // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): off unless a game
     // asks for them (SceneExtras::built) and marks its cars, whatever its shadows
@@ -235,6 +245,7 @@ void scene_sections(std::unordered_map<uint64_t, uint32_t>* out);
 // inverse(its matrix now) * lerp(its matrix then, now, t); models new in cur,
 // and viewports whose camera cut (most models jumping), stay where cur has
 // them. Returns false when nothing moves (draw cur itself).
-bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out);
+// motion: out.motion is filled too (motion blur), and t = 1 is worked out like any other.
+bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, bool motion = false);
 
 } // namespace m3

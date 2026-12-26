@@ -1614,15 +1614,18 @@ int run(GameModule& module, int argc, char** argv) {
         // times: measured, they give steadier motion than the arcade's
         // clock, which the board can run behind)
         const m3::Scene* shown = f.scene.get();
-        if (smooth && sm[1] && sm[2] && f.scene == sm[2]) {
+        static const bool blur = getenv("M3_MBLUR") && atoi(getenv("M3_MBLUR")) > 0;   // debug: motion blur (TECHNICAL 5t)
+        if (blur && !smooth && sm[1] && sm[2] && f.scene == sm[2] && sm_t[2] - sm_t[1] < 3 * frame_s) {
+            if (m3::scene_between(*sm[1], *sm[2], 1.0f, sm_out, true)) shown = &sm_out;
+        } else if (smooth && sm[1] && sm[2] && f.scene == sm[2]) {
             const double target = clock_s() - frame_s;
             int k = sm[0] && target < sm_t[1] ? 0 : 1;   // the pair sm[k], sm[k + 1]
             double span = sm_t[k + 1] - sm_t[k];
             double t = span > 0 ? (target - sm_t[k]) / span : 1.0;
             static const bool print_smooth_t = getenv("M3_PRINT_SMOOTH_T") != nullptr;   // debug
             if (print_smooth_t) fprintf(stderr, "frame %llu fresh %d pair %d span %.4f t %.3f\n", (unsigned long long)f.frame, int(fresh), k, span, t);   // debug
-            if (t <= 0.0) shown = sm[k].get();
-            else if (t < 0.999 && span < 3 * frame_s && m3::scene_between(*sm[k], *sm[k + 1], float(t), sm_out)) { shown = &sm_out; smooth_draws++; }
+            if (t <= 0.0 && !blur) shown = sm[k].get();
+            else if ((t < 0.999 || blur) && span < 3 * frame_s && m3::scene_between(*sm[k], *sm[k + 1], float(t), sm_out, blur)) { shown = &sm_out; smooth_draws++; }
             else shown = sm[k + 1].get();
         }
         const m3::UiFrame* overlay = nullptr;

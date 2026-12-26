@@ -5,7 +5,8 @@
 // taps, the corners left out), held between the taps' least and most, so
 // no bright or dark lines beside an edge;
 // mode 1, reduced: 4 bilinear taps over the output pixel's own area (at
-// twice the size: the mean of its 2x2 pixels).
+// twice the size: the mean of its 2x2 pixels);
+// mode 2, the same size (motion blur without a resolution of its own): as it is.
 layout(set = 0, binding = 0) uniform sampler2D src;
 layout(set = 0, binding = 1) uniform sampler2D glow;   // bloom's top level (strength 0: not used)
 layout(push_constant) uniform PC { vec2 texel; float strength; uint mode; } pc;   // texel: 1 / src's size
@@ -32,7 +33,7 @@ vec3 reduced() {
 }
 
 void main() {
-    vec3 c = pc.mode == 0u ? enlarged() : reduced();
+    vec3 c = pc.mode == 2u ? texelFetch(src, ivec2(gl_FragCoord.xy), 0).rgb : pc.mode == 0u ? enlarged() : reduced();
     if (pc.strength > 0.0) c += textureLod(glow, i_uv, 0.0).rgb * pc.strength;
     o = vec4(c, 1.0);
 }

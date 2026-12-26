@@ -133,7 +133,7 @@ void VkRenderer::create_bloom_targets() {
         wr[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wr[n].pImageInfo = &ii[n];
         n++;
     };
-    put(bloom_prefilter, 0, scaled() ? color_3d.view : color.view);
+    put(bloom_prefilter, 0, picture_3d().view);
     put(bloom_prefilter, 1, glow.view);
     for (int i = 0; i < BLOOM_LEVELS; i++) { put(bloom_read[i], 0, bloom_lv[i].view); put(bloom_read[i], 1, bloom_lv[i].view); }
     vkUpdateDescriptorSets(dev, uint32_t(n), wr, 0, nullptr);

@@ -1302,10 +1302,10 @@ void Scene::record(const Real3D& r, SectionRecord& rec) {
 
 void scene_sections(std::unordered_map<uint64_t, uint32_t>* out) { sections_out = out; }
 
-bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
-    if (&prev == &cur || t >= 1.0f || cur.instances.empty() || prev.instances.empty()) return false;
+bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, bool blur) {
+    if (&prev == &cur || (t >= 1.0f && !blur) || cur.instances.empty() || prev.instances.empty()) return false;
     const auto between_t0 = std::chrono::steady_clock::now();
-    t = std::max(t, 0.0f);
+    t = std::clamp(t, 0.0f, 1.0f);
     // prev's instances by key, in order (a key drawn twice: matched in turn)
     thread_local std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> first;   // key -> (first index, taken)
     thread_local std::vector<uint32_t> next_same;
@@ -1683,6 +1683,32 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;
     }
+    // motion blur (TECHNICAL 5t): the camera's motion, and below what moves otherwise
+    out.motion.on = blur && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport);
+    out.motion.movers.clear();
+    if (out.motion.on) std::memcpy(out.motion.camera, back[size_t(camera)].data(), sizeof out.motion.camera);
+    auto note_mover = [&](uint32_t i, const float (&pm)[4][3]) {
+        const SceneInstance& c = cur.instances[i];
+        if (!c.opaque_count || cur.viewports[c.viewport].priority >= 3) return;
+        SceneMotion::Mover m{i, {}};
+        float then[4][3];
+        std::memcpy(then, pm, sizeof then);
+        if (spin[i]) std::memcpy(then, c.m, 9 * sizeof(float));   // (a wheel: how far it turned is not known)
+        if (!motion(c.m, then, m.back)) return;
+        // as the camera's within a pixel or so, at three of its corners: still scenery
+        bool still = true;
+        for (uint32_t k : {0u, c.opaque_count / 2, c.opaque_count - 1}) {
+            const float* p = cur.opaque[c.first_opaque + k].pos;
+            float e = 0;
+            for (int j = 0; j < 3; j++) {
+                const float d = m.back[3][j] - out.motion.camera[3][j] + p[0] * (m.back[0][j] - out.motion.camera[0][j]) + p[1] * (m.back[1][j] - out.motion.camera[1][j]) +
+                                p[2] * (m.back[2][j] - out.motion.camera[2][j]);
+                e += d * d;
+            }
+            still = still && e < 1e-6f * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+        }
+        if (!still) out.motion.movers.push_back(m);
+    };
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
@@ -1701,6 +1727,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             affine_mul(c.m, k, pm);
             placed++;
         } else continue;
+        if (out.motion.on) note_mover(uint32_t(i), pm);
         float mt[4][3], d[4][3];
         for (int a = 0; a < 4; a++)
             for (int b = 0; b < 3; b++) mt[a][b] = (a < 3 && spin[i]) ? c.m[a][b] : pm[a][b] + (c.m[a][b] - pm[a][b]) * t;
@@ -1723,6 +1750,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         move(out.alpha, c.first_alpha, c.alpha_count);
         if (c.caster) move(out.hidden, c.first_hidden, c.hidden_count);
     }
+    if (print_smooth && blur) fprintf(stderr, "smooth: motion %s, %zu movers\n", out.motion.on ? "known" : "not known", out.motion.movers.size());
     if (print_smooth)   // debug
         fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - between_t0).count());

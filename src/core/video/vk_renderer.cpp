@@ -77,6 +77,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa, hdr_on);
     size_3d(settings, samples, w3, h3);
     ao_level = ao_for(settings, samples);
+    mblur_level = mblur_for(settings, samples);
     if (!create_pipelines(err)) return false;
     if (!create_ui_pipeline(err)) return false;
     sheets = make_image(2048, 1024, 4, VK_FORMAT_R16_UINT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -475,7 +476,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     vkDestroyShaderModule(dev, mv, nullptr); vkDestroyShaderModule(dev, mf, nullptr);
     vkDestroyShaderModule(dev, lv, nullptr); vkDestroyShaderModule(dev, lf, nullptr);
     if (!ok) err = "Vulkan pipelines could not be created";
-    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err) && create_ao_pipelines(err) && create_shadow_pipeline(err);
+    return ok && create_bloom_pipelines(err) && create_scale_pipelines(err) && create_ao_pipelines(err) && create_mblur_pipelines(err) && create_shadow_pipeline(err);
 }
 
 bool VkRenderer::create_ui_pipeline(std::string& err) {
@@ -608,15 +609,18 @@ void VkRenderer::create_targets() {
     if (scaled())
         color_3d = make_image(uint32_t(w3), uint32_t(h3), 1, color_fmt(),
                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    if (mblur_level)
+        blurred = make_image(uint32_t(w3), uint32_t(h3), 1, color_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     create_bloom_targets();
     create_scale_targets();
     depth = make_image(uint32_t(w3), uint32_t(h3), 1, DEPTH_FMT,
-                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (water_made || split_3d || ao_level ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, samples);
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (water_made || split_3d || ao_level || mblur_level ? VK_IMAGE_USAGE_SAMPLED_BIT : 0), VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
         color_ms = make_image(uint32_t(w3), uint32_t(h3), 1, color_fmt(),
                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (water_made || split_3d || ao_level ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT), VK_IMAGE_ASPECT_COLOR_BIT, samples);
     create_water_targets();
     create_ao_targets();
+    create_mblur_targets();
     if (hdr_set) write_hdr_set();
     // the menu's background: full resolution up to 1440 lines (beyond, it is
     // soft enough to scale; its noise is the menu's main GPU cost)
@@ -641,6 +645,7 @@ void VkRenderer::destroy_targets() {
     destroy_scale_targets();
     destroy_water_targets();
     destroy_ao_targets();
+    destroy_mblur_targets();
 }
 
 // anti-aliasing (TECHNICAL.md 5c): the most samples up to want that the GPU
@@ -662,7 +667,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want, bool hdr) const {
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_around, &pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
-                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_shadow, &pipe_bloom_comp,
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_mblur[0], &pipe_mblur[1], &pipe_mblur[2], &pipe_mblur[3], &pipe_mblur[4], &pipe_shadow, &pipe_bloom_comp,
                           &plain[0].opaque, &plain[0].alpha, &plain[0].alpha_z, &plain[0].solid, &plain[0].under,
                           &plain[1].opaque, &plain[1].alpha, &plain[1].alpha_z, &plain[1].solid, &plain[1].under,
                           &coat[0].opaque, &coat[0].alpha, &coat[0].alpha_z, &coat[0].solid,
@@ -683,16 +688,17 @@ void VkRenderer::set_output(const RenderSettings& s) {
     const VkSampleCountFlagBits want = samples_for(msaa_env >= 0 ? msaa_env : s.msaa, hdr);
     int nw3, nh3;
     size_3d(s, want, nw3, nh3);
-    const int ao = ao_for(s, want);
-    if (s.width == settings.width && s.height == settings.height && want == samples && nw3 == w3 && nh3 == h3 && ao == ao_level && hdr == hdr_on) { settings = s; return; }
+    const int ao = ao_for(s, want), mblur = mblur_for(s, want);
+    if (s.width == settings.width && s.height == settings.height && want == samples && nw3 == w3 && nh3 == h3 && ao == ao_level && mblur == mblur_level && hdr == hdr_on) { settings = s; return; }
     wait_all();
     destroy_targets();
     settings = s;
     w3 = nw3; h3 = nh3;
-    if (want != samples || ao != ao_level || hdr != hdr_on) {   // (the glow mask's format too: glow_fmt)
+    if (want != samples || ao != ao_level || mblur != mblur_level || hdr != hdr_on) {   // (the glow mask's format too: glow_fmt)
         hdr_on = hdr;
         samples = want;
         ao_level = ao;
+        mblur_level = mblur;
         destroy_pass_pipelines();
         std::string err;
         if (!create_pipelines(err) || !create_ui_pipeline(err)) fprintf(stderr, "%s\n", err.c_str());
@@ -929,8 +935,21 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     // (then the casters' polygons turned away from the eye, for the shadow map alone)
     const size_t nh = scene.shadow.on ? scene.hidden.size() : 0;
     size_t nv = scene.opaque.size() + scene.alpha.size() + nh;
-    ensure_buffer(fr->vertices, std::max<size_t>(nv, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    // a moving thing's glass again, as one run (motion blur, mblur.cpp: the translucent polygons are put in an order of their own below)
+    mblur_glass_at = uint32_t(nv);
+    size_t glass = 0;
+    if (mblur_level && scene.motion.on)
+        for (const SceneMotion::Mover& m : scene.motion.movers) glass += scene.instances[m.instance].alpha_count;
+    ensure_buffer(fr->vertices, std::max<size_t>(nv + glass, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     SceneVertex* vp = static_cast<SceneVertex*>(fr->vertices.map);
+    if (glass) {
+        SceneVertex* g = vp + nv;
+        for (const SceneMotion::Mover& m : scene.motion.movers) {
+            const SceneInstance& in = scene.instances[m.instance];
+            memcpy(g, scene.alpha.data() + in.first_alpha, in.alpha_count * sizeof(SceneVertex));
+            g += in.alpha_count;
+        }
+    }
     ensure_views(*fr, scene.viewports.size() + 1);   // (one more, all 0: draw_reflect's)
     // the point lights (flame light)
     memcpy(fr->lights.map, scene.point_lights.data(), std::min<size_t>(scene.point_lights.size(), MAX_LIGHTS * 8) * sizeof(float));
@@ -1196,7 +1215,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     const float boost = hdr_on ? boost_env : 0.0f;
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     da.imageView = depth.view; da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = breaks ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    da.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = breaks || mblur_level ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     da.clearValue.depthStencil = {0.0f, 0};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, {uint32_t(w3), uint32_t(h3)}};
@@ -1642,8 +1661,24 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             end_rendering(cmd);
             for (VkImage im : {pic.img, mask_on ? glow.img : VkImage(VK_NULL_HANDLE)})
                 if (im) barrier(cmd, im, COL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, FRAG, VK_ACCESS_SHADER_READ_BIT);
+            if (mblur_level) {   // (TECHNICAL 5t)
+                barrier(cmd, depth.img, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT,
+                        Z, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, FRAG, VK_ACCESS_SHADER_READ_BIT);
+                std::vector<AoView> views(hud_from);
+                const AoView* camera = nullptr;
+                uint32_t most = 0;
+                for (size_t i = 0; i < hud_from; i++) {
+                    const SceneViewport& v = scene.viewports[i];
+                    const Place p = place(i);
+                    const float cx = v.sx != 0.0f ? v.cx * p.sx / v.sx : 0.0f, cy = v.sy != 0.0f ? v.cy * p.sy / v.sy : 0.0f;
+                    views[i] = {p.vx, p.vy, p.vw, p.vh, scene.mirror ? -p.sx : p.sx, p.sy, p.shift_ndc + (scene.mirror ? -cx : cx), cy, near_z, clip(p.vx, p.vy, p.vw, p.vh)};
+                    if (v.x <= 1.0f && v.x + v.w >= 495.0f && v.opaque_count > most) { most = v.opaque_count; camera = &views[i]; }
+                }
+                draw_mblur(cmd, scene, views, scene.motion.on ? camera : nullptr);
+            }
+            gt_mark(GT_MBLUR);
             if (bloom_on) draw_bloom(cmd);
-        }
+        } else gt_mark(GT_MBLUR);
         gt_mark(GT_BLOOM);
         draw_at(settings.width, settings.height);
         glows = false;
@@ -1654,7 +1689,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hud ? pipe_scale_hud : pipe_scale);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout, 0, 1, &scale_set[bloom_on ? 1 : 0], 0, nullptr);
             struct { float texel[2]; float strength; uint32_t mode; } spc{{1.0f / float(w3), 1.0f / float(h3)}, bloom_on ? bloom_k / float(BLOOM_LEVELS) : 0.0f,
-                                                                         w3 > settings.width ? 1u : 0u};
+                                                                         w3 == settings.width && h3 == settings.height ? 2u : w3 > settings.width ? 1u : 0u};
             vkCmdPushConstants(cmd, bloom_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof spc, &spc);
             vkCmdDraw(cmd, 3, 1, 0, 0);
         };
@@ -1727,7 +1762,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             begin_rendering(cmd, ro);
         }
         p_layer = pipe_layer_1x;
-    } else
+    } else {
+    gt_mark(GT_MBLUR);
     if (mask_on) {
         // pass A ends; the chain; pass B: the glow added, then the HUD and the UI
         end_rendering(cmd);
@@ -1755,6 +1791,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             vkCmdDraw(cmd, 3, 1, 0, 0);
         }
         p_layer = pipe_layer_1x;
+    }
     }
     if (!scale) gt_mark(GT_BLOOM);
     gt_mark(GT_SCALE);   // (the enlarging and the HUD's 3D)
@@ -2042,7 +2079,7 @@ void VkRenderer::shutdown() {
     destroy_crt();
     destroy_bloom();
     destroy_scale();
-    destroy_ao(); destroy_shadow();
+    destroy_ao(); destroy_mblur(); destroy_shadow();
     destroy_water();
     destroy_render_passes();
     vkDestroyPipelineLayout(dev, ui_layout, nullptr);

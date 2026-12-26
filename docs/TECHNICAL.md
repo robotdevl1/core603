@@ -2140,6 +2140,29 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
 
 The pictures stayed byte-equal through both changes. Not measured: the SER8.
 
+### 5t. Motion blur (2026-12-26, a prototype on the branch `motion-blur`; `video/mblur.cpp`, `shaders/mblur.frag`, `Scene::motion`)
+
+Off by default; `M3_MBLUR=1` half a board picture's motion, `2` a whole one (headless and the window; no Settings row yet).
+
+- **Where things were**: `scene_between(..., motion = true)` already pairs each model with itself in the picture before; it now also
+  gives the camera's motion (still scenery's) and a list of what moves otherwise (`SceneMotion::movers`: the cars, the player's too). No motion after a camera cut.
+- **The passes**, after the 3D and before bloom: 0 each pixel's way on the screen from the depth and the camera's motion, at half
+  the size; 1 the movers' polygons over it, where nothing is nearer; 2, 3 the longest way by tile, then of the 9 tiles round;
+  4 the picture gathered along it (the published way of McGuire and others, 2012: what is in front smears over what is behind, not the other way about).
+  A smear is a 15th of the picture's height at most. Where the tiles round all move much alike, a plain mean does (a third off the cost).
+- **The HUD stays sharp**: with the blur on the 3D always has a picture of its own (`scaled()`), so the HUD's 3D is drawn after, as in 5i.
+  At the same size `scale.frag` copies pixel for pixel (mode 2).
+- **A car's windows** write no depth and smeared as the road seen through them: a mover's translucent polygons are uploaded once more
+  as one run and drawn in pass 1 too, only for models that have solid parts (not smoke, not flat shadows).
+- **A car keeping up with the eye stays sharp**: its bounce is a few pixels a picture, so a mover's blur comes in only from a fraction of the longest smear.
+- **A wheel's turning** is not blurred (how far it turned in a frame is not known): it goes with its car.
+- Switches: `M3_MBLUR_SHUTTER=F` the part of a picture's time, `M3_MBLUR_SHOW=1` the ways as colours (grey: still).
+
+**Cost**, PE BEGINNER frame 3900, HD 620, 1920x1080, 4x MSAA: 8.6 ms at 1, 11.3 ms at 2, and 1.4 ms more for the copy; the CPU's part +0.5 ms.
+Checked: PE, Battle on the Edge, a Scud pack; smooth motion on in the window; the Vulkan 1.1 path (the same to the byte); the validation layer (nothing from these
+passes); off, regress passes. Not checked: the SER8, a phone, HDR, mirrored races, the dome, bloom or ambient occlusion with it.
+Known: smoke and other see-through things take the motion of what is behind them.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

@@ -51,6 +51,7 @@ struct RenderSettings {
     float bloom_strength = 1.0f;      // how much of the glow is added
     float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
     int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
+    int motion_blur = 0;              // the world smeared along its motion: 0 off, 1 half a picture long, 2 a whole one (TECHNICAL 5t); needs Scene::motion
     bool hdr = false;                 // HDR10 output where the window's screen offers it (VkRenderer::hdr_offered; TECHNICAL 5m)
     int hdr_white = 200;              // its brightness for the HUD's white, nits
     int crt = 0;                      // the CRT look on the window: 0 off, 1 scanlines, 2 colour stripes too, 3 a Trinitron's, 4 a JVC's (CRT_STYLES; TECHNICAL 5p)
@@ -148,8 +149,8 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_MBLUR, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "motion blur", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
@@ -288,6 +289,22 @@ private:
     void destroy_ao_targets();
     void destroy_ao();                                          // shutdown
     void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
+    // motion blur (TECHNICAL 5t; mblur.cpp): color_3d into blurred, between the 3D and bloom
+    static constexpr VkFormat MBLUR_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    uint32_t mblur_glass_at = 0;   // where in the vertices the movers' translucent polygons are
+    int mblur_level = 0;           // the level the targets and pipelines are made for
+    int mblur_for(const RenderSettings& s, VkSampleCountFlagBits smp) const;
+    Image mblur_ways, mblur_tiles[2], blurred;
+    VkDescriptorSetLayout mblur_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool mblur_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet mblur_dset = VK_NULL_HANDLE;
+    VkPipelineLayout mblur_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_mblur[5] = {};
+    bool create_mblur_pipelines(std::string& err);
+    void create_mblur_targets();
+    void destroy_mblur_targets();
+    void destroy_mblur();                                       // shutdown
+    void draw_mblur(VkCommandBuffer cb, const Scene& scene, const std::vector<AoView>& views, const AoView* camera);
     // live shadows (TECHNICAL 5k; shadow.cpp): the casters' depth from the sun, read by model.frag
     int shadow_level = 0;          // the map and the pipelines are made for (Scene::shadow's, the last asked for)
     uint32_t shadow_size = 0;
@@ -315,9 +332,10 @@ private:
     // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
     // color's place in the 3D's pass
     int w3 = 992, h3 = 768;
-    bool scaled() const { return w3 != settings.width || h3 != settings.height; }
+    bool scaled() const { return mblur_level || w3 != settings.width || h3 != settings.height; }
     void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
     Image color_3d;
+    const Image& picture_3d() const { return mblur_level ? blurred : scaled() ? color_3d : color; }   // what bloom and the scale read
     Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
     VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
     VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
