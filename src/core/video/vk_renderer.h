@@ -17,6 +17,7 @@ namespace m3 {
 struct Scene;
 struct SceneVertex;
 struct SceneWater;
+struct SceneWet;
 struct Real3D;
 
 // the front end's 2D (src/ui/): pixel positions, y down
@@ -252,7 +253,7 @@ private:
     // second colour target), the chain below, then B the glow added, the HUD
     // layer and the UI. Off: one pass, as before (the pipelines above).
     static constexpr VkFormat BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
-    VkFormat glow_fmt() const { return ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask
+    VkFormat glow_fmt() const { return wet_made ? VK_FORMAT_R8G8B8A8_UNORM : ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask; b: the wet ground
     static constexpr int BLOOM_LEVELS = 5;   // a quarter of the size, then 4 times halved
     Image glow, glow_ms;           // the glow mask (glow_ms when msaa > 1, resolved into glow)
     Image bloom_lv[BLOOM_LEVELS];
@@ -290,6 +291,20 @@ private:
     void destroy_ao_targets();
     void destroy_ao();                                          // shutdown
     void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
+    // the wet road (TECHNICAL 5u; wet.cpp): drawn at "opaque done", made with the first scene that has Scene::wet
+    bool wet_made = false, wet_tried = false;
+    Image wet_img[3];              // the distance; what the ground mirrors, half the size; the same smoothed
+    VkDescriptorSetLayout wet_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool wet_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet wet_dset = VK_NULL_HANDLE;
+    VkPipelineLayout wet_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_wet[4] = {};
+    bool create_wet_pipelines(std::string& err);
+    void create_wet_targets();
+    void destroy_wet_targets();
+    void destroy_wet();                                         // shutdown
+    bool depth_reader(bool& made, bool& tried, const char* what);   // an effect that reads the depth, on demand: targets and pipelines again (false: the GPU cannot)
+    void draw_wet(VkCommandBuffer cb, const AoView& v, const SceneWet& s, float unit, VkImageView onto);
     // motion blur (TECHNICAL 5t; mblur.cpp): color_3d into blurred, between the 3D and bloom
     static constexpr VkFormat MBLUR_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
     uint32_t mblur_glass_at = 0;   // where in the vertices the movers' translucent polygons are

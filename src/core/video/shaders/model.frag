@@ -94,7 +94,7 @@ vec3 spot_on_fog() {
 
 // point lights (flame light, TECHNICAL 5d): warm light fading to nothing at
 // the radius ((1 - d / r)^2), lighting surfaces facing it (a little wrapped,
-// so the rims of what faces away are touched too). Added to a lit polygon's light.
+// so the rims of what faces away are touched too), and headlights (TECHNICAL 5v). Added to a lit polygon's light.
 vec3 point_lights() {
     uint m = i_lights;   // (only lights within reach of the polygon: the walk's mask)
     if (m == 0u || (i_flags & (1u << 28)) == 0u) return vec3(0.0);
@@ -109,6 +109,14 @@ vec3 point_lights() {
         if (dist >= p.w) continue;
         float a = 1.0 - dist / p.w;
         float facing = clamp((dot(nrm, d / max(dist, 1e-4)) + 0.3) / 1.3, 0.0, 1.0);
+        if (c.w > 0.0) {   // a headlight: a cone round its way (packed, 12 bits each: scene.h spot_way), full to half way out
+            vec2 e = vec2(mod(c.w - 1.0, 4096.0), floor((c.w - 1.0) / 4096.0)) / 2047.5 - 1.0;
+            vec3 way = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+            if (way.z < 0.0) way.xy = (1.0 - abs(way.yx)) * vec2(way.x < 0.0 ? -1.0 : 1.0, way.y < 0.0 ? -1.0 : 1.0);
+            float in_cone = smoothstep(0.82, 0.98, dot(normalize(way), -d / max(dist, 1e-4)));
+            sum += c.rgb * (a * in_cone * (0.35 + 0.65 * facing));
+            continue;
+        }
         sum += c.rgb * (a * a * facing);
     }
     return sum;
@@ -344,7 +352,13 @@ void main() {
         float m = max(c.r, max(c.g, c.b));
         g = smoothstep(1.0 + pc.lights.w, 1.0 + pc.lights.w + 0.5, m);
     }
-    o_glow = vec4(g * (1.0 - f), (i_flags & (1u << 28)) != 0u ? 1.0 - f : 0.0, 0.0, c.a);
+    // ground that may be wet (wet.frag): grey or blue is road, green or warm grass, concrete, sand
+    float wet = 0.0;
+    if ((i_tex0 & (1u << 23)) != 0u) {
+        float hi = max(c.r, c.g);
+        wet = (1.0 - f) * (1.0 - smoothstep(0.05, 0.13, (hi - c.b) / max(max(hi, c.b), 0.05)));
+    }
+    o_glow = vec4(g * (1.0 - f), (i_flags & (1u << 28)) != 0u ? 1.0 - f : 0.0, wet, c.a);
     if (pc.opt.z > 0.0 && (i_flags & (1u << 28)) == 0u) c.rgb *= 1.0 + pc.opt.z * g;   // HDR: lamps, flames, signs
     c = min(c, vec4(vec3(pc.opt.w), 1.0));   // (an 8-bit target stops at 1 by itself; HDR's holds more)
     c.rgb = mix(c.rgb, pc.fog.rgb * (pc.fog.a + spot_on_fog()), f);

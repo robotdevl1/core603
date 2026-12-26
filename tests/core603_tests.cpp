@@ -21,6 +21,7 @@
 #include "core/ui/game_font.h"
 #include "core/ui/title_picture.h"
 #include "core/tools/picture_pipe.h"
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -671,6 +672,45 @@ static void picture_pipe() {
 #endif
 }
 
+// the wet road's ground (Scene::mark_wet): level or banked, seen from above, no car's, not the HUD's
+static void test_wet_ground() {
+    m3::Scene s;
+    s.viewports.resize(2);
+    s.viewports[0].priority = 0; s.viewports[1].priority = 3;
+    auto add = [&](uint32_t vp, bool dry, std::initializer_list<std::array<float, 3>> tri) {
+        m3::SceneInstance in{};
+        in.viewport = vp; in.dry = dry; in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 3;
+        for (const auto& p : tri) { m3::SceneVertex v{}; std::copy(p.begin(), p.end(), v.pos); s.opaque.push_back(v); }
+        s.instances.push_back(in);
+    };
+    add(0, false, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});     // 0 the road
+    add(0, false, {{0, -1, -5}, {0, -1, -9}, {1, -1, -5}});     // 1 the same, wound the other way
+    add(0, true, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});      // 2 a car's
+    add(1, false, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});     // 3 the HUD's
+    add(0, false, {{0, 3, -5}, {1, 3, -5}, {0, 3, -9}});        // 4 a roof, from below
+    add(0, false, {{0, -1, -9}, {1, -1, -9}, {0, 4, -9}});      // 5 a wall
+    add(0, false, {{5, -1, -5}, {5, -1, -9}, {15, 4.5f, -5}});  // 6 a bank (29 degrees) that rises over the eye
+    s.mark_wet();
+    for (const auto& v : s.opaque) CHECK(!(v.tex0 & m3::WET_GROUND));   // (off: nothing)
+    s.wet.on = true;
+    for (int i = 0; i < 3; i++) s.wet.world[i][i] = 1;
+    s.mark_wet();
+    const bool want[7] = {true, true, false, false, false, false, true};
+    for (size_t i = 0; i < 7; i++) for (size_t k = 0; k < 3; k++) CHECK_EQ((s.opaque[3 * i + k].tex0 & m3::WET_GROUND) != 0, want[i]);
+}
+
+// a headlight's way packed into a float and back, as model.frag's point_lights unpacks it
+static void test_spot_way() {
+    for (int i = 0; i < 400; i++) {
+        const float a = float(i) * 0.7f, h = float(i % 41) / 20.0f - 1.0f, r = std::sqrt(std::max(0.0f, 1 - h * h));
+        const float w[3] = {r * std::cos(a), h, r * std::sin(a)}, p = m3::spot_way(w);
+        CHECK(p >= 1.0f && p <= 16777216.0f);
+        float u[3];
+        m3::spot_unpack(p, u);
+        CHECK(u[0] * w[0] + u[1] * w[1] + u[2] * w[2] > 0.99999f);
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
@@ -682,6 +722,7 @@ int main(int argc, char** argv) {
         {"scroll_fog", test_scroll_fog},
         {"tile_layers", test_tile_layers},
         {"smooth_between", test_smooth_between}, {"smooth near", test_smooth_near},
+        {"wet_ground", test_wet_ground}, {"spot_way", test_spot_way},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},

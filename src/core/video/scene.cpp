@@ -136,6 +136,7 @@ struct Walker {
     const float* inst_scales = nullptr;
     uint32_t inst_polys = 0, poly_n = 0;
     uint32_t vp_light_first = 0, vp_light_count = 0;   // this viewport's lights (set by add_lights)
+    std::vector<float> light_ways;   // 3 floats a point light: a headlight's way (spot_way), else 0
     Mat last_wv{};                                     // the last list's camera: viewports with the same share it
     uint32_t last_first = 0, last_count = 0;
     bool have_last = false;
@@ -544,6 +545,8 @@ void Walker::add_lights(const Mat& wv) {
     extras->lights(wv.m, int(vp_pri), s.point_lights);
     s.point_lights.resize(s.point_lights.size() / 8 * 8);
     vp_light_count = uint32_t(s.point_lights.size() / 8) - vp_light_first;
+    light_ways.resize(size_t(vp_light_first + vp_light_count) * 3);
+    for (size_t i = vp_light_first; i < size_t(vp_light_first) + vp_light_count; i++) spot_unpack(s.point_lights[i * 8 + 7], &light_ways[i * 3]);
     last_wv = wv; last_first = vp_light_first; last_count = vp_light_count; have_last = true;
 }
 
@@ -845,7 +848,14 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             for (uint32_t k = 0; k < vp_light_count && k < 32; k++) {
                 const float* l = &s.point_lights[size_t(vp_light_first + k) * 8];
                 const float dx = l[0] - c[0], dy = l[1] - c[1], dz = l[2] - c[2], reach = l[3] + r;
-                if (dx * dx + dy * dy + dz * dz < reach * reach) lmask |= 1u << k;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 >= reach * reach) continue;
+                if (l[7] > 0) {   // a headlight: all of it outside the cone (35 degrees, model.frag's)?
+                    const float* w = &light_ways[size_t(vp_light_first + k) * 3];
+                    const float ahead = -(dx * w[0] + dy * w[1] + dz * w[2]), aside = std::sqrt(std::max(0.0f, d2 - ahead * ahead));
+                    if (aside * 0.82f - ahead * 0.573f > r) continue;
+                }
+                lmask |= 1u << k;
             }
         }
         SceneVertex out[4];
@@ -1085,6 +1095,7 @@ void Scene::build(const Real3D& r, int dump) {
     shadow.level = 0;
     reflections = false;
     reflect_sky = Sky{};
+    wet = SceneWet{};
     models = polygons = nodes = 0;
     unit = r.units_per_metre;
     Walker w{&r, *this};
@@ -1095,6 +1106,30 @@ void Scene::build(const Real3D& r, int dump) {
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
     if (extras) extras->built(*this);
+}
+
+void spot_unpack(float packed, float w[3]) {
+    w[0] = w[1] = w[2] = 0;
+    if (packed <= 0) return;
+    float x = std::fmod(packed - 1, 4096.0f) / 2047.5f - 1, y = std::floor((packed - 1) / 4096.0f) / 2047.5f - 1;
+    const float z = 1 - std::fabs(x) - std::fabs(y);
+    if (z < 0) {
+        const float a = (1 - std::fabs(y)) * (x < 0 ? -1.0f : 1.0f), b = (1 - std::fabs(x)) * (y < 0 ? -1.0f : 1.0f);
+        x = a; y = b;
+    }
+    const float l = std::sqrt(x * x + y * y + z * z);
+    w[0] = x / l; w[1] = y / l; w[2] = z / l;
+}
+
+float spot_way(const float w[3]) {
+    const float l = std::max(std::fabs(w[0]) + std::fabs(w[1]) + std::fabs(w[2]), 1e-6f);
+    float x = w[0] / l, y = w[1] / l;
+    if (w[2] < 0) {
+        const float a = (1 - std::fabs(y)) * (x < 0 ? -1.0f : 1.0f), b = (1 - std::fabs(x)) * (y < 0 ? -1.0f : 1.0f);
+        x = a; y = b;
+    }
+    auto bits = [](float v) { return std::floor(std::clamp((v + 1) * 2047.5f + 0.5f, 0.0f, 4095.0f)); };
+    return 1 + bits(x) + 4096 * bits(y);
 }
 
 void Scene::mark_caster(SceneInstance& in, bool takes) {
@@ -1693,6 +1728,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     out.water = cur.water;
     out.reflections = cur.reflections;
     out.reflect_sky = cur.reflect_sky;
+    out.wet = cur.wet;   // (its matrix: below)
     out.shadow = cur.shadow;   // (its matrix goes between below, unless the camera cut)
     if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
         out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
@@ -1721,6 +1757,9 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;
     }
+    if (cur.wet.on && prev.wet.on && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport))
+        for (int a = 0; a < 4; a++)
+            for (int b = 0; b < 3; b++) out.wet.world[a][b] = prev.wet.world[a][b] + (cur.wet.world[a][b] - prev.wet.world[a][b]) * t;
     // motion blur (TECHNICAL 5t): the camera's motion, and below what moves otherwise
     out.motion.on = blur && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport);
     out.motion.movers.clear();

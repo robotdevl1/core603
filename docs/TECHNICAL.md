@@ -2175,6 +2175,49 @@ passes); the dome, a mirrored race, with bloom, High ambient occlusion and the 3
 Android headless builds compile. Not checked: the SER8, a phone, an HDR screen, Windows running.
 Known: smoke and other see-through things take the motion of what is behind them.
 
+### 5u. The wet road (2026-12-26; `Scene::wet`, `Scene::mark_wet`; `video/wet.cpp`, `shaders/wet.frag`)
+
+Off unless a game asks: in `SceneExtras::built` it sets `Scene::wet` (on, its world matrix with y up), marks its cars `SceneInstance::dry`
+and calls `mark_wet`. Off, the pictures are byte-equal with the build before.
+
+- **What is ground**: by polygon, on the CPU (`mark_wet`): within 45 degrees of level (ovals bank 30 and more), of a world's viewport, and seen from
+  its upper side. "Below the eye" was tried first and left the top of a bank dry with a hard edge. Marked by bit 23 of `tex0` (`WET_GROUND`).
+  By colour, in `model.frag`: grey or blue is road (Scud's night road is teal); green or warm is grass, concrete, sand, and stays dry. The share goes into
+  the glow target's b (the target is RGBA8 once a wet road was asked for), less in fog.
+- **The passes**, at "opaque done" (5h), under everything translucent: 0 the depth as distance, half the size, one sample; 1 each ground pixel's mirrored
+  view followed over the screen, 20 steps and 5 halvings, into what is drawn there; past the picture's edge a sky colour (`SceneWet::level`, `up`); 2 the
+  4x4 noise averaged, drawn out up and down; 3 laid on, the ground darkened. Ripples and puddles are noise fixed in the world.
+- **What it cannot show**: what is not in the picture (behind the eye, under a car), and anything translucent (fences' mesh, smoke). Paint laid on
+  the road as a translucent polygon (PE's start line) mirrors nothing.
+- **Stronger than water**: 8% straight down, towards 85% at a grazing angle; true water's is not seen from the chase camera. The mirrored colours are 30% paler (the skies are very blue).
+- Made with the first scene that asks (`make_wet`), then kept. The glow mask is averaged only where it is read, but on the Vulkan 1.1 path: its
+  passes average all targets or none, and a missing one crashed there.
+- Switches: `M3_WET_SHOW=1` the reflection alone, `2` the ground; `M3_WET_AMOUNT=A` its strength (1).
+
+**Cost**, PE BEGINNER, one frame, HD 620, 1920x1080, 4x MSAA: the GPU 22.0 ms without, 33.1 with (the passes 7.3, the mask and the extra averaging the rest); the CPU's part +1.3 ms.
+The first version took 41.9: it followed the rays through the multisampled depth and worked the puddles out at full size.
+Checked: with ambient occlusion, motion blur, reflections, live shadows and smooth motion at once; 1 and 4 samples; the Vulkan 1.1 path; bloom; the validation layer with its
+synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows running, HDR.
+
+### 5v. Headlights: a point light with a way (2026-12-26; `spot_way`, `model.frag` `point_lights`)
+
+- A point light (`SceneExtras::lights`, 8 floats) whose last float is not 0 is a headlight: its way ahead in view space, folded on an octahedron,
+  12 bits a side (`spot_way`, `spot_unpack`). Full within 11 degrees, gone at 35, falling evenly to its radius; a surface seen edge-on still takes a third (roads).
+- **In the light, before the texture**: a pass of its own at "opaque done" was made first and thrown away. It could only multiply what was drawn, so a
+  floor drawn nearly black stayed black while what was light already went white where several beams met.
+- A polygon wholly outside the cone does not get the light's bit (scene.cpp): the same picture to the byte, 5.6 ms in place of 10.2 (below).
+- Self-lit polygons take none, as with every point light: Scud's night road is painted at its full light, so lamps cannot show on it.
+
+**Cost**: only polygons in reach pay. A Scud MEDIUM frame in the dark hall (3480), HD 620, 1920x1080, 4x MSAA, five cars' lamps besides the torches: the GPU 36.5 to 42.1 ms.
+
+### 5w. Soft smoke and sun shafts: looked at, not built (2026-12-26)
+
+- **Soft smoke** (a puff fading where it nears what is behind it): Daytona 2's puffs are pictures whose own alpha falls to nothing at their edges, so
+  they meet the road and the car without a line, seen at twice the size (tyre smoke on a grafted Scud course and in Battle on the Edge). Nothing to mend, and it would
+  need the depth readable while the translucent polygons, which write it, are drawn. A game with hard-edged cards may want it: the wet road's pass 0 is the depth to give it.
+- **Sun shafts and lens glare**: the sun must be in the picture, or just off it. Daytona 2's lights and Scud's stand 60 to 70 degrees over the horizon
+  (`M3_PRINT_VPL`; six courses' races), one of Daytona's at 30 in some attract views; the race's picture reaches about 22 over the view's axis. No sun is drawn either.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound
