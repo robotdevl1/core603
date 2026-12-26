@@ -1277,6 +1277,15 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
   pieces do not. Paired by colour, the line broke into dashes. A priority 3 key drawn more than once
   in either picture is drawn as it is.
 
+#### Smoothing: the rivals' wheels taken for a cut
+
+- (2026-12-26) A viewport with over half its matched models jumping counts as a camera cut and is drawn as the newer
+  frame. A tyre at speed turns too far in a frame and counts as a jump, and the rivals' viewport is mostly tyres: with a few
+  near rivals the rule was met frame after frame (PE BEGINNER 4000, 4002, 4004, not 4006), and all of them stood at the newer frame's place
+  while the road and the player's car were drawn between. Found by motion blur, which gave them the road's motion.
+- Cure: a viewport whose pairs fit the main camera's motion (`borrowed`) was not cut (`was_cut` in `scene_between`).
+  Seen at `M3_SMOOTH_T=0.01`: the two rivals ahead now stand where the frame before had them; 4006 was right before and after.
+
 #### Smoothing: a world of another scale
 
 - The limits (12 and 4 a picture, a wheel's 4 to its car) are metres, as Daytona's units are.

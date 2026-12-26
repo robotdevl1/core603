@@ -1530,6 +1530,11 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         if (fits * 2 < vp_list[v].size()) continue;
         borrowed[v] = 1;
     }
+    // most of a viewport's models jumping is a camera cut, but a spinning wheel
+    // counts as a jump, and the rivals' viewport is mostly wheels: one that fits
+    // the camera's motion was not cut (else, now and then, the rivals were drawn
+    // unsmoothed for a frame; TECHNICAL 5b "Smoothing: the rivals' wheels taken for a cut")
+    auto was_cut = [&](uint32_t v) { return !borrowed[v] && vp_jumped[v] * 2 > vp_matched[v]; };
     // a thing whose model (and node) is another each picture, such as an
     // animated head or a walker: its key has no pair, and the camera's motion
     // left a boy's head behind the car he sits in. Paired with one of those
@@ -1657,7 +1662,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         // cut: a viewport of casters stays as cur (as its models do, below)
         bool cut = false;
         for (const SceneInstance& c : cur.instances)
-            cut = cut || (c.caster && c.viewport < cur.viewports.size() && vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]);
+            cut = cut || (c.caster && c.viewport < cur.viewports.size() && was_cut(c.viewport));
         if (!cut)   // each foot between its two places, as its caster
             for (SceneShadow::Foot& f : out.shadow.feet) {
                 const SceneShadow::Foot* from = nullptr;
@@ -1682,7 +1687,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (c.viewport >= cur.viewports.size()) continue;
-        if (vp_jumped[c.viewport] * 2 > vp_matched[c.viewport] || hold[i]) continue;   // the camera cut: as cur
+        if (was_cut(c.viewport) || hold[i]) continue;   // the camera cut: as cur
         float pm[4][3];
         if (match[i] >= 0) std::memcpy(pm, prev.instances[size_t(match[i])].m, sizeof pm);
         else if (vp_back[c.viewport] >= 0 && !no_place) {   // new or jumped (debug: M3_SMOOTH_NO_PLACE draws them as cur): where the camera's motion puts it
