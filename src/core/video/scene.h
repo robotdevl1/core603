@@ -174,6 +174,8 @@ struct Scene {
     // opaque polygons turned away from the eye (places only), where the game asks for them (SceneExtras::keep_hidden):
     // never in the picture, but a caster's cast its shadow too
     std::vector<SceneVertex> hidden;
+    // the same, whole, of the world's viewports: for reflections (rays_asked; rays.cpp)
+    std::vector<SceneVertex> ray_back;
     std::vector<SceneViewport> viewports;
     std::vector<SceneInstance> instances;
     uint32_t models = 0, polygons = 0, nodes = 0;
@@ -219,6 +221,9 @@ struct Scene {
 // false MAME's rule (contour polygons, and others with word 3 bit 7). Set
 // once at start (cab603 / cab603_headless --mame-tint).
 extern bool scene_tint_all;
+
+// M3_RAYS=1: ray traced reflections (the prototype, rays.cpp)
+bool rays_asked();
 
 // a node of `mem` walked alone at m12 (12 floats: rows 0-2 linear, 3 the
 // translation; world space), both sides of every polygon: its vertices

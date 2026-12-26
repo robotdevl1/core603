@@ -148,8 +148,8 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_RAYS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "rays' structure", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
@@ -168,9 +168,10 @@ private:
     Image make_image(uint32_t w, uint32_t h, uint32_t layers, VkFormat fmt, VkImageUsageFlags usage, VkImageAspectFlags aspect,
                      VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     void free_image(Image& i);
-    Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
+    enum class Mem { HOST, GPU_WRITTEN, GPU };   // the CPU's; the GPU's own and written by the CPU (where there is such memory); the GPU's alone (map: null)
+    Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, Mem where = Mem::HOST);
     void free_buffer(Buffer& b);
-    void ensure_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage);
+    void ensure_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, Mem where = Mem::HOST);
     void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect,
                  VkPipelineStageFlags src, VkAccessFlags srca, VkPipelineStageFlags dst, VkAccessFlags dsta, uint32_t layers = 1);
     void create_swapchain(int w, int h);
@@ -306,6 +307,22 @@ private:
     void create_reflect();
     void reflect_view(const SceneViewport& v, float wide, float out[4]) const;
     bool draw_reflect(VkCommandBuffer cb, const Scene* scene, float wide, uint32_t zero_view);
+    // the same by ray queries, a prototype (rays.cpp; M3_RAYS=1): the coat pipelines get the shader that asks
+    bool rays = false;
+    VkDeviceSize ray_scratch_align = 1;
+    struct RayFrame {
+        Buffer verts, inst, blas_mem, blas_scratch, tlas_mem, tlas_scratch;
+        VkAccelerationStructureKHR blas = VK_NULL_HANDLE, tlas = VK_NULL_HANDLE;
+        VkDescriptorSet dset = VK_NULL_HANDLE;
+    } ray_frames[MAX_FRAMES];
+    std::vector<SceneVertex> ray_tris[2];
+    VkDescriptorSetLayout ray_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool ray_dpool = VK_NULL_HANDLE;
+    bool rays_supported(const std::vector<VkExtensionProperties>& have, uint32_t api, std::vector<const char*>& want) const;
+    VkDeviceAddress address(const Buffer& b) const;
+    void create_ray_sets();
+    void build_rays(VkCommandBuffer cb, const Scene& scene);
+    void destroy_rays();
     void create_shadow_map();
     bool create_shadow_pipeline(std::string& err);
     void destroy_shadow();                                      // shutdown

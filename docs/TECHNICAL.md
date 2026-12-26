@@ -2131,6 +2131,36 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
 
 The pictures stayed byte-equal through both changes. Not measured: the SER8.
 
+### 5t. Ray traced reflections: a prototype (2026-12-25; branch `ray-reflections`; `video/rays.cpp`, `shaders/rays.glsl`)
+
+`M3_RAYS=1` with the reflections of 5s asked for (`Scene::reflections`); no setting of its own. Else nothing of it is made and 5s's are drawn.
+- **How**: the world's polygons (priority below 3, full-width viewports), already in one view space, become one
+  acceleration structure a picture. `model.frag` is compiled a second time (`RAYS`) and asks it by ray queries, so the
+  forward renderer, MSAA and fog stay. A hit's colour comes from the same raw sheets (all in one image: any ray can
+  read any texel) and the arcade's light per vertex; alpha-tested polygons are looked at as the ray passes.
+- **What reflects**: what the game marks (5s, `Scene::mark_reflects`), where it asks for a highlight. Only those models' pipelines
+  (`VkRenderer::coat`) take the ray shader (2026-12-26; the first version had it on every pixel); the small picture of 5s is not drawn then.
+  The coat over the paint (`paint.glsl`) and the sky (`Scene::reflect_sky`) are 5s's too.
+- **Polygons turned away from the eye are kept** (`Scene::ray_back`): about 40% of the triangles traced.
+- **Not sent, not reflected**: what is behind the eye. Such a ray is asked again with its depth turned forward (what is ahead
+  stands in), then gets a plain sky.
+- **Tried**: one ray a pixel speckles at grazing edges, 4 over the pixel's footprint do not. The game's deep blue sky
+  turned red paint pink: paler in the reflection (a choice by eye). Rays start 0.25 on, past the body's own seams.
+- **The blend, now shared with 5s** (2026-12-25, by eye on two frames): the first mixed the reflection in (0.08 straight on, 0.85
+  grazing); made stronger (an amount of 2, 3.5) it turned red paint pink and the roof into a strip of chrome over its number.
+  Now it is added as light over paint darkened a little: 0.26 straight on, at most 0.60 grazing, 65% towards grey,
+  bright things weighted up. Yellow paint still turns a little orange under blue sky.
+- **Size**: 57,000-71,000 triangles, a structure of 5.6-7.1 MB (Mesa's llvmpipe).
+- **Tested on Mesa's software driver** (`M3_GPU_CPU=1`: it has ray queries), stills only; the validation layer finds nothing new.
+  Not tested: any GPU with ray hardware (speed unknown), the window, smooth motion (`ray_back` is not moved between
+  pictures), Windows and Android builds.
+- **Memory** (2026-12-26): the structures and their scratch are the GPU's alone; the polygons go where the CPU can write the GPU's own
+  memory, if there is such a kind (`Mem::GPU_WRITTEN`), else the CPU's.
+- **Timing**: `M3_LOG_GPU_TIME` has a mark for the structure's build ("rays' structure"); the asking is part of "opaque" and "rest of the 3D":
+  compare with a run without rays.
+- Switches: `M3_RAYS_COUNT=4` (rays a pixel, 1-16), `M3_RAYS_TRACE=1` (a structure slower to build, quicker to ask);
+  5s's `M3_REFLECT_SHOW=1` and `M3_REFLECT_AMOUNT=A` go for both.
+
 ## 6. The sound (stage 4; `src/core/sound/`)
 
 - **One 68000 core for two boards.** Musashi is one global CPU; the sound

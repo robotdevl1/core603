@@ -1,5 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#ifdef RAYS
+#extension GL_EXT_ray_query : require
+#endif
 // Real3D texturing and shading. The texture sheets hold the raw 16-bit
 // texels; the format is decoded here (formats 0, 1, 3, 5-7 as MAME 0.289
 // decodes them; 2 and 4 and the contour forms as Supermodel reads them:
@@ -60,9 +63,21 @@ layout(location = 1) out vec4 o_glow;
 #ifndef AROUND
 layout(constant_id = 3) const int REFLECT = 0;
 #include "paint.glsl"
+#ifndef RAYS
 #include "reflect.glsl"
 #endif
+#endif
+#ifdef RAYS
+// Reflections by ray queries (rays.cpp, a prototype). texel.glsl goes by
+// i_flags: here by those of the polygon being read, this one's or one a ray met
+uint tx_flags = i_flags;
+#define i_flags tx_flags
 #include "texel.glsl"
+#undef i_flags
+#include "rays.glsl"
+#else
+#include "texel.glsl"
+#endif
 
 // "Enhanced" lighting (TECHNICAL.md 5c): the sun's diffuse light worked out
 // per pixel from the interpolated normal (the arcade's way, as MAME draws it,

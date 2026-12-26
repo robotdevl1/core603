@@ -802,6 +802,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
                     float(int32_t(h[1]) >> 8) * n22, float(int32_t(h[2]) >> 8) * n22, float(int32_t(h[3]) >> 8) * n22,
                     pv[0][0], pv[0][1], pv[0][2], pv[1][0], pv[1][1], pv[1][2], pv[2][0], pv[2][1], pv[2][2], fn[0] * pv[0][0] + fn[1] * pv[0][1] + fn[2] * pv[0][2]);
         float side = 1.0f;
+        bool behind = false;
         // MAME culls back faces of opaque polygons only (translucent ones such
         // as Daytona 2's windscreen glass are seen from both sides)
         if (back && !no_cull && opaque) {
@@ -813,10 +814,12 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
                             std::copy(pv[k], pv[k] + 3, o.pos);
                             s.hidden.push_back(o);
                         }
-                if (last) return;
-                continue;
-            }
-            side = -1.0f;
+                if (!rays_asked() || vp_pri >= 3) {
+                    if (last) return;
+                    continue;
+                }
+                behind = true;   // seen by reflections alone
+            } else side = -1.0f;
         }
         const bool smooth = h[1] & 0x08, fixed_shade = (h[1] & 0x20) && !smooth;
         if (!(h[6] & 0x10000) && !full_light && !fixed_shade) flags |= 1u << 24;
@@ -897,7 +900,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             o.probe[0] = vs; o.probe[1] = va;
             o.lights = lmask;
         }
-        auto& dst = alpha ? s.alpha : s.opaque;
+        auto& dst = behind ? s.ray_back : alpha ? s.alpha : s.opaque;
         for (int v = 2; v < nv; v++) {
             dst.push_back(out[0]);
             dst.push_back(out[v - 1]);
@@ -1077,6 +1080,7 @@ void Scene::build(const Real3D& r, int dump) {
     opaque.clear();
     alpha.clear();
     hidden.clear();
+    ray_back.clear();
     viewports.clear();
     instances.clear();
     point_lights.clear();
@@ -1643,6 +1647,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.opaque = cur.opaque;
     out.alpha = cur.alpha;
     out.hidden = cur.hidden;
+    out.ray_back = cur.ray_back;   // (the prototype: not moved)
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.scroll_fog = cur.scroll_fog;
