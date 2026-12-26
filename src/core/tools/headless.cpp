@@ -148,6 +148,7 @@ void usage(app::HeadlessGame* hg, const std::string& name) {
                     "            [--dump-3d]  (with each shot: the picture's memories, fNNNNN.pic)\n"
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
                     "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; off by default)\n"
+                    "            [--motion-blur 0|1|2]  (the road and scenery blurred by speed: off, low, high)\n"
                     "            [--arcade-pieces DIR]  (the menus' font.png, title.scene and title.png at --gpu's size; nothing else run)\n"
                     "            [--from-3d FILE.pic]  (draw that frame again: no game run; --variants works)\n"
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
@@ -192,6 +193,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     std::set<uint64_t> shots;
     m3::PicturePipe pipe;
     bool log_io = false, sound = true;
+    int mblur_opt = 0;   // --motion-blur
     bool bloom_opt = false;   // --bloom / --no-bloom
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
     int music_vol = 100, sfx_vol = 100, engine_vol = -1;   // --music-volume / --sfx-volume / --engine-volume N: the window's sliders (0..200)
@@ -231,6 +233,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--rtc") rtc = atoll(next().c_str());
         else if (a == "--no-sound") sound = false;
         else if (a == "--bloom") bloom_opt = true;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); off unless asked, as in the window
+        else if (a == "--motion-blur") mblur_opt = atoi(next().c_str());   // 0 off, 1 low, 2 high (TECHNICAL 5t)
         else if (a == "--no-bloom") bloom_opt = false;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
@@ -397,6 +400,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (getenv("M3_NO_SPREAD")) rs.game_layout = false;   // debug: the HUD left where the arcade draws it
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         rs.bloom = bloom_opt;
+        rs.motion_blur = mblur_opt;
         gpu.set_output(rs);
         printf("GPU: %s (%s)%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.driver_info.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
     }
@@ -479,8 +483,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             const m3::Scene* shown = &scene;
             if (const char* st = getenv("M3_SMOOTH_T"))   // debug: the picture that fraction of the way from the last scene
                 if (m3::scene_between(prev_scene, scene, float(atof(st)), between)) shown = &between;
-            static const bool blur = getenv("M3_MBLUR") && atoi(getenv("M3_MBLUR")) > 0;   // debug: motion blur (TECHNICAL 5t)
-            if (blur && m3::scene_between(prev_scene, scene, getenv("M3_SMOOTH_T") ? float(atof(getenv("M3_SMOOTH_T"))) : 1.0f, between, true)) shown = &between;
+            if (gpu.motion_blur() && m3::scene_between(prev_scene, scene, getenv("M3_SMOOTH_T") ? float(atof(getenv("M3_SMOOTH_T"))) : 1.0f, between, true)) shown = &between;
             gpu.draw(shown, &board->real3d, nullptr);
             gpu.read_back(rgba);
             if (const char* rep = getenv("M3_DRAW_REPEAT")) {   // debug: the time a picture takes to draw (GPU included)

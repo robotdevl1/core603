@@ -94,6 +94,7 @@ public:
 
     void set_output(const RenderSettings& s);
     const RenderSettings& output() const { return settings; }
+    bool motion_blur() const { return mblur_level > 0; }   // on (the setting, as far as the GPU can): it needs Scene::motion (scene_between)
     int width_3d() const { return w3; }     // the 3D's own size (scale_3d, as far as the GPU allows)
     int height_3d() const { return h3; }
     void shot_size(int& w, int& h) const;   // debug: read_back's size with the CRT look and M3_CRT_SCREEN=WxH (else as given)

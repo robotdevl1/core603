@@ -1286,6 +1286,16 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
 - Cure: a viewport whose pairs fit the main camera's motion (`borrowed`) was not cut (`was_cut` in `scene_between`).
   Seen at `M3_SMOOTH_T=0.01`: the two rivals ahead now stand where the frame before had them; 4006 was right before and after.
 
+#### Smoothing: a car close past the eye
+
+- (2026-12-26, the maintainer's report: the Porsche's wheels in front of its body in Scud's SUPER BEGINNER attract, on the SER8) A pair whose
+  place changed by over 35% of its distance from the eye is no pair. As a car sweeps past the camera its near wheels do that and its body, whose origin
+  is further off, does not: the wheels took the camera's motion and stood up to 1.4 m off the car, or were missing from it, for a picture
+  between (`--data data/scudplus`, `M3_SMOOTH_T=0.5`, frames 1527, 1531, 1532; the plain frames are right).
+- Cure (`leapt` in `scene_between`): such a pair is kept if the nearest thing that moved plainly (4 m at most, same priority) says it was within 0.3 m
+  of there the frame before. At a camera cut nothing near moved plainly, so it stays a cut. `M3_SMOOTH_NO_NEAR=1`: as before. A test: "smooth near".
+- Found by measuring each small part's shift against its car's on every attract frame 851-2500, not by eye: three frames of 1650.
+
 #### Smoothing: a world of another scale
 
 - The limits (12 and 4 a picture, a wheel's 4 to its car) are metres, as Daytona's units are.
@@ -2140,9 +2150,10 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
 
 The pictures stayed byte-equal through both changes. Not measured: the SER8.
 
-### 5t. Motion blur (2026-12-26, a prototype on the branch `motion-blur`; `video/mblur.cpp`, `shaders/mblur.frag`, `Scene::motion`)
+### 5t. Motion blur (2026-12-26; Settings > Motion blur; `video/mblur.cpp`, `shaders/mblur.frag`, `Scene::motion`)
 
-Off by default; `M3_MBLUR=1` half a board picture's motion, `2` a whole one (headless and the window; no Settings row yet).
+Off by default, in no Quality level (`motion_blur` in settings.ini; headless `--motion-blur N`; `M3_MBLUR=N` over either): Low (1) half a board picture's
+motion, High (2) a whole one. A program asks `VkRenderer::motion_blur()` and then gives `scene_between` its `motion`.
 
 - **Where things were**: `scene_between(..., motion = true)` already pairs each model with itself in the picture before; it now also
   gives the camera's motion (still scenery's) and a list of what moves otherwise (`SceneMotion::movers`: the cars, the player's too). No motion after a camera cut.
@@ -2160,7 +2171,8 @@ Off by default; `M3_MBLUR=1` half a board picture's motion, `2` a whole one (hea
 
 **Cost**, PE BEGINNER frame 3900, HD 620, 1920x1080, 4x MSAA: 8.6 ms at 1, 11.3 ms at 2, and 1.4 ms more for the copy; the CPU's part +0.5 ms.
 Checked: PE, Battle on the Edge, a Scud pack; smooth motion on in the window; the Vulkan 1.1 path (the same to the byte); the validation layer (nothing from these
-passes); off, regress passes. Not checked: the SER8, a phone, HDR, mirrored races, the dome, bloom or ambient occlusion with it.
+passes); the dome, a mirrored race, with bloom, High ambient occlusion and the 3D at 67%, the CRT look; HDR's 16-bit picture; off, regress passes; the Windows and
+Android headless builds compile. Not checked: the SER8, a phone, an HDR screen, Windows running.
 Known: smoke and other see-through things take the motion of what is behind them.
 
 ## 6. The sound (stage 4; `src/core/sound/`)

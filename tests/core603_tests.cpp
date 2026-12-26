@@ -345,7 +345,7 @@ static void test_settings() {
     const std::string path = (temp_dir() / "settings.ini").string();
     ui::Settings a;
     a.fullscreen = false; a.widescreen = false; a.show_fps = true; a.lighting = 0; a.texture_filter = 2;
-    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
+    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.motion_blur = 2; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
     a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65;
     a.max_aspect = 2; a.menu_colour = 1; a.dead_zone = 7; a.wheel_range = 60;
     a.force_strength = 25; a.game_set = "someset";
@@ -354,7 +354,7 @@ static void test_settings() {
     ui::Settings b;
     CHECK(b.load(path));
     CHECK(!b.fullscreen); CHECK(!b.widescreen); CHECK(b.show_fps);
-    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
+    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK_EQ(b.motion_blur, 2); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
     CHECK(!b.smooth); CHECK(b.bloom);
     // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
     { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
@@ -371,6 +371,7 @@ static void test_settings() {
         ui::Settings c; c.set_quality(l);
         CHECK(c.save(path)); ui::Settings r; CHECK(r.load(path));
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK_EQ(int(r.quality_is(m)), int(l == m));
+        r.motion_blur = 1; CHECK(r.quality_is(l)); r.set_quality(l); CHECK_EQ(r.motion_blur, 1);   // the player's alone
         r.scale_3d = 150; CHECK(r.quality_is(l)); r.set_quality(l); CHECK_EQ(r.scale_3d, 150);   // the player's alone
         r.bloom = !r.bloom;
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK(!r.quality_is(m));
@@ -388,11 +389,11 @@ static void test_settings() {
     // a hand-edited file: comments, unknown keys, values out of range, Windows line ends
     {
         std::ofstream f(path, std::ios::binary);
-        f << "# a comment\r\nno_such_key = 3\r\nmsaa = 3\r\nlighting = 7\r\nrender_height = 600\r\nscale_3d = 70\r\nambient_occlusion = 9\r\n\r\ngarbage line\r\nvolume = 12  \r\n";
+        f << "# a comment\r\nno_such_key = 3\r\nmsaa = 3\r\nlighting = 7\r\nrender_height = 600\r\nscale_3d = 70\r\nambient_occlusion = 9\r\nmotion_blur = 7\r\n\r\ngarbage line\r\nvolume = 12  \r\n";
     }
     ui::Settings c;
     CHECK(c.load(path));
-    CHECK_EQ(c.msaa, 2); CHECK_EQ(c.lighting, 1); CHECK_EQ(c.render_height, 720); CHECK_EQ(c.scale_3d, 67); CHECK_EQ(c.ao, 3); CHECK_EQ(c.volume, 12);
+    CHECK_EQ(c.msaa, 2); CHECK_EQ(c.lighting, 1); CHECK_EQ(c.render_height, 720); CHECK_EQ(c.scale_3d, 67); CHECK_EQ(c.ao, 3); CHECK_EQ(c.motion_blur, 2); CHECK_EQ(c.volume, 12);
     ui::Settings d;
     CHECK(!d.load((temp_dir() / "none.ini").string()));
 }
@@ -605,6 +606,44 @@ static void test_smooth_between() {
             CHECK(std::fabs(out.opaque[i].pos[j] - (a.opaque[i].pos[j] + b.opaque[i].pos[j]) / 2) < 1e-3f);
             CHECK(out.hidden[i].pos[j] == out.opaque[i].pos[j]);
         }
+    // motion blur's (TECHNICAL 5t): the camera's motion, and the car's own
+    CHECK(!out.motion.on);
+    CHECK(m3::scene_between(a, b, 1.0f, out, true));
+    CHECK(out.motion.on); CHECK(std::fabs(out.motion.camera[3][2] - 5) < 1e-3f);
+    bool car = false;
+    for (const auto& m : out.motion.movers) { CHECK(m.instance >= 6); if (m.instance == 6) { car = true; CHECK(std::fabs(m.back[3][2] + 1) < 1e-3f); } }
+    CHECK(car);
+}
+
+// a car that sweeps close past the eye (TECHNICAL 5b): its wheel jumps by the
+// rule, its body does not: the wheel stays on the car. A camera cut stays one
+static void test_smooth_near() {
+    auto scene = [](float car, float wheel_off) {
+        m3::Scene s;
+        s.viewports.resize(1);
+        auto add = [&](uint64_t key, float x, float z) {
+            m3::SceneInstance in{};
+            in.key = key;
+            const float m[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, 0, z}};
+            std::memcpy(in.m, m, sizeof m);
+            in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 1;
+            m3::SceneVertex v{};
+            std::memcpy(v.pos, m[3], sizeof v.pos);
+            s.opaque.push_back(v);
+            s.instances.push_back(in);
+        };
+        for (int i = 0; i < 8; i++) add(100 + uint64_t(i), float(i * 9), -100);   // still scenery
+        add(1, 0, -4 + car);                   // the body
+        add(2, 0, -2.5f + car + wheel_off);    // a wheel
+        return s;
+    };
+    m3::Scene out;
+    const m3::Scene a = scene(0, 0), b = scene(1.1f, 0), other = scene(1.1f, 1.0f);
+    CHECK(m3::scene_between(a, b, 0.5f, out));
+    CHECK(std::fabs(out.opaque[8].pos[2] + 3.45f) < 1e-3f);
+    CHECK(std::fabs(out.opaque[9].pos[2] + 1.95f) < 1e-3f);
+    CHECK(m3::scene_between(a, other, 0.5f, out));   // not where the body says: another thing, left where it is
+    CHECK(std::fabs(out.opaque[9].pos[2] + 0.4f) < 1e-3f);
 }
 
 // --pipe's ranges and command (tools/picture_pipe.h)
@@ -642,7 +681,7 @@ int main(int argc, char** argv) {
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},
         {"tile_layers", test_tile_layers},
-        {"smooth_between", test_smooth_between},
+        {"smooth_between", test_smooth_between}, {"smooth near", test_smooth_near},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},

@@ -69,6 +69,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
         {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
+        {"Motion blur", "The road and the scenery streak past with speed; your car, the cars that keep up with it and the race display stay sharp. High is longer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, MOTION_BLUR},
         {"Display", "", SECTION, NONE},
 #ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
@@ -491,6 +492,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case CRT_LINES: return settings->crt_lines ? std::to_string(settings->crt_lines) : "Auto";
     case CRT_GAPS: { static const char* const names[3] = {"Thin", "Normal", "Thick"}; return names[std::clamp(settings->crt_gaps, 0, 2)]; }
     case CRT_CURVE: { static const char* const names[3] = {"Off", "Slight", "Full"}; return names[std::clamp(settings->crt_curve, 0, 2)]; }
+    case MOTION_BLUR: { static const char* const names[3] = {"Off", "Low", "High"}; return names[std::clamp(settings->motion_blur, 0, 2)]; }
     case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
@@ -684,6 +686,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     }
     case CRT_GAPS: settings->crt_gaps = (settings->crt_gaps + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case CRT_CURVE: settings->crt_curve = (settings->crt_curve + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
+    case MOTION_BLUR: settings->motion_blur = (settings->motion_blur + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case AMBIENT_OCCLUSION:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->ao = (settings->ao + (dir ? dir : 1) + 4) % 4;

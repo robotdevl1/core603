@@ -300,6 +300,7 @@ int run(GameModule& module, int argc, char** argv) {
         rs.msaa = settings.msaa;
         rs.bloom = settings.bloom;
         rs.ao = settings.ao;
+        rs.motion_blur = settings.motion_blur;
         rs.hdr = settings.hdr && screen_hdr(); rs.hdr_white = settings.hdr_white;
         rs.crt = settings.crt; rs.crt_count = settings.crt_lines; rs.crt_gaps = settings.crt_gaps; rs.crt_curve = settings.crt_curve;
         rs.scale_3d = float(settings.scale_3d) / 100.0f;
@@ -1614,7 +1615,7 @@ int run(GameModule& module, int argc, char** argv) {
         // times: measured, they give steadier motion than the arcade's
         // clock, which the board can run behind)
         const m3::Scene* shown = f.scene.get();
-        static const bool blur = getenv("M3_MBLUR") && atoi(getenv("M3_MBLUR")) > 0;   // debug: motion blur (TECHNICAL 5t)
+        const bool blur = gpu.motion_blur();   // (TECHNICAL 5t)
         if (blur && !smooth && sm[1] && sm[2] && f.scene == sm[2] && sm_t[2] - sm_t[1] < 3 * frame_s) {
             if (m3::scene_between(*sm[1], *sm[2], 1.0f, sm_out, true)) shown = &sm_out;
         } else if (smooth && sm[1] && sm[2] && f.scene == sm[2]) {

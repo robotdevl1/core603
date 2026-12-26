@@ -36,6 +36,7 @@ struct Settings {
     static int nearest_scale_3d(int percent);
     bool smooth = true;        // motion smoothing: pictures drawn between the board's 57.5 a second
     bool bloom = false;        // a glow round lamps, flames and glints (RenderSettings::bloom, TECHNICAL 5d "Bloom"); off by default (the maintainer, 2026-12-22)
+    int motion_blur = 0;       // the world smeared along its motion: 0 off, 1 low, 2 high (RenderSettings::motion_blur, TECHNICAL 5t); in no Quality level
     int ao = 0;                // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (RenderSettings::ao, TECHNICAL 5j)
     bool hdr = false;          // HDR10 output, where the screen offers it (RenderSettings::hdr, TECHNICAL 5m)
     int hdr_white = 200;       // its white, nits (HDR_WHITES)
