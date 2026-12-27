@@ -2190,7 +2190,7 @@ and calls `mark_wet`. Off, the pictures are byte-equal with the build before.
 - **What it cannot show**: what is not in the picture (behind the eye, under a car), and anything translucent (fences' mesh, smoke). Paint laid on
   the road as a translucent polygon (PE's start line) mirrors nothing.
 - **Stronger than water**: 8% straight down, towards 85% at a grazing angle; true water's is not seen from the chase camera. The mirrored colours are 30% paler (the skies are very blue).
-- Made with the first scene that asks (`make_wet`), then kept. The glow mask is averaged only where it is read, but on the Vulkan 1.1 path: its
+- Made with the first scene that asks (`depth_reader`), then kept. The glow mask is averaged only where it is read, but on the Vulkan 1.1 path: its
   passes average all targets or none, and a missing one crashed there.
 - Switches: `M3_WET_SHOW=1` the reflection alone, `2` the ground; `M3_WET_AMOUNT=A` its strength (1).
 
@@ -2426,6 +2426,16 @@ synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows ru
   `ProgramText::engine_label` ("Siren" there), and with `engine_half` false it starts where the effects are and leaves them.
   `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
   louder than the other effects, by the same marks. A game that gives neither: the sound as before.
+
+### The list of effects: every command played (2026-12-27; `M3_SOUND_SCAN`)
+
+- An effect is `A0 bank n` on the sound board's serial line. `M3_SOUND_SCAN="SETUP|FIRST-LAST"` (headless) starts the board alone
+  (`start_alone`), sends every n 0-7F of the banks given one after another, and prints those that sound: peak, length, "goes on" when still heard
+  after 8 s (the board is then started again). About 5 s a bank when nothing sounds, up to 40 s for a full one; several processes at once are fine.
+- Give it the game's own set-up bytes (`M3_LOG_UART`, those before the first `A0 1x`). The banks a race uses are not all there are: Daytona 2's
+  own runs used 11-15, the scan found 16-1B full too.
+- **A row that plays** (`GameRow::press`): a CHOICE whose press gives the game dir 0 while left / right and its arrows step, for a sound test.
+  A game's page opened from Settings has the arcade look as well (`arcade_menu`; it had only those opened from the main menu).
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 

@@ -240,7 +240,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
         rows->rows(GameRows::Slot(i.action), set, games, g);
         for (const GameRow& r : g) {
             if (r.id < 0) out.push_back({r.label, r.hint, BUTTON, BACK});
-            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
+            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit, r.press});
         }
     }
 }
@@ -558,7 +558,8 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case GAME_OWN: {
         if (!rows) return Request::None;
         PageMove mv;
-        const Request r = rows->activate(game, it.game_id, it.action, it.kind == CHOICE ? choice_dir(dir, mx) : dir, mv);
+        const bool pressed = it.press && !dir && !(mx >= 0 && choice_w > 0 && mx >= choice_x && mx < choice_x + choice_w);   // (not on its arrows)
+        const Request r = rows->activate(game, it.game_id, it.action, it.kind == CHOICE && !pressed ? choice_dir(dir, mx) : dir, mv);
         if (mv.edit >= 0) {
             if (std::string* t = rows->edit_text(mv.edit)) { edit_on = true; edit_id = mv.edit; edit_before = *t; }
             return r;
@@ -832,7 +833,7 @@ Request FrontEnd::update_menus(float dt, const Input& in) {
             break;
         }
         case Nav::Accept:
-            if (item.kind != SLIDER) r = activate(item, item.id == GAME ? 0 : 1);   // (Play: plays)
+            if (item.kind != SLIDER) r = activate(item, item.id == GAME || item.press ? 0 : 1);   // (Play: plays)
             break;
         case Nav::Back: back(); break;
         default: break;
@@ -874,7 +875,7 @@ void FrontEnd::rebuild_live() {
         if (rows) rows->page_rows(int(screen) - GAME_PAGE, g);
         for (const GameRow& r : g) {
             if (r.id < 0) v.push_back({r.label, r.hint, BUTTON, BACK});
-            else v.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
+            else v.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit, r.press});
         }
     } else if (screen == PREPARE) {
         v.push_back({std::string("Made from your ROMs once, on this ") + DEVICE + "; then kept.", "", NOTE, NONE});
@@ -1442,6 +1443,8 @@ bool FrontEnd::arcade_menu(const Canvas& c) const {
     if (screen == PAUSE || screen == MAIN) return true;
     if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
     if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
+    // a game page opened from a row in Settings (the main menu's or the pause menu's)
+    if (is_page(screen) && stack.size() == 2 && stack[1] == SETTINGS) return true;
     // the main menu's Link play, ROMs, Credits; the lobby opened from Link play
     if (stack[0] != MAIN) return false;
     if (stack.size() == 1 && (screen == ROMS || screen == CREDITS)) return true;
@@ -1723,7 +1726,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     int psel = sel;
     if (on_page) {
         for (size_t i = 0; i < prow.size(); i++)
-            if (opens(prow[i], screen)) psel = int(i);
+            if (opens(prow[i], is_page(screen) && stack.size() > 1 && !is_page(stack[1]) ? stack[1] : screen)) psel = int(i);   // (opened from Settings: that row)
     }
     const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW), hint_hw = c.game_cw(GAME_HINT);
     const float hint_line = std::round(c.game_line_h(GAME_HINT) * 1.3f);

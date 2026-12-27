@@ -59,6 +59,7 @@ struct GameRow {
     int id = 0;          // the game's own; < 0: the page's Back (Game options), with the game's hint
     int action = -1;     // the game's own (a course, ...)
     bool lit = false;    // a NOTE drawn in the accent colour (a page's first line: what goes on)
+    bool press = false;  // a CHOICE whose press does something of its own (a sound test plays): activate with dir 0; left / right and its arrows step
 };
 
 // one entry of the main menu's Game (Play's choice with two or more)
@@ -266,7 +267,7 @@ private:
               QUALITY, FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, MOTION_BLUR, HDR, HDR_WHITE, CRT_LOOK, CRT_LINES, CRT_GAPS, CRT_CURVE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
               GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
-    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; };   // lit: GameRow::lit
+    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; bool press = false; };   // lit, press: GameRow's
     struct Hit { float x, y, w, h; int index; };
 
     void go(Screen s, bool push = true);

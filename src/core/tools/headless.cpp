@@ -338,6 +338,36 @@ int app::headless(GameModule& game, int argc, char** argv) {
     // debug: the sound board alone (TECHNICAL 15 "Scud's sound board alone"):
     // M3_SOUND_ALONE="SETUP|CMDS" in hex bytes; the set-up after the reset, the
     // commands at 1.75 s; --seconds of it to --wav, its level printed
+    // debug: which commands make a sound (TECHNICAL 6 "The list of effects"): M3_SOUND_SCAN="SETUP|FIRST-LAST", banks in hex:
+    // the board alone hears A0 bank n, n 0-7F, one after another; a line each that sounds: its peak, its length (up to 8 s, "goes on")
+    if (const char* sc = getenv("M3_SOUND_SCAN")) {
+        std::vector<uint8_t> setup;
+        char* e = const_cast<char*>(sc);
+        while (*e && *e != '|') { char* q; const long x = strtol(e, &q, 16); if (q == e) e++; else { setup.push_back(uint8_t(x)); e = q; } }
+        unsigned lo = 0x11, hi = 0x12;
+        if (*e == '|') sscanf(e + 1, "%x-%x", &lo, &hi);
+        const int chunk = 882;   // 20 ms
+        std::vector<int16_t> pcm;
+        auto fresh = [&] { board->sound.start_alone(setup); for (int i = 0; i < 65; i++) { pcm.clear(); board->sound.run(chunk, pcm); } };
+        fresh();
+        for (unsigned bank = lo; bank <= hi; bank++)
+            for (unsigned n = 0; n < 0x80; n++) {
+                for (unsigned c : {0xA0u, bank, n}) board->sound.from_main(uint8_t(c));
+                int peak = 0, last = -1, i = 0;
+                for (; i < 400 && i - std::max(last, 0) < 25; i++) {
+                    pcm.clear();
+                    board->sound.run(chunk, pcm);
+                    int p = 0;
+                    for (int16_t v : pcm) p = std::max(p, std::abs(int(v)));
+                    if (p > 40) last = i;
+                    peak = std::max(peak, p);
+                }
+                if (last >= 0) printf("sound %02x %02x peak %5d %s%.2f s\n", bank, n, peak, i >= 400 ? "goes on, " : "", (last + 1) * 0.02), fflush(stdout);
+                if (i >= 400) fresh();
+            }
+        fflush(stdout);
+        return 0;
+    }
     if (const char* sa = getenv("M3_SOUND_ALONE")) {
         auto hex = [](const std::string& t) { std::vector<uint8_t> v; for (size_t i = 0; i < t.size();) { char* e; long x = strtol(t.c_str() + i, &e, 16); if (e == t.c_str() + i) { i++; continue; } v.push_back(uint8_t(x)); i = size_t(e - t.c_str()); } return v; };
         const std::string s = sa; const size_t bar = s.find('|');
