@@ -1642,6 +1642,12 @@ default, draws exactly as before (none of this exists then). "Resolution"
   its own box: the enlarged picture again, multisampled, then the polygons.
   `M3_PRINT_HUD_LOTS=1` prints them. Judged by the viewport's size alone, the
   map stayed in the world's pass and was jagged at 50%.
+- **On AMD's own driver** (`VK_DRIVER_ID_AMD_PROPRIETARY`, `_OPEN_SOURCE`) all lots are one pass over the whole picture
+  (`hud_whole`, 2026-12-28; `M3_HUD_WHOLE=1` / `0` anywhere). Cab603 issue #8, a Ryzen 5700G on Windows, motion blur on: the HUD's 3D came out
+  as noise in blocks of 8x8 pixels, only inside the lots' boxes. **The cause is a guess**: the driver's colour compression where a multisampled
+  picture is cleared and averaged over a part of itself; the 3D's own pass, always whole, is right there. Not reproduced: right on
+  the HD 620 (both Vulkan paths) and in llvmpipe, the validation layer with its synchronisation checks silent. One pass or many: the same
+  pixels, about 0.5 ms more on the HD 620 (1920x1080, 4x MSAA, "3D to full size" 2.3-2.8 to 2.9-3.2). The HUD targets' UNDEFINED barriers now name the picture before's writes too (they named none).
 - **The layer above and the menus** last, at the output's size, one sample.
 - With no polygon below the HUD (a screen of tiles) the layer below is drawn
   straight at the output's size. With some, it has the 3D's resolution.

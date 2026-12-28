@@ -112,6 +112,7 @@ bool VkRenderer::create_device(std::string& err) {
         p2.pNext = &dp;
         if (props.apiVersion >= VK_API_VERSION_1_2) {
             vkGetPhysicalDeviceProperties2(phys, &p2);
+            hud_whole = dp.driverID == VK_DRIVER_ID_AMD_PROPRIETARY || dp.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
             driver_info = std::string(dp.driverName) + (dp.driverInfo[0] ? std::string(" ") + dp.driverInfo : "");
         }
         if (driver_info.empty()) {
@@ -1742,6 +1743,15 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             }
             lots.push_back(std::move(l));
         }
+        // AMD's own driver: one pass over the whole picture, as the 3D's own is
+        // (Cab603 issue #8, a Ryzen 5700G on Windows: the boxes came out as noise in
+        // blocks of 8x8 pixels; a guess at the driver's part, not reproduced here)
+        static const int whole_env = getenv("M3_HUD_WHOLE") ? atoi(getenv("M3_HUD_WHOLE")) : -1;   // debug: 1 always, 0 never
+        if (!lots.empty() && (whole_env >= 0 ? whole_env > 0 : hud_whole)) {
+            Lot all{0, 0, settings.width, settings.height, std::vector<uint8_t>(scene.viewports.size(), 0)};
+            for (const Lot& l : lots) for (size_t k = 0; k < l.in.size(); k++) all.in[k] |= l.in[k];
+            lots.assign(1, std::move(all));
+        }
         static const bool print_lots = getenv("M3_PRINT_HUD_LOTS") != nullptr;   // debug
         if (print_lots) for (const Lot& l : lots) fprintf(stderr, "HUD 3D: %d,%d %dx%d, %d viewports\n", l.x0, l.y0, l.x1 - l.x0, l.y1 - l.y0, int(std::count(l.in.begin(), l.in.end(), uint8_t(1))));
         if (!lots.empty()) {
@@ -1751,8 +1761,8 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             const bool ms = hud_ms.img != VK_NULL_HANDLE;
             // (once: the boxes do not overlap, and a new layout costs the whole image's size)
             barrier(cmd, color.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
-            barrier(cmd, hud_depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, Z, 0, Z, ZRW);
-            if (ms) barrier(cmd, hud_ms.img, VK_IMAGE_LAYOUT_UNDEFINED, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, 0, ATT, AW);
+            barrier(cmd, hud_depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, Z, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, Z, ZRW);
+            if (ms) barrier(cmd, hud_ms.img, VK_IMAGE_LAYOUT_UNDEFINED, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, AW);
             for (const Lot& l : lots) {
                 VkRenderingAttachmentInfo ha = oa, hz{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
                 ha.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;

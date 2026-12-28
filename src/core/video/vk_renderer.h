@@ -352,6 +352,7 @@ private:
     void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
     Image color_3d;
     const Image& picture_3d() const { return mblur_level ? blurred : scaled() ? color_3d : color; }   // what bloom and the scale read
+    bool hud_whole = false;        // AMD's own driver: the HUD's 3D in one pass over the whole picture (Cab603 issue #8; M3_HUD_WHOLE)
     Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
     VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
     VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
