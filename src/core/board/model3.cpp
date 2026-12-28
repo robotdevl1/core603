@@ -393,10 +393,11 @@ void Model3::sound_line(int l, std::vector<int16_t>& out) {
     int n = int(sample_acc);
     sample_acc -= n;
     size_t first = out.size() / 2;
-    // the louder of the two shares on the whole, the other's difference slot by slot
+    // the loudest of the shares on the whole, the others' difference slot by slot
     const float engine = engine_volume < 0 || sound.engine_places.empty() ? sfx_volume : engine_volume;
-    const float whole = std::max(sfx_volume, engine);
-    sound.set_mix(whole > 0 ? engine / whole : 1.0f, whole > 0 ? sfx_volume / whole : 1.0f);
+    const float voice = voice_volume < 0 || sound.voice_places.empty() ? sfx_volume : voice_volume;
+    const float whole = std::max({sfx_volume, engine, std::min(voice, 1.0f)});   // (voices over 1: louder in their slots only)
+    sound.set_mix(whole > 0 ? engine / whole : 1.0f, whole > 0 ? sfx_volume / whole : 1.0f, whole > 0 ? voice / whole : 1.0f);
     sound.run(n, out);
     if (whole < 0.999f)
         for (size_t i = first * 2; i < out.size(); i++) out[i] = int16_t(float(out[i]) * whole);

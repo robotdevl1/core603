@@ -222,6 +222,7 @@ int run(GameModule& module, int argc, char** argv) {
     if (module.bloom_by_default()) settings.bloom_by_default();
     settings.load(settings_path, opts);
     if (!module.program_text().engine_help.empty()) settings.first_engine_volume(module.program_text().engine_half);
+    if (!module.program_text().voice_help.empty()) settings.first_voice_volume();
     if (settings.game_set.empty()) settings.game_set = module.sets().at(0).set;   // none saved: the game's first
     // the games whose ROMs are made (data/<set>/), the one played from the
     // settings (the main menu's Game) unless --data names one
@@ -748,6 +749,7 @@ int run(GameModule& module, int argc, char** argv) {
     auto apply_mix = [&]() {
         board.sfx_volume = float(settings.sfx_volume) / 100.0f;
         board.engine_volume = settings.engine_volume < 0 ? -1.0f : float(settings.engine_volume) / 100.0f;
+        board.voice_volume = settings.voice_volume < 0 ? -1.0f : float(settings.voice_volume) / 50.0f;   // the middle: the game's gain
         board.dsb.volume = float(settings.music_volume) / 100.0f;
         board.dsbz.volume = board.dsb.volume;
     };

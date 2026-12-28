@@ -2427,6 +2427,12 @@ synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows ru
   `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
   louder than the other effects, by the same marks. A game that gives neither: the sound as before.
 
+- **The voices' own slider** (2026-12-28; `Model3::voice_volume`, `voice_volume` in settings.ini, `--voice-volume N`): "Voices", between Effects
+  and Engine, where `ProgramText::voice_help` is set. 50, the middle, is the game's level times the `voice_samples` gain, 100 twice that
+  (gain 2: 25 the game's own level, 100 four times it). Not chosen yet: half the effects (`Settings::first_voice_volume`; 50 with those at 100), so the
+  gain is heard without touching it. Voices over 1 are raised in their slots only, the rest is not turned down for them; the sum is clamped at 16 bits. No help text: the
+  voices go with the effects, as before.
+
 ### The list of effects: every command played (2026-12-27; `M3_SOUND_SCAN`)
 
 - An effect is `A0 bank n` on the sound board's serial line. `M3_SOUND_SCAN="SETUP|FIRST-LAST"` (headless) starts the board alone

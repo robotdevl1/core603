@@ -49,6 +49,7 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "engine_volume")) engine_volume = std::clamp(v, 0, 100);
+        else if (!strcmp(key, "voice_volume")) voice_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "max_aspect")) max_aspect = std::clamp(v, 0, 2);
         else if (!strcmp(key, "menu_colours")) menu_colour = std::clamp(v, 0, 2);
         // before 2026-12-08 (yellow the default): yellow there means none chosen, now red
@@ -138,6 +139,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# the menu's colour: 0 yellow, 1 blue, 2 red\nmenu_colours = %d\n", menu_colour);
     fprintf(f, "music_volume = %d\nsfx_volume = %d\n", music_volume, sfx_volume);
     if (engine_volume >= 0) fprintf(f, "# the player's own engine, or what the game's slider under Effects names (the other effects: sfx_volume)\nengine_volume = %d\n", engine_volume);
+    if (voice_volume >= 0) fprintf(f, "# the voices the game's Voices slider names (the other effects: sfx_volume)\nvoice_volume = %d\n", voice_volume);
     fprintf(f, "# gamepad sticks: percent ignored around the middle\ndead_zone = %d\n", dead_zone);
     fprintf(f, "# wheels and other joysticks: percent ignored around the middle\nwheel_dead_zone = %d\n", wheel_dead_zone);
     fprintf(f, "# wheels: full lock at this percent of the wheel's turn each way (20..100; a 900-degree wheel at 30: 135 degrees)\nwheel_range = %d\n", wheel_range);

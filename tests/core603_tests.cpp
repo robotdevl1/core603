@@ -347,7 +347,7 @@ static void test_settings() {
     ui::Settings a;
     a.fullscreen = false; a.widescreen = false; a.show_fps = true; a.lighting = 0; a.texture_filter = 2;
     a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.motion_blur = 2; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
-    a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65;
+    a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65; a.voice_volume = 75;
     a.max_aspect = 2; a.menu_colour = 1; a.dead_zone = 7; a.wheel_range = 60;
     a.force_strength = 25; a.game_set = "someset";
     a.bind[ui::STEER_LEFT].key = "Right Shift"; a.bind[ui::ACCEL].pad = "righttrigger"; a.bind[ui::BRAKE].key = "";
@@ -377,9 +377,11 @@ static void test_settings() {
         r.bloom = !r.bloom;
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK(!r.quality_is(m));
     }
-    CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65);
+    CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65); CHECK_EQ(b.voice_volume, 75);
     b.first_engine_volume(); CHECK_EQ(b.engine_volume, 65);   // chosen: kept
     { ui::Settings c; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); }
+    b.first_voice_volume(); CHECK_EQ(b.voice_volume, 75);
+    { ui::Settings c; CHECK_EQ(c.voice_volume, -1); c.first_engine_volume(); c.first_voice_volume(); CHECK_EQ(c.voice_volume, 50); }   // the middle
     { ui::Settings c; c.first_engine_volume(false); CHECK_EQ(c.sfx_volume, 80); CHECK_EQ(c.engine_volume, 80); }
     { ui::Settings c; c.sfx_volume = 60; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 60); CHECK_EQ(c.engine_volume, 30); }
     CHECK_EQ(b.max_aspect, 2); CHECK_EQ(b.menu_colour, 1);

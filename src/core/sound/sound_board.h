@@ -40,10 +40,10 @@ public:
     // a byte to the board alone: now if its set-up has gone, else right after it
     void send(uint8_t b) { if (timed.empty()) to_scsp.push_back(b); else timed.push_back({timed.back().first, b}); }
     // where the player's engine lies in the sample ROM (first, end; the
-    // game's: BoardHooks::engine_samples; before reset()), and the engine's
-    // and the other sounds' shares of the mix, 0..1. No places: all "other"
+    // game's: BoardHooks::engine_samples; before reset()), and the engine's,
+    // the other sounds' and the voices' (below) shares of the mix, 0..1 (the voices' may be more). No places: all "other"
     std::vector<std::pair<uint32_t, uint32_t>> engine_places;
-    void set_mix(float engine, float other);
+    void set_mix(float engine, float other, float voice);
     // voices the game makes louder than the other sounds (the same way: BoardHooks::voice_samples), and by how much
     std::vector<std::pair<uint32_t, uint32_t>> voice_places;
     float voice_gain = 1.0f;

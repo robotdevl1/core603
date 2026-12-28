@@ -88,11 +88,11 @@ void SoundBoard::reset() {
     m68k_get_context(cpu_context.data());
 }
 
-void SoundBoard::set_mix(float engine, float other) {
+void SoundBoard::set_mix(float engine, float other, float voice) {
     for (Scsp* c : {&scsp1, &scsp2}) {
         c->gain[1] = int(std::lround(engine * 4096));
         c->gain[0] = int(std::lround(other * 4096));
-        c->gain[2] = voice_places.empty() ? c->gain[0] : int(std::lround(other * voice_gain * 4096));
+        c->gain[2] = voice_places.empty() ? c->gain[0] : int(std::lround(voice * voice_gain * 4096));
     }
 }
 
