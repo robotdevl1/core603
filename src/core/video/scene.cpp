@@ -88,6 +88,8 @@ struct Walker {
     Mat coord{};                 // the viewport's coordinate system (matrix 0)
     float light[3] = {0, 0, 0};
     float light_intensity = 0, ambient = 0;
+    bool past_white = false;     // SceneExtras::light_past_white, this walk
+    float lod_scale = 0;         // the viewport's texture level scale (node word 3; TECHNICAL 5x)
     std::vector<FogViewport> fog_vps;   // every viewport's fog, for the scroll fog
     SceneViewport cur_vp{};      // the viewport being walked (its fog, for Scene::record)
     SceneViewport* live_vp = nullptr;   // the same, being filled (a substitute's lighting put in by draw_substitute)
@@ -723,6 +725,9 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             uint32_t page = ((h[4] & 0x40) ? 1 : 0) ^ tex_off_page;
             tex0 = tx | (ty << 6) | (tw << 11) | (th << 14) | (fmt << 17) | ((page + (rp != own_rp ? 2 : 0)) << 20);
             flags |= 1;
+            // a microtexture (word 2 bits 2-7: least level, on, number; TECHNICAL 5x)
+            static const bool micro_on = !getenv("M3_MICROTEXTURE") || atoi(getenv("M3_MICROTEXTURE")) != 0;
+            if (micro_on && (h[2] & 0x10)) tex0 |= MICRO | (((h[2] >> 5) & 7) << 25) | (((h[2] >> 2) & 3) << 28);
             // the polygon's colour tints the texture: every textured polygon (Supermodel's
             // rule, the default), or MAME's: contour polygons always (its
             // draw_scanline_tex_contour; the cars' decals take their colour so), others
@@ -827,10 +832,10 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // capped at 1 (Step 1.0 boards cap it), and on Step 1.5 polygons
         // without lighting are brightened. On for Step 1.5 memories (Scud and
         // its packs); M3_SM_LIGHT=0 off, =2 every Step 2.x too; a Step 2.x game
-        // that wants it sets Real3D::light_past_white (Daytona's does not: not yet
-        // compared with Supermodel's, and the maintainer likes its look now)
+        // that wants it sets Real3D::light_past_white, or SceneExtras::light_past_white
+        // for every memory of the walk
         static const int sm_mode = getenv("M3_SM_LIGHT") ? atoi(getenv("M3_SM_LIGHT")) : 1;
-        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || ((sm_mode >= 2 || rp->light_past_white) && rp->step > 0x15));
+        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || ((sm_mode >= 2 || rp->light_past_white || past_white) && rp->step > 0x15));
         if (uncapped) flags |= 1u << 27;
         if (smooth) flags |= 1u << 25;
         if (!(h[6] & 0x10000) && !full_light) flags |= 1u << 28;
@@ -858,6 +863,11 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
                 lmask |= 1u << k;
             }
         }
+        // the texture's level at distance w is log2(w * w / lod): the polygon's plane's
+        // distance from the eye, its texel density (header word 5's top 24 bits, 10.14;
+        // 12.12 before Step 1.5) and the viewport's scale (TECHNICAL 5x)
+        float lod = 0;
+        if (tex0 & MICRO) lod = std::fabs(fn[0] * pv[0][0] + fn[1] * pv[0][1] + fn[2] * pv[0][2]) * lod_scale * float(h[5] >> 8) / (rp->step >= 0x15 ? 16384.0f : 4096.0f);
         SceneVertex out[4];
         for (int v = 0; v < nv; v++) {
             const V& c = cur[v];
@@ -906,6 +916,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             o.flags = flags;
             o.probe[0] = vs; o.probe[1] = va;
             o.lights = lmask;
+            o.lod = lod;
         }
         auto& dst = alpha ? s.alpha : s.opaque;
         for (int v = 2; v < nv; v++) {
@@ -961,6 +972,8 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
         fprintf(stderr, "frustum pri %d %gx%g at %g,%g: tangents l %g r %g t %g b %g; w8-11 %g %g %g %g\n", pri, v.w, v.h, v.x, v.y, l, rr, t, b,
                 f32(node[8]), f32(node[9]), f32(node[10]), f32(node[11]));
     matrix_base = node[22];
+    lod_scale = std::fabs(f32(node[3]));
+    if (!std::isfinite(lod_scale)) lod_scale = 0;
     // sun vector (words 5, 6, 4 = x, y, z) is in the Real3D's eye space, z into the screen;
     // ours has z out of it (w = -z), so z is negated (MAME leaves it as it is)
     static const uint32_t light_from = getenv("M3_VP_LIGHT_FROM") ? uint32_t(strtoul(getenv("M3_VP_LIGHT_FROM"), nullptr, 16)) : 0;   // debug: every viewport lit as that one (sun, intensity, ambient)
@@ -1102,6 +1115,7 @@ void Scene::build(const Real3D& r, int dump) {
     w.own_rp = &r;
     w.extras = extras.get();
     w.keep_hidden = extras && extras->keep_hidden();
+    w.past_white = extras && extras->light_past_white();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);

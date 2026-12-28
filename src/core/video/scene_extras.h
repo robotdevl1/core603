@@ -50,6 +50,9 @@ struct SceneExtras {
     // after begin: opaque polygons turned away from the eye kept too (Scene::hidden), for a whole live shadow:
     // without them a caster lacks what the eye cannot see of it (a roof seen from below; TECHNICAL 5k)
     virtual bool keep_hidden() const { return false; }
+    // the light of every Step 2.x memory drawn (the board's and a pack's) may pass 1, as
+    // Real3D::light_past_white lets one memory's (TECHNICAL 5 "A Step 2.x game's light past white")
+    virtual bool light_past_white() const { return false; }
 
     // a culling node of the frame's own memories (not a display list, not
     // below a node in culling RAM, not inside a substitute): walked as it is,

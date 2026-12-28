@@ -366,7 +366,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; st[1].module = wf ? wf : model ? mf : lf; st[1].pName = "main";
         if (model && !wf) st[1].pSpecializationInfo = &spec;
         VkVertexInputBindingDescription vb{0, sizeof(SceneVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription va[9] = {
+        VkVertexInputAttributeDescription va[10] = {
             {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, pos)},
             {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(SceneVertex, uv)},
             {2, 0, VK_FORMAT_R32_SFLOAT, offsetof(SceneVertex, shade)},
@@ -376,9 +376,10 @@ bool VkRenderer::create_pipelines(std::string& err) {
             {6, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, normal)},
             {7, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(SceneVertex, probe)},
             {8, 0, VK_FORMAT_R32_UINT, offsetof(SceneVertex, lights)},
+            {9, 0, VK_FORMAT_R32_SFLOAT, offsetof(SceneVertex, lod)},
         };
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        if (model) { vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = 9; vi.pVertexAttributeDescriptions = va; }
+        if (model) { vi.vertexBindingDescriptionCount = 1; vi.pVertexBindingDescriptions = &vb; vi.vertexAttributeDescriptionCount = 10; vi.pVertexAttributeDescriptions = va; }
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology = model ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};

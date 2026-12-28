@@ -14,6 +14,7 @@ layout(location = 5) in float i_depth;
 layout(location = 6) in vec3 i_normal;
 layout(location = 8) in vec3 i_vpos;      // view space (point lights)
 layout(location = 9) flat in uint i_lights;   // the point lights within reach of this polygon (bits)
+layout(location = 10) flat in float i_lod;   // the texture level's base (microtextures, TECHNICAL 5x)
 layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and ambient's scales (TECHNICAL 5d)
 // opt: x how far the picture goes towards grey (0..1: the pause menu's race under it;
 // the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
@@ -303,6 +304,16 @@ void main() {
                 }
             vec3 avg = sum.a > 0.0 ? sum.rgb / sum.a : t.rgb;
             t = vec4(avg, (i_flags & 8u) != 0u ? t.a : sum.a / asum);
+        }
+        // a microtexture (TECHNICAL 5x): nearer than the texture's own size, up to half of
+        // a 128 x 128 grain from the other sheet, repeated finer than the texture
+        if ((i_tex0 & (1u << 24)) != 0u && i_lod > 0.0) {
+            float nearer = log2(i_lod / (i_depth * i_depth));
+            if (nearer > 0.0) {
+                uint least = (i_tex0 >> 28) & 3u;
+                const float finer[4] = float[4](2.0, 4.0, 16.0, 256.0);
+                t = mix(t, micro(i_uv * finer[least], (i_tex0 >> 25) & 7u, page ^ 1u, fmt), min(nearer * 0.5 / float(1u << least), 0.5));
+            }
         }
         vec3 rgb = (i_flags & (1u << 26)) != 0u ? 1.0 - t.rgb : t.rgb;
         if ((i_flags & 16u) != 0u) rgb *= i_color.rgb;

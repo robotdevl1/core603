@@ -19,7 +19,8 @@ struct SceneVertex {
     float shade;       // light intensity 0..1
     uint32_t color;    // polygon colour RGB (bits 0-23: R low), alpha byte = translucency 0..255
     uint32_t tex0;     // texture: x/32 (0-5), y/32 (6-10), log2 w/32 (11-13), log2 h/32 (14-16), format (17-19), page (20-21: 2-3 = a graft's sheets);
-                       // 22 its paint and glass reflect (REFLECTS), 23 ground that may be wet (WET_GROUND)
+                       // 22 its paint and glass reflect (REFLECTS), 23 ground that may be wet (WET_GROUND),
+                       // 24 a microtexture up close (MICRO), 25-27 its number, 28-29 its least level
     uint32_t flags;    // bit 0 textured, 1 mirror U, 2 mirror V, 3 contour (alpha test), 4 colour modulation,
                        // 5 translucent, 6 texture alpha used,
                        // 7 of a caster of live shadows (takes none itself: Scene::shadow), 8-12 light modifier (fog taken, 16 = all),
@@ -33,6 +34,7 @@ struct SceneVertex {
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)
+    float lod = 0;         // with MICRO: the texture's level at distance w is log2(w * w / lod) (TECHNICAL 5x)
 };
 
 struct SceneViewport {
@@ -106,7 +108,7 @@ struct SceneMotion {
 // and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
 // eye space the full-width viewports below the HUD's share.
 constexpr uint32_t SHADOW_CASTER = 1u << 7;
-constexpr uint32_t REFLECTS = 1u << 22, WET_GROUND = 1u << 23;   // (in tex0)
+constexpr uint32_t REFLECTS = 1u << 22, WET_GROUND = 1u << 23, MICRO = 1u << 24;   // (in tex0)
 constexpr int SHADOW_FEET = 10;   // (model.frag's too)
 struct SceneShadow {
     int level = 0;           // 0 none, 1 on, 2 high (the map's size, the filter); kept from picture to picture

@@ -1009,11 +1009,15 @@ yet (stage 7).
   1.5 on (Supermodel, read only). Ours lifts the cap for Step 1.5 memories; for a
   Step 2.x game only if it sets `Real3D::light_past_white` (default off; carried
   by `refresh_from` to the scene thread's copy), because Daytona 2's look with the
-  cap was kept by the maintainer. `M3_SM_LIGHT=2` still turns it on for any game.
+  cap was kept by the maintainer (until 2026-12-28: below). `M3_SM_LIGHT=2` still turns it on for any game.
 - Found with Emergency Call Ambulance: the patient's picture has sun 1.0 and
   ambient 0.6, so skin is lit up to 1.6; capped, it was plain tan where
   Supermodel's is nearly white. Cab603 does not set it: its races as before
   (six ok, `scudplus` at its known 0.23%).
+
+- 2026-12-28: `SceneExtras::light_past_white` lifts the cap for every Step 2.x memory of a walk, a pack's too (a flag on
+  the live board alone would leave a grafted course capped). Cab603's Daytona 2 now uses it: its
+  road was half as bright as Supermodel's (Cab603 TECHNICAL "Daytona's light past white").
 
 ### A shrunk model's light (2026-12-23)
 - A node's matrix may shrink its model; its normals shrink with it, and the
@@ -2217,6 +2221,19 @@ synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows ru
   need the depth readable while the translucent polygons, which write it, are drawn. A game with hard-edged cards may want it: the wet road's pass 0 is the depth to give it.
 - **Sun shafts and lens glare**: the sun must be in the picture, or just off it. Daytona 2's lights and Scud's stand 60 to 70 degrees over the horizon
   (`M3_PRINT_VPL`; six courses' races), one of Daytona's at 30 in some attract views; the race's picture reaches about 22 over the view's axis. No sun is drawn either.
+
+### 5x. Microtextures (2026-12-28; `MICRO`, `SceneVertex::lod`, `texel.glsl` `micro`)
+
+- Polygon header word 2: bit 4 a microtexture on, bits 5-7 its number, bits 2-3 its least level. Up close, where a texel of the polygon's
+  own texture covers more than a pixel of the board's picture, the board mixes in a 128 x 128 grain. We ignored the bits, as MAME does
+  (its notes ask whether Model 3 uses them): Daytona 2's road and grass do (1052 of 32471 polygons at a BEGINNER start).
+- The rule, from Supermodel (read only; our own code): the eight grains lie in the top left 256 x 512 of the **other** sheet, two across (0, 1 down the
+  left, 2, 3 beside them, 4-7 below), in the polygon's own format, always repeated, 2 / 4 / 16 / 256 of their texels to one of the texture's by least level 0-3.
+- The level at distance w is log2(w * w / lod), lod = the plane's distance from the eye x the viewport's word 3 x the texel density in header
+  word 5's top 24 bits (10.14; 12.12 before Step 1.5). It does not depend on our resolution. Below 0 the grain comes in, half a share a level, halved by each
+  least level, at most one half.
+- Seen: the fine streaks in the road at speed, as Supermodel's; the road under the car 63 to 75 (grey, BEGINNER). Cost on the HD 620 at 1080p: none
+  measurable (28.4 and 27.8 ms). `M3_MICROTEXTURE=0`: off, byte for byte the pictures of before. Water (`water.frag`) does not take it.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

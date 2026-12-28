@@ -61,3 +61,18 @@ vec4 bilinear(vec2 uv, ivec2 base, ivec2 size, uint page, uint fmt) {
     vec4 t11 = fetch(base, size, ivec2(x1, y1), page, fmt);
     return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
 }
+
+// a microtexture's bilinear filter at uv (its texels): number n of the eight 128 x 128
+// ones in the sheet's top left corner (two across: 0, 1 down the left, 2, 3 beside them,
+// 4-7 the same below), always repeated
+vec4 micro(vec2 uv, uint n, uint page, uint fmt) {
+    ivec2 base = ivec2(int((n >> 1) & 1u), int((n & 1u) + ((n >> 2) & 1u) * 2u)) * 128;
+    vec2 st = uv - 0.5;
+    ivec2 a = ivec2(floor(st)) & 127, b = (a + 1) & 127;
+    vec2 f = st - floor(st);
+    vec4 t00 = decode(texelFetch(sheets, ivec3(base + a, int(page)), 0).r, fmt);
+    vec4 t10 = decode(texelFetch(sheets, ivec3(base + ivec2(b.x, a.y), int(page)), 0).r, fmt);
+    vec4 t01 = decode(texelFetch(sheets, ivec3(base + ivec2(a.x, b.y), int(page)), 0).r, fmt);
+    vec4 t11 = decode(texelFetch(sheets, ivec3(base + b, int(page)), 0).r, fmt);
+    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
