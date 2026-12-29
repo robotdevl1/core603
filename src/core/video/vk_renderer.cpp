@@ -112,9 +112,10 @@ bool VkRenderer::create_device(std::string& err) {
         p2.pNext = &dp;
         if (props.apiVersion >= VK_API_VERSION_1_2) {
             vkGetPhysicalDeviceProperties2(phys, &p2);
-            hud_whole = dp.driverID == VK_DRIVER_ID_AMD_PROPRIETARY || dp.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+            hud_over = dp.driverID == VK_DRIVER_ID_AMD_PROPRIETARY || dp.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
             driver_info = std::string(dp.driverName) + (dp.driverInfo[0] ? std::string(" ") + dp.driverInfo : "");
         }
+        if (const char* o = getenv("M3_HUD_OVER")) hud_over = atoi(o) != 0;   // debug: 1 on any driver, 0 on none
         if (driver_info.empty()) {
             char v[48];
             const uint32_t d = props.driverVersion;
@@ -359,6 +360,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)
     // wf: water.frag, while its pipelines are made; coverage false: no alpha to coverage (what is marked under the water)
     VkShaderModule wf = VK_NULL_HANDLE;
+    bool apart = false;   // hud_over's: the alpha is what is behind's share left (0 where opaque)
     bool small = false;   // the surroundings' pass (reflect.cpp): one sample, 8 bits a colour
     auto build = [&](bool model, bool blend, bool depth_write, VkPipeline& out, int ncol = 1, bool single = false, bool colour = true, bool coverage = true) {
         VkPipelineShaderStageCreateInfo st[2]{};
@@ -403,6 +405,11 @@ bool VkRenderer::create_pipelines(std::string& err) {
             cb.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cb.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             cb.alphaBlendOp = VK_BLEND_OP_ADD;
         }
+        if (apart) {
+            if (!blend) { cb.blendEnable = VK_TRUE; cb.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; cb.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO; cb.colorBlendOp = cb.alphaBlendOp = VK_BLEND_OP_ADD; }
+            cb.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            cb.dstAlphaBlendFactor = blend ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ZERO;
+        }
         // the glow blended as the colour is (its own alpha: model.frag): the
         // same state for both targets (no independentBlend needed)
         VkPipelineColorBlendAttachmentState cb2[2] = {cb, cb};
@@ -425,6 +432,11 @@ bool VkRenderer::create_pipelines(std::string& err) {
         return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
     bool ok = build(true, false, true, pipe_opaque) && build(true, true, false, pipe_alpha) && build(true, true, true, pipe_alpha_z) && build(false, true, false, pipe_layer);
+    if (hud_over && samples != VK_SAMPLE_COUNT_1_BIT) {
+        apart = true;
+        ok = ok && build(true, false, true, hud_apart.opaque) && build(true, true, false, hud_apart.alpha) && build(true, true, true, hud_apart.alpha_z);
+        apart = false;
+    }
     // bloom's (TECHNICAL 5d "Bloom"): pass A with the glow mask, pass B's HUD layer
     ok = ok && build(true, false, true, pipe_opaque_g, 2) && build(true, true, false, pipe_alpha_g, 2) && build(true, true, true, pipe_alpha_z_g, 2) &&
          build(false, true, false, pipe_layer_g, 2) && build(false, true, false, pipe_layer_1x, 1, true);
@@ -467,6 +479,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
     spec_data.depth_alpha = 0.98f;   // the solid pass (model.frag)
     spec_data.shadow = shadow_level;
     ok = ok && build(true, true, true, pipe_alpha_solid) && build(true, true, true, pipe_alpha_solid_g, 2);
+    if (hud_over && samples != VK_SAMPLE_COUNT_1_BIT) { apart = true; ok = ok && build(true, true, true, hud_apart.solid); apart = false; }
     build_plain(true);
     build_coat(true);
     if (reflect_made) {
@@ -671,7 +684,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want, bool hdr) const {
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_around, &pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
-                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_wet[0], &pipe_wet[1], &pipe_wet[2], &pipe_wet[3], &pipe_mblur[0], &pipe_mblur[1], &pipe_mblur[2], &pipe_mblur[3], &pipe_mblur[4], &pipe_shadow, &pipe_bloom_comp,
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_scale_over, &hud_apart.opaque, &hud_apart.alpha, &hud_apart.alpha_z, &hud_apart.solid, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_wet[0], &pipe_wet[1], &pipe_wet[2], &pipe_wet[3], &pipe_mblur[0], &pipe_mblur[1], &pipe_mblur[2], &pipe_mblur[3], &pipe_mblur[4], &pipe_shadow, &pipe_bloom_comp,
                           &plain[0].opaque, &plain[0].alpha, &plain[0].alpha_z, &plain[0].solid, &plain[0].under,
                           &plain[1].opaque, &plain[1].alpha, &plain[1].alpha_z, &plain[1].solid, &plain[1].under,
                           &coat[0].opaque, &coat[0].alpha, &coat[0].alpha_z, &coat[0].solid,
@@ -1213,6 +1226,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                      p_alpha_z = mask_on ? pipe_alpha_z_g : pipe_alpha_z, p_alpha_depth = mask_on ? pipe_alpha_depth_g : pipe_alpha_depth,
                      p_alpha_depth0 = mask_on ? pipe_alpha_depth0_g : pipe_alpha_depth0,
                      p_alpha_solid = mask_on ? pipe_alpha_solid_g : pipe_alpha_solid;
+    bool hud_alone = false;   // the HUD's 3D over nothing (hud_over): p_opaque and the others are hud_apart's
     VkPipeline p_layer = mask_on ? pipe_layer_g : pipe_layer;   // (pass B's after the chain)
     // the glow's thresholds (model.frag): self-lit colour's luma, lit light beyond white
     static const bool glow_env = getenv("M3_BLOOM_SELF") != nullptr;   // (over the game's own, SceneViewport::glow_self)
@@ -1591,16 +1605,17 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
         // the pipeline with the shadows' code, or its twin without (none made: a game without them)
         static const bool all_shaded = getenv("M3_SHADOW_ALL") != nullptr;   // debug: as before 2026-12-23
         auto pick = [&](VkPipeline with, VkPipeline without, bool takes) { return takes || all_shaded || !without ? with : without; };
-        const PlainPipes& pl = plain[glows ? 1 : 0];
+        static const PlainPipes none;
+        const PlainPipes& pl = hud_alone ? none : plain[glows ? 1 : 0];   // (none: p_opaque and the others as they are)
         const PlainPipes& ct = coat[glows ? 1 : 0];
-        auto pick_alpha = [&](VkPipeline with, VkPipeline without, VkPipeline coat_pipe) { return coated[vi] & 2 ? coat_pipe : pick(with, without, alpha_shaded[vi] > 0); };
+        auto pick_alpha = [&](VkPipeline with, VkPipeline without, VkPipeline coat_pipe) { return !hud_alone && (coated[vi] & 2) ? coat_pipe : pick(with, without, alpha_shaded[vi] > 0); };
         if (alpha_shaded[vi] < 0 && pass > 0) alpha_shaded[vi] = shaded && takes_shadow(sun_map, scene.alpha, v.first_alpha, v.alpha_count);   // (once for all its passes)
         if (pass == 0) {
             const bool under = water && (scene.opaque[v.first_opaque].flags & WATER_UNDER);
             auto bind = [&](bool takes) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, under ? pick(glows ? pipe_under_g : pipe_under, pl.under, takes) : pick(p_opaque, pl.opaque, takes));
             };
-            const bool coats = !under && (coated[vi] & 1);
+            const bool coats = !under && !hud_alone && (coated[vi] & 1);
             if ((shaded && pl.opaque) || coats) {   // model by model, in the buffer's order
                 model_runs(scene, shaded ? &sun_map : nullptr, uint32_t(vi));
                 for (const ModelRun& run : runs) {
@@ -1743,15 +1758,6 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             }
             lots.push_back(std::move(l));
         }
-        // AMD's own driver: one pass over the whole picture, as the 3D's own is
-        // (Cab603 issue #8, a Ryzen 5700G on Windows: the boxes came out as noise in
-        // blocks of 8x8 pixels; a guess at the driver's part, not reproduced here)
-        static const int whole_env = getenv("M3_HUD_WHOLE") ? atoi(getenv("M3_HUD_WHOLE")) : -1;   // debug: 1 always, 0 never
-        if (!lots.empty() && (whole_env >= 0 ? whole_env > 0 : hud_whole)) {
-            Lot all{0, 0, settings.width, settings.height, std::vector<uint8_t>(scene.viewports.size(), 0)};
-            for (const Lot& l : lots) for (size_t k = 0; k < l.in.size(); k++) all.in[k] |= l.in[k];
-            lots.assign(1, std::move(all));
-        }
         static const bool print_lots = getenv("M3_PRINT_HUD_LOTS") != nullptr;   // debug
         if (print_lots) for (const Lot& l : lots) fprintf(stderr, "HUD 3D: %d,%d %dx%d, %d viewports\n", l.x0, l.y0, l.x1 - l.x0, l.y1 - l.y0, int(std::count(l.in.begin(), l.in.end(), uint8_t(1))));
         if (!lots.empty()) {
@@ -1763,6 +1769,21 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             barrier(cmd, color.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
             barrier(cmd, hud_depth.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, Z, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, Z, ZRW);
             if (ms) barrier(cmd, hud_ms.img, VK_IMAGE_LAYOUT_UNDEFINED, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, AW);
+            // AMD's own driver (Cab603 issue #8): copying the picture into the multisampled pass came out as
+            // noise, so there the pieces are drawn over nothing and laid on the picture after (TECHNICAL 5i)
+            const bool apart = ms && hud_1x.img;
+            std::vector<VkRect2D> laid;
+            if (apart) {
+                Lot all{0, 0, settings.width, settings.height, std::vector<uint8_t>(scene.viewports.size(), 0)};
+                for (const Lot& l : lots) {
+                    laid.push_back({{l.x0, l.y0}, {uint32_t(l.x1 - l.x0), uint32_t(l.y1 - l.y0)}});
+                    for (size_t k = 0; k < l.in.size(); k++) all.in[k] |= l.in[k];
+                }
+                lots.assign(1, std::move(all));
+                barrier(cmd, hud_1x.img, VK_IMAGE_LAYOUT_UNDEFINED, COL, VK_IMAGE_ASPECT_COLOR_BIT, FRAG, 0, ATT, AW);
+                p_opaque = hud_apart.opaque; p_alpha = hud_apart.alpha; p_alpha_z = hud_apart.alpha_z; p_alpha_solid = hud_apart.solid;
+                hud_alone = true;
+            }
             for (const Lot& l : lots) {
                 VkRenderingAttachmentInfo ha = oa, hz{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
                 ha.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -1770,6 +1791,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                     ha.imageView = hud_ms.view;
                     ha.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; ha.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
                     ha.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT; ha.resolveImageView = color.view; ha.resolveImageLayout = COL;
+                    if (apart) { ha.resolveImageView = hud_1x.view; ha.clearValue.color = {{0, 0, 0, 1}}; }
                 }
                 hz.imageView = hud_depth.view; hz.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
                 hz.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; hz.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -1780,7 +1802,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
                 begin_rendering(cmd, rh);
                 vkCmdSetViewport(cmd, 0, 1, &full);
                 vkCmdSetScissor(cmd, 0, 1, &full_sc);
-                if (ms) draw_under(true);
+                if (ms && !apart) draw_under(true);
                 last_pri = -1;
                 draw_viewports(hud_from, scene.viewports.size(), &l.in);
                 end_rendering(cmd);
@@ -1789,7 +1811,17 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             full_sc = whole;
             barrier(cmd, color.img, COL, COL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, ATT, ARW);
             oa.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            if (apart) barrier(cmd, hud_1x.img, COL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, ATT, AW, FRAG, VK_ACCESS_SHADER_READ_BIT);
             begin_rendering(cmd, ro);
+            if (apart) {
+                hud_alone = false;
+                vkCmdSetViewport(cmd, 0, 1, &full);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_scale_over);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout, 0, 1, &scale_set[2], 0, nullptr);
+                struct { float texel[2]; float strength; uint32_t mode; } opc{{0, 0}, 0, 3};
+                vkCmdPushConstants(cmd, bloom_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof opc, &opc);
+                for (const VkRect2D& r : laid) { vkCmdSetScissor(cmd, 0, 1, &r); vkCmdDraw(cmd, 3, 1, 0, 0); }
+            }
         }
         p_layer = pipe_layer_1x;
     } else {

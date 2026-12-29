@@ -152,7 +152,7 @@ void VkRenderer::end_rendering(VkCommandBuffer cb) {
 
 // the format of one of our attachment views (they are few: looked up by view)
 VkFormat VkRenderer::view_format(VkImageView v) const {
-    if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == blurred.view || v == hud_ms.view) return color_fmt();
+    if (v == color.view || v == color_ms.view || v == bg_img.view || v == color_3d.view || v == blurred.view || v == hud_ms.view || v == hud_1x.view) return color_fmt();
     if (v == glow.view || v == glow_ms.view) return glow_fmt();
     if (v == around.view) return AROUND_FMT;
     if (v == ao_img[0].view || v == wet_img[0].view) return AO_DIST_FMT;

@@ -1642,12 +1642,16 @@ default, draws exactly as before (none of this exists then). "Resolution"
   its own box: the enlarged picture again, multisampled, then the polygons.
   `M3_PRINT_HUD_LOTS=1` prints them. Judged by the viewport's size alone, the
   map stayed in the world's pass and was jagged at 50%.
-- **On AMD's own driver** (`VK_DRIVER_ID_AMD_PROPRIETARY`, `_OPEN_SOURCE`) all lots are one pass over the whole picture
-  (`hud_whole`, 2026-12-28; `M3_HUD_WHOLE=1` / `0` anywhere). Cab603 issue #8, a Ryzen 5700G on Windows, motion blur on: the HUD's 3D came out
-  as noise in blocks of 8x8 pixels, only inside the lots' boxes. **The cause is a guess**: the driver's colour compression where a multisampled
-  picture is cleared and averaged over a part of itself; the 3D's own pass, always whole, is right there. Not reproduced: right on
-  the HD 620 (both Vulkan paths) and in llvmpipe, the validation layer with its synchronisation checks silent. One pass or many: the same
-  pixels, about 0.5 ms more on the HD 620 (1920x1080, 4x MSAA, "3D to full size" 2.3-2.8 to 2.9-3.2). The HUD targets' UNDEFINED barriers now name the picture before's writes too (they named none).
+- **On AMD's own driver** (`VK_DRIVER_ID_AMD_PROPRIETARY`, `_OPEN_SOURCE`), with anti-aliasing, the HUD's 3D is drawn apart
+  (`hud_over`, 2026-12-29; `M3_HUD_OVER=1` / `0` on any driver): over nothing into `hud_ms`, averaged into `hud_1x`, then laid on the
+  picture in the one-sample pass (`scale.frag` mode 3, `pipe_scale_over`), box by box. The target's alpha is the share of what is behind
+  that still shows: cleared to 1, 0 where an opaque polygon is, times 1 - a under a translucent one (the `hud_apart` pipelines). What is
+  behind is one colour a pixel, so the result is the same: 1 level of 255 at most (PE's selects and race, blur on and 3D at 67%, 4x);
+  the Vulkan 1.1 path equal to the byte; no new kind of validation message.
+  Why: Cab603 issue #8, a Ryzen 5700G on Windows (driver 25.8.1), motion blur on: noise in blocks of 8x8 pixels in the lots' boxes. A trial of
+  2026-12-28, one pass over the whole picture (`hud_whole`, gone), spread the noise over the whole picture. The reporter: clean with anti-aliasing off, and
+  with blur off and the 3D at 67%. So the fault goes with copying the blurred picture (same size, mode 2) into the multisampled pass; **which part
+  of that the driver gets wrong is not known**, and it was never reproduced here (HD 620, llvmpipe). Drawn apart, that copy is not made. Not yet tried on such a PC.
 - **The layer above and the menus** last, at the output's size, one sample.
 - With no polygon below the HUD (a screen of tiles) the layer below is drawn
   straight at the output's size. With some, it has the 3D's resolution.

@@ -352,11 +352,14 @@ private:
     void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
     Image color_3d;
     const Image& picture_3d() const { return mblur_level ? blurred : scaled() ? color_3d : color; }   // what bloom and the scale read
-    bool hud_whole = false;        // AMD's own driver: the HUD's 3D in one pass over the whole picture (Cab603 issue #8; M3_HUD_WHOLE)
+    // AMD's own driver, with anti-aliasing: the HUD's 3D drawn apart over nothing, then laid on the picture; copying the
+    // picture into the multisampled pass came out as noise there (Cab603 issue #8; TECHNICAL 5i; M3_HUD_OVER)
+    bool hud_over = false;
+    Image hud_1x;                  // hud_over: hud_ms averaged (alpha: the share of the picture that shows)
     Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
     VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
-    VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
-    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
+    VkDescriptorSet scale_set[3] = {};                          // 1: with bloom's glow; 2: hud_1x
+    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE, pipe_scale_over = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
     bool create_scale_pipelines(std::string& err);
     void create_scale_targets();
     void destroy_scale_targets();
@@ -443,6 +446,7 @@ private:
     // the same with the reflections' code (and the shadows'), for the viewports and models marked: it is slower for
     // every pixel, reflecting or not; made with reflect_made only (TECHNICAL 5s)
     PlainPipes coat[2];
+    PlainPipes hud_apart;         // hud_over: over nothing, alpha the share of what is behind that still shows
     struct ModelRun { uint32_t first, count; bool takes, reflects; };
     std::vector<ModelRun> runs;   // model_runs's: a viewport's opaque vertices as uploaded
     static bool takes_shadow(const ShadowView& m, const std::vector<SceneVertex>& vs, uint32_t first, uint32_t count);
