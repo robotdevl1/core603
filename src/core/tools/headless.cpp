@@ -767,6 +767,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (gpu_shots && board->frame_3d_ready) {
             std::swap(prev_scene, scene);
             if (getenv("M3_SECTIONS")) m3::scene_sections((long long)board->frame >= sections_from ? &sections : nullptr);
+            scene.blurred = gpu.motion_blur();
             hg->scene(*board, scene);   // the game's additions to the walk (race_extras.h)
             scene.build(board->real3d);
             board->frame_3d_ready = false;

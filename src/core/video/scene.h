@@ -93,6 +93,7 @@ struct SceneInstance {
     bool caster = false;    // drawn into the live shadows' map (Scene::shadow)
     bool reflects = false;  // its paint and glass reflect the surroundings (Scene::reflections)
     bool dry = false;       // no part of it is ground (a car): Scene::mark_wet
+    bool followed = false;  // what the eye follows (the player's car): never smeared by motion blur (Scene::blurred)
 };
 
 // Motion blur (TECHNICAL 5t): where things were a board's picture before
@@ -101,7 +102,7 @@ struct SceneMotion {
     bool on = false;           // known: no camera cut
     float camera[4][3] = {};   // still scenery's
     struct Mover { uint32_t instance; float back[4][3]; };
-    std::vector<Mover> movers; // what moves otherwise: cars, the player's too
+    std::vector<Mover> movers; // what moves otherwise: cars; what the eye follows stands still
 };
 
 // Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)
@@ -231,6 +232,9 @@ struct Scene {
     // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): off unless a game
     // asks for them (SceneExtras::built) and marks its cars, whatever its shadows
     bool reflections = false;
+    // motion blur is on (the shells set it before a walk): a game then marks what
+    // the eye follows in SceneExtras::built (SceneInstance::followed; TECHNICAL 5t)
+    bool blurred = false;
     struct Sky { float level[3] = {0.75f, 0.85f, 1.0f}, up[3] = {0.12f, 0.3f, 0.85f}; };
     Sky reflect_sky;   // what they show over the picture's top edge: level with the eye, straight up (a clear day's, unless the game says)
     void mark_reflects(SceneInstance& in);   // (after the walk)

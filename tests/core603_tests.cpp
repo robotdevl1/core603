@@ -669,6 +669,12 @@ static void test_smooth_between() {
     bool car = false;
     for (const auto& m : out.motion.movers) { CHECK(m.instance >= 6); if (m.instance == 6) { car = true; CHECK(std::fabs(m.back[3][2] + 1) < 1e-3f); } }
     CHECK(car);
+    m3::Scene mine = b;   // the car the eye follows: stands still, whatever it does
+    mine.instances[6].followed = true;
+    CHECK(m3::scene_between(a, mine, 1.0f, out, true));
+    car = false;
+    for (const auto& m : out.motion.movers) if (m.instance == 6) { CHECK(!car); car = true; CHECK(m.back[3][2] == 0 && m.back[0][0] == 1 && m.back[1][0] == 0); }
+    CHECK(car);
 }
 
 // a car that sweeps close past the eye (TECHNICAL 5b): its wheel jumps by the
@@ -700,6 +706,34 @@ static void test_smooth_near() {
     CHECK(std::fabs(out.opaque[9].pos[2] + 1.95f) < 1e-3f);
     CHECK(m3::scene_between(a, other, 0.5f, out));   // not where the body says: another thing, left where it is
     CHECK(std::fabs(out.opaque[9].pos[2] + 0.4f) < 1e-3f);
+}
+
+// a burnout: most of the car's viewport is smoke and tyres that jump, its body
+// parts agree with the road's camera: no cut (TECHNICAL 5b)
+static void test_smooth_burnout() {
+    auto scene = [](float road, float puffs) {
+        m3::Scene s;
+        s.viewports.resize(2);
+        auto add = [&](uint64_t key, uint32_t vp, float x, float z) {
+            m3::SceneInstance in{};
+            in.key = key;
+            in.viewport = vp;
+            const float m[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, 0, z}};
+            std::memcpy(in.m, m, sizeof m);
+            in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 1;
+            m3::SceneVertex v{};
+            std::memcpy(v.pos, m[3], sizeof v.pos);
+            s.opaque.push_back(v);
+            s.instances.push_back(in);
+        };
+        for (int i = 0; i < 12; i++) add(100 + uint64_t(i), 0, float(i * 9), -100 + road);
+        for (int i = 0; i < 5; i++) add(200 + uint64_t(i), 1, float(i) * 0.2f, -4 + road * 0.1f);   // the body
+        for (int i = 0; i < 9; i++) add(300 + uint64_t(i), 1, float(i * 40) + puffs, -60);           // the smoke
+        return s;
+    };
+    m3::Scene out;
+    CHECK(m3::scene_between(scene(0, 0), scene(1, 300), 0.5f, out));
+    CHECK(std::fabs(out.opaque[12].pos[2] + 3.95f) < 1e-3f);   // between, not as the newer frame (-3.9)
 }
 
 // --pipe's ranges and command (tools/picture_pipe.h)
@@ -777,7 +811,7 @@ int main(int argc, char** argv) {
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},
         {"tile_layers", test_tile_layers},
-        {"smooth_between", test_smooth_between}, {"smooth near", test_smooth_near},
+        {"smooth_between", test_smooth_between}, {"smooth near", test_smooth_near}, {"smooth burnout", test_smooth_burnout},
         {"wet_ground", test_wet_ground}, {"spot_way", test_spot_way},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},

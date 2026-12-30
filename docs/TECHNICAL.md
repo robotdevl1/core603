@@ -1290,6 +1290,15 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
 - Cure: a viewport whose pairs fit the main camera's motion (`borrowed`) was not cut (`was_cut` in `scene_between`).
   Seen at `M3_SMOOTH_T=0.01`: the two rivals ahead now stand where the frame before had them; 4006 was right before and after.
 
+#### Smoothing: a burnout taken for a cut
+
+- (2026-12-30, the maintainer's report on the SER8: with motion blur on, the player's car smears as its tyres burn or it hits a wall) The player's
+  viewport has its own steady motion (its body's parts agree), so it never borrowed the camera's, and the rule above did not cover it. With smoke
+  and sparks 22-26 of its 37-41 matched models jump: a cut, by the count. The car was then drawn as the newer frame, and motion blur, which leaves out
+  a cut viewport's movers, gave it the road's motion.
+- Cure: every viewport of the first priority is asked whether half its pairs fit the main camera's motion (`steady`), and one that does was not cut.
+  `M3_SMOOTH_NO_STEADY=1`: as before. A test: "smooth burnout". Seen on a grafted Scud course (`--scud-course 2`, `M3_DRIVE_OFFSET=-7`, 3860-3900).
+
 #### Smoothing: a car close past the eye
 
 - (2026-12-26, the maintainer's report: the Porsche's wheels in front of its body in Scud's SUPER BEGINNER attract, on the SER8) A pair whose
@@ -2180,6 +2189,9 @@ motion, High (2) a whole one. A program asks `VkRenderer::motion_blur()` and the
 - **A car's windows** write no depth and smeared as the road seen through them: a mover's translucent polygons are uploaded once more
   as one run and drawn in pass 1 too, only for models that have solid parts (not smoke, not flat shadows).
 - **A car keeping up with the eye stays sharp**: its bounce is a few pixels a picture, so a mover's blur comes in only from a fraction of the longest smear.
+- **The car the eye follows is always sharp** (2026-12-30): a wall hit or a spin jolts it past that fraction, and it smeared. A game marks its
+  instances `SceneInstance::followed` in its scene hooks while `Scene::blurred` says the blur is on (the shells set it before the walk); such an instance is
+  a mover that stands still on the screen. Rivals and scenery smear as before.
 - **A wheel's turning** is not blurred (how far it turned in a frame is not known): it goes with its car.
 - Switches: `M3_MBLUR_SHUTTER=F` the part of a picture's time, `M3_MBLUR_SHOW=1` the ways as colours (grey: still).
 
@@ -2223,6 +2235,19 @@ synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows ru
 - Self-lit polygons take none, as with every point light: Scud's night road is painted at its full light, so lamps cannot show on it.
 
 **Cost**: only polygons in reach pay. A Scud MEDIUM frame in the dark hall (3480), HD 620, 1920x1080, 4x MSAA, five cars' lamps besides the torches: the GPU 36.5 to 42.1 ms.
+
+**The dearest place, by setting** (2026-12-30; the maintainer's SER8 fell to about 50 a second there with everything at its highest). The same frame, HD 620, 1920x1080 wide,
+reflections and live shadows High; the GPU's ms, single runs that differ by up to 10 ms in the opaque pass from heat (without the wet road measured 109.1, over the 105.4 with it):
+
+| | whole | opaque | ambient occlusion and wet road |
+|---|---|---|---|
+| Quality Highest (8x MSAA, Sharp, AO High), wet road, headlights | 105.4 | 69.0 | 26.4 |
+| the same without the headlights | 100.4 | 63.1 | 27.0 |
+| without either | 100.3 | 65.7 | 23.3 |
+| with both and motion blur High | 125.5 | 74.5 | 28.2 |
+| Quality High (4x MSAA, Smooth, AO Medium), wet road, headlights | 77.8 | 52.9 | 15.3 |
+
+So the two effects are about 5% of it; the Quality level and motion blur are what to turn down. Not optimised.
 
 ### 5w. Soft smoke and sun shafts: looked at, not built (2026-12-26)
 

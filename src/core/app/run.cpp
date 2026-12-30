@@ -286,6 +286,7 @@ int run(GameModule& module, int argc, char** argv) {
     auto screen_hdr = [&] { return hdr_test || window.screen_hdr(); };
     int ow = pw, oh = ph;
     bool out_menu = true;   // the output at the window's size for a menu
+    std::atomic<bool> blurred{false};   // motion blur is on (Scene::blurred): set here, read where the board's scenes are walked
     auto set_output = [&](int w, int h) {
         m3::RenderSettings rs;
         ow = w; oh = h;
@@ -303,6 +304,7 @@ int run(GameModule& module, int argc, char** argv) {
         rs.bloom = settings.bloom;
         rs.ao = settings.ao;
         rs.motion_blur = settings.motion_blur;
+        blurred = settings.motion_blur > 0;
         rs.hdr = settings.hdr && screen_hdr(); rs.hdr_white = settings.hdr_white;
         rs.crt = settings.crt; rs.crt_count = settings.crt_lines; rs.crt_gaps = settings.crt_gaps; rs.crt_curve = settings.crt_curve;
         rs.scale_3d = float(settings.scale_3d) / 100.0f;
@@ -887,6 +889,7 @@ int run(GameModule& module, int argc, char** argv) {
             game_time += frame_s;
             if (board.frame_3d_ready) {
                 auto sc = free_scene();
+                sc->blurred = blurred;
                 module.scene(board, *sc);
                 copy_bytes += scenes.submit(std::move(sc), board.real3d, current);
                 board.frame_3d_ready = false;

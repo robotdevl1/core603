@@ -1600,6 +1600,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     const float MOVER = 4.0f * cur.unit;   // metres in a frame: a car at 310 km/h 1.5
     thread_local std::vector<uint8_t> borrowed;
     borrowed.assign(cur.viewports.size(), 0);
+    thread_local std::vector<uint8_t> steady;   // by its pairs, seen by the same eye as the fullest: no cut of its own
+    steady.assign(cur.viewports.size(), 0);
     auto moved = [&](const SceneInstance& c, const SceneInstance& p, int32_t by) {
         float k[4][3], pred[4][3];
         std::memcpy(k, back[size_t(by)].data(), sizeof k);
@@ -1611,17 +1613,21 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     for (size_t v = 0; v < cur.viewports.size() && !no_borrow; v++)
         if (vp_back[v] >= 0 && cur.viewports[v].priority == 0 && vp_list[v].size() > fullest) { fullest = vp_list[v].size(); camera = vp_back[v]; }
     for (size_t v = 0; v < cur.viewports.size() && camera >= 0; v++) {
-        if (vp_back[v] >= 0 || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
+        if (v == cur.instances[size_t(camera)].viewport || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
         size_t fits = 0;
         for (uint32_t i : vp_list[v]) fits += moved(cur.instances[i], prev.instances[size_t(match[i])], camera) < MOVER;
         if (fits * 2 < vp_list[v].size()) continue;
-        borrowed[v] = 1;
+        steady[v] = 1;
+        borrowed[v] = vp_back[v] < 0;
     }
     // most of a viewport's models jumping is a camera cut, but a spinning wheel
     // counts as a jump, and the rivals' viewport is mostly wheels: one that fits
     // the camera's motion was not cut (else, now and then, the rivals were drawn
     // unsmoothed for a frame; TECHNICAL 5b "Smoothing: the rivals' wheels taken for a cut")
-    auto was_cut = [&](uint32_t v) { return !borrowed[v] && vp_jumped[v] * 2 > vp_matched[v]; };
+    // The player's car too: its parts agree with each other, and with its tyres burning most of its
+    // viewport is puffs of smoke and tyres that jump (TECHNICAL 5b "Smoothing: a burnout taken for a cut")
+    static const bool no_steady = getenv("M3_SMOOTH_NO_STEADY") != nullptr;   // debug: as before
+    auto was_cut = [&](uint32_t v) { return !(no_steady ? borrowed[v] : steady[v]) && vp_jumped[v] * 2 > vp_matched[v]; };
     // a thing whose model (and node) is another each picture, such as an
     // animated head or a walker: its key has no pair, and the camera's motion
     // left a boy's head behind the car he sits in. Paired with one of those
@@ -1805,6 +1811,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
         const SceneInstance& c = cur.instances[i];
         if (c.viewport >= cur.viewports.size()) continue;
         if (was_cut(c.viewport) || hold[i]) continue;   // the camera cut: as cur
+        // what the eye follows stays sharp however it turns or is thrown about (a spin, a wall), and new parts of it too
+        if (out.motion.on && c.followed && c.opaque_count) out.motion.movers.push_back({uint32_t(i), {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}}});
         float pm[4][3];
         if (match[i] >= 0) std::memcpy(pm, prev.instances[size_t(match[i])].m, sizeof pm);
         else if (vp_back[c.viewport] >= 0 && !no_place) {   // new or jumped (debug: M3_SMOOTH_NO_PLACE draws them as cur): where the camera's motion puts it
@@ -1818,7 +1826,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
             affine_mul(c.m, k, pm);
             placed++;
         } else continue;
-        if (out.motion.on) note_mover(uint32_t(i), pm);
+        if (out.motion.on && !c.followed) note_mover(uint32_t(i), pm);
         float mt[4][3], d[4][3];
         for (int a = 0; a < 4; a++)
             for (int b = 0; b < 3; b++) mt[a][b] = (a < 3 && spin[i]) ? c.m[a][b] : pm[a][b] + (c.m[a][b] - pm[a][b]) * t;
@@ -1841,7 +1849,11 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
         move(out.alpha, c.first_alpha, c.alpha_count);
         if (c.caster) move(out.hidden, c.first_hidden, c.hidden_count);
     }
-    if (print_smooth && blur) fprintf(stderr, "smooth: motion %s, %zu movers\n", out.motion.on ? "known" : "not known", out.motion.movers.size());
+    if (print_smooth && blur) {
+        size_t f = 0;
+        for (const SceneInstance& c : cur.instances) f += c.followed;
+        fprintf(stderr, "smooth: motion %s, %zu movers, %zu instances followed\n", out.motion.on ? "known" : "not known", out.motion.movers.size(), f);
+    }
     if (print_smooth)   // debug
         fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - between_t0).count());
