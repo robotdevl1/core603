@@ -77,6 +77,18 @@ void Settings::first_engine_volume(bool half) {
     engine_volume = sfx_volume / 2;
 }
 
+void Settings::reset(bool engine, bool engine_half, bool voices) {
+    Settings d;
+    if (game_bloom) d.bloom_by_default();
+    if (engine) d.first_engine_volume(engine_half);
+    if (voices) d.first_voice_volume();
+    // not on the page: kept
+    d.dead_zone = dead_zone; d.wheel_dead_zone = wheel_dead_zone; d.wheel_range = wheel_range;
+    d.force_strength = force_strength; d.pad_rumble = pad_rumble; d.force_reverse = force_reverse;
+    d.steer_speed = steer_speed; d.gpu_driver = gpu_driver; d.bind = bind; d.game_set = game_set;
+    *this = d;
+}
+
 const Settings::Quality Settings::QUALITIES[QUALITY_COUNT] = {
     // name, lighting, textures, MSAA, lines, bloom, AO
     {"Lowest", 0, 0, 1, 540, false, 0},

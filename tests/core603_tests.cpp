@@ -409,6 +409,14 @@ static void test_settings() {
     CHECK(!b.fullscreen); CHECK(!b.widescreen); CHECK(b.show_fps);
     CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK_EQ(b.motion_blur, 2); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
     CHECK(!b.smooth); CHECK(b.bloom);
+    {   // Reset to defaults: the page's rows as a new player's, the rest kept
+        ui::Settings c = b, n;
+        n.first_engine_volume(); n.first_voice_volume();
+        c.reset(true, true, true);
+        CHECK(c.fullscreen); CHECK(c.quality_is(2)); CHECK_EQ(c.motion_blur, 0); CHECK_EQ(c.crt, 0); CHECK_EQ(c.scale_3d, 100); CHECK_EQ(c.menu_colour, 2);
+        CHECK_EQ(c.volume, n.volume); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); CHECK_EQ(c.voice_volume, 50);
+        CHECK_EQ(c.dead_zone, 7); CHECK_EQ(c.wheel_range, 60); CHECK_EQ(c.force_strength, 25); CHECK(c.game_set == "someset"); CHECK(c.bind[ui::STEER_LEFT].key == "Right Shift");
+    }
     // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
     { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
     {   // a game that asks for bloom: on, still Medium; each level itself alone; a saved "off" kept

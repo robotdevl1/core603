@@ -92,6 +92,8 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Voices", "", SLIDER, VOICE_VOLUME},
         {"Engine", "", SLIDER, ENGINE_VOLUME},
         {"", "", SLOT, NONE, int(GameRows::Slot::Sound)},     // the game's
+        {"", "", SECTION, NONE},
+        {"Reset to defaults", "Everything on this page back to how it came. Your controls, game options, records and ROMs stay.", BUTTON, RESET_SETTINGS},
         {"Back", "Settings are saved as you change them.", BUTTON, BACK},
     };
     static const std::vector<Item> arcade_items = {{"", "", SLOT, NONE, int(GameRows::Slot::Arcade)}};   // the game's page
@@ -591,7 +593,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         const GameChoice& to = ch[size_t((at + dir + n) % n)];
         if (to.ask) {   // (Cab603: Scud's courses made first) the pop-up asks
             ask_choice = to;
-            ask_quit = false;
+            ask_quit = ask_reset = false;
             ask_on = true;
             ask_sel = 0;
             ask_t = 0;
@@ -610,6 +612,13 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         capture_t = 0;
         return Request::None;
     case RESET_BINDS: settings->bind = Bindings(); return Request::ControlsChanged;
+    case RESET_SETTINGS:
+        ask_reset = ask_on = true;
+        ask_quit = false;
+        ask_sel = 1;   // on Cancel, as Quit?
+        ask_t = 0;
+        ask_hits.clear();
+        return Request::None;
     case BACK: back(); return Request::None;
     case QUALITY: step_quality(choice_dir(dir, mx)); return Request::SettingsChanged;
     case FULLSCREEN: settings->fullscreen = !settings->fullscreen; return Request::SettingsChanged;
@@ -757,6 +766,7 @@ Request FrontEnd::update_menus(float dt, const Input& in) {
         // Back (Esc, B, the phone's back): asks before it quits; anything else opens the menu
         if (std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end()) {
             ask_quit = ask_on = true;
+            ask_reset = false;
             ask_sel = 1;   // on Cancel: a press too many does not quit
             ask_t = 0;
             ask_hits.clear();
@@ -920,6 +930,7 @@ void FrontEnd::rebuild_live() {
 }
 AskText FrontEnd::ask_words() const {
     if (ask_quit) return {"Quit?", {}};
+    if (ask_reset) return {"Reset settings?", {"Everything on the Settings page goes back to how it came.", "Your controls, game options, records and ROMs stay."}};
     return rows ? rows->ask_text(ask_choice) : AskText{};
 }
 
@@ -933,6 +944,13 @@ Request FrontEnd::update_ask(const Input& in) {
             ask_quit = false;
             if (k == 0) start_out(Request::Quit, OUT_QUIT, true);
             return Request::None;
+        }
+        if (ask_reset) {
+            ask_reset = false;
+            if (k != 0) return Request::None;
+            settings->reset(!program.engine_help.empty(), program.engine_half, !program.voice_help.empty());
+            if (rows) rows->reset_settings();
+            return Request::SettingsChanged;
         }
         if (k != 0) return Request::None;   // Cancel: the Game stays as it was
         const Request r = rows ? rows->ask_accept(ask_choice) : Request::None;

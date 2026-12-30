@@ -2054,6 +2054,9 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   its first rows before.
 - **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
   (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
+- **Reset to defaults** (2026-12-30, the maintainer's wish), the last row of Settings: a pop-up asks (on Cancel, as Quit?), then `Settings::reset` gives the
+  page's rows the values of a new player (the first-start sound levels and a game's bloom with them) and `GameRows::reset_settings` the game's own. Kept: the Controls page (its
+  own reset is there), the graphics driver, the game played, and whatever the game keeps off this page. It may switch to fullscreen, the default. A test: "settings".
 
 ### 5p. The CRT look (2026-12-23; `video/crt.cpp`, `shaders/crt.frag`, Settings > CRT look)
 

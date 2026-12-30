@@ -68,6 +68,9 @@ struct Settings {
     void first_engine_volume(bool half = true);
     int voice_volume = -1;     // 0..100: the voices, where the game marks them (BoardHooks::voice_samples; 50, the middle: its gain, 100 twice that); -1: not chosen yet
     void first_voice_volume() { if (voice_volume < 0) voice_volume = sfx_volume / 2; }   // the middle where the effects are at 100; after first_engine_volume
+    // the Settings page's rows as a new player has them; the Controls page's, the graphics
+    // driver and the game played stay. engine, voices: the game has that slider (the first-start levels)
+    void reset(bool engine, bool engine_half, bool voices);
     int max_aspect = 0;        // widescreen at most: 0 the whole screen, 1 16:9, 2 21:9
     static float aspect_of(int m) { return m == 1 ? 16.0f / 9.0f : m == 2 ? 21.0f / 9.0f : 0.0f; }
     int menu_colour = 2;       // 0 yellow, 1 blue, 2 red (the default)

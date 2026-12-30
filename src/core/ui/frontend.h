@@ -144,6 +144,7 @@ public:
     // rows set to a level, whether they stand at it; kept (a player's Custom) and put back
     virtual void set_quality(int level) { (void)level; }
     virtual bool quality_is(int level) const { (void)level; return true; }
+    virtual void reset_settings() {}   // Settings' Reset to defaults: the game's own rows on that page
     virtual void keep_quality() {}
     virtual void restore_quality() {}
     // the main menu: free play (Play's line), the Game's entries, which is on, choose one
@@ -266,7 +267,7 @@ private:
     using enum GameRow::Kind;
     enum Id { PLAY, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
               QUALITY, FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, MOTION_BLUR, HDR, HDR_WHITE, CRT_LOOK, CRT_LINES, CRT_GAPS, CRT_CURVE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, VOICE_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
-              GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
+              GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, RESET_SETTINGS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
     struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; bool press = false; };   // lit, press: GameRow's
     struct Hit { float x, y, w, h; int index; };
@@ -362,6 +363,7 @@ private:
     bool roms_first = false;        // ROMS: no game made yet
     bool ask_on = false;            // the Courses pop-up over the page
     bool ask_quit = false;          // the pop-up is the title's: quit?
+    bool ask_reset = false;         // the pop-up is Settings': reset?
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown
     std::vector<Hit> ask_hits;      // its buttons, last frame
