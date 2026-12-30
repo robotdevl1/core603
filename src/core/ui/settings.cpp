@@ -45,7 +45,7 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "crt_lines")) { crt_lines = 0; for (int n : CRT_LINES) if (n == v) crt_lines = v; }
         else if (!strcmp(key, "crt_gaps")) crt_gaps = std::clamp(v, 0, 2);
         else if (!strcmp(key, "crt_curve")) crt_curve = std::clamp(v, 0, 2);
-        else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
+        else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, VOLUME_MAX);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "engine_volume")) engine_volume = std::clamp(v, 0, 100);

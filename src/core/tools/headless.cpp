@@ -18,6 +18,7 @@
 #include "../app/ram_poke.h"
 #include "../ui/frontend.h"   // ui::ProgramText: the program's names
 #include "../board/model3.h"
+#include "../sound/limiter.h"
 #include "../platform/app_name.h"
 #include "../platform/fs.h"
 #include "../platform/env.h"
@@ -141,7 +142,7 @@ void break_fn(ppc::Cpu& c, uint32_t pc, uint32_t, void* user) {
 void usage(app::HeadlessGame* hg, const std::string& name) {
     fprintf(stderr, "%s [--data DIR] [--save DIR] [--frames N] [--shot-every K] [--shot F,..] [--out DIR]\n"
                     "            [--trace FROM:COUNT] [--log-io] [--press F-U:NAME,..] [--rtc EPOCH] [--no-sound]\n"
-                    "            [--wav FILE] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
+                    "            [--wav FILE [--volume N]] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
                     "            [--gpu [WxH]] [--wide]  (shots by the Vulkan renderer, 2D + 3D, no window)\n"
                     "            [--pipe FROM-UNTIL[,..] COMMAND]  (these frames raw, RGBA, into the command, one run of it a range;\n"
                     "             {size} {rate} {from} {until} filled in: ffmpeg -f rawvideo -pix_fmt rgba -s {size} -r {rate} -i - clip{from}.mp4)\n"
@@ -196,6 +197,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     int mblur_opt = 0;   // --motion-blur
     bool bloom_opt = false;   // --bloom / --no-bloom
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
+    int volume = 100;       // --volume N: the window's Volume on the --wav (above 100: the limiter)
     int music_vol = 100, sfx_vol = 100, engine_vol = -1, voice_vol = -1;   // --music-volume / --sfx-volume / --engine-volume / --voice-volume N: the window's sliders (0..200)
     int dsb_track = -1;              // --dsb-track N: the music board alone plays music N (DSB2 AE 10 N, DSBZ80 AF 6F N) for --seconds
     double seconds = 60;
@@ -237,6 +239,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--no-bloom") bloom_opt = false;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
+        else if (a == "--volume") volume = atoi(next().c_str());
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
         else if (a == "--sfx-volume") sfx_vol = atoi(next().c_str());
         else if (a == "--engine-volume") engine_vol = atoi(next().c_str());
@@ -897,6 +900,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
                (unsigned long long)board->dsbz.bytes_in, (unsigned long long)board->dsbz.plays, (unsigned long long)board->dsbz.stops,
                (unsigned long long)board->dsbz.loops, (unsigned long long)board->dsbz.frames_decoded, board->dsbz.last_start, board->dsbz.last_end);
     if (!wav_path.empty()) {
+        if (volume != 100) m3::Limiter(m3::SoundBoard::SAMPLE_RATE).run(wav, float(volume) / 100.0f);
         FILE* w = fopen(wav_path.c_str(), "wb");
         if (w) {
             uint32_t bytes = uint32_t(wav.size() * 2), rate = 44100, brate = rate * 4;

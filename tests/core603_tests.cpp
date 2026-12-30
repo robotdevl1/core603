@@ -12,6 +12,7 @@
 #include "core/recomp/jit.h"
 #include "core/platform/fs.h"
 #include "core/platform/gpu_driver.h"
+#include "core/sound/limiter.h"
 #include "core/sound/sound_board.h"
 #include "core/video/scene.h"
 #include "miniz.h"
@@ -339,6 +340,57 @@ static void test_crt() {
         }
 }
 
+// ---------------------------------------------------------------- the volume above 100
+
+static void test_limiter() {
+    const size_t late = size_t(m3::Limiter::LOOK) * 2;
+    auto tone = [&](double amp) {
+        std::vector<int16_t> v;
+        for (int i = 0; i < 44100; i++) {
+            const double x = amp * std::sin(i * 2 * 3.14159265358979 * 440 / 44100);
+            v.push_back(int16_t(std::lround(x))); v.push_back(int16_t(std::lround(-x / 2)));
+        }
+        return v;
+    };
+    // at 1: the same samples, LOOK frames later, full scale and all, whatever the pieces
+    std::vector<int16_t> in = tone(32767), out;
+    in[2000] = -32768;
+    m3::Limiter a;
+    for (size_t i = 0; i < in.size(); i += 1532) {
+        std::vector<int16_t> part(in.begin() + long(i), in.begin() + long(std::min(i + 1532, in.size())));
+        a.run(part, 1.0f);
+        out.insert(out.end(), part.begin(), part.end());
+    }
+    CHECK_EQ(out.size(), in.size());
+    int differ = 0;
+    for (size_t i = 0; i + late < in.size(); i++) differ += out[i + late] != in[i];
+    CHECK_EQ(differ, 0);
+    // quiet: exactly twice as loud
+    in = out = tone(8000);
+    m3::Limiter b;
+    b.run(out, 2.0f);
+    differ = 0;
+    for (size_t i = 0; i + late < in.size(); i++) differ += out[i + late] != in[i] * 2;
+    CHECK_EQ(differ, 0);
+    // a loud burst out of quiet: not cut flat, the sides' balance kept
+    in = tone(3000);
+    for (size_t i = 20000; i < 40000; i++) in[i] = int16_t(in[i] * 10);
+    out = in;
+    m3::Limiter c;
+    c.run(out, 2.0f);
+    int top = 0, flat = 0, off = 0;
+    for (size_t i = 0; i + 1 < out.size(); i += 2) {
+        top = std::max(top, std::abs(int(out[i])));
+        flat += i >= 2 && std::abs(int(out[i])) >= 32766 && out[i] == out[i - 2];
+        off += std::abs(int(out[i]) + 2 * int(out[i + 1])) > 32;   // (the burst: 20 times the rounding)
+    }
+    CHECK(top <= 32767); CHECK(top > 30000); CHECK(flat < 40); CHECK_EQ(off, 0);
+    // well after the burst: twice as loud again
+    int after = 0;
+    for (size_t i = out.size() - 400; i < out.size(); i++) after = std::max(after, std::abs(int(out[i])));
+    CHECK(after > 5900);
+}
+
 // ---------------------------------------------------------------- settings
 
 // the core's lines of settings.ini: written, read back, a hand-edited file
@@ -379,6 +431,7 @@ static void test_settings() {
     }
     CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65); CHECK_EQ(b.voice_volume, 75);
     b.first_engine_volume(); CHECK_EQ(b.engine_volume, 65);   // chosen: kept
+    a.volume = 150; CHECK(a.save(path)); { ui::Settings c; c.load(path); CHECK_EQ(c.volume, 150); }
     { ui::Settings c; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); }
     b.first_voice_volume(); CHECK_EQ(b.voice_volume, 75);
     { ui::Settings c; CHECK_EQ(c.voice_volume, -1); c.first_engine_volume(); c.first_voice_volume(); CHECK_EQ(c.voice_volume, 50); }   // the middle
@@ -719,6 +772,7 @@ int main(int argc, char** argv) {
         {"ppc", test_ppc},
         {"fuzz", [&] { if (only == "fuzz" && argc > 2) test_fuzz(atoi(argv[2]), argc > 3 ? uint32_t(strtoul(argv[3], nullptr, 0)) : 1); else test_fuzz(); }},
         {"crt", test_crt},
+        {"limiter", test_limiter},
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},

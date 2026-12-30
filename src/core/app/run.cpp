@@ -12,6 +12,7 @@
 #include "core/video/scene.h"
 #include "core/video/tilegen.h"
 #include "core/video/vk_renderer.h"
+#include "core/sound/limiter.h"
 #include "core/sound/sound_board.h"
 #include "core/tools/image.h"
 #include "core/tools/press.h"
@@ -601,7 +602,7 @@ int run(GameModule& module, int argc, char** argv) {
                 const bool made_logo = lg.empty() && !(lg = take_logo()).empty();
                 if (!lg.empty() && lg == (have_set(settings.game_set) ? settings.game_set : games[0].first)) {
                     load_logo(lg);
-                    if (made_logo && have_logo) ui::play_pop(float(settings.volume) / 100.0f);   // the new logo appears: pop
+                    if (made_logo && have_logo) ui::play_pop(std::min(float(settings.volume) / 100.0f, 1.0f));   // the new logo appears: pop
                     layout();
                     gpu.set_ui_atlas(canvas.atlas().data(), canvas.atlas_w(), canvas.atlas_h());
                 }
@@ -680,16 +681,32 @@ int run(GameModule& module, int argc, char** argv) {
     // debug: M3_AUDIO_WAV=FILE keeps everything sent to the sound device
     static const char* audio_wav = getenv("M3_AUDIO_WAV");
     std::vector<int16_t> audio_sent;
-    auto put_audio = [&](const std::vector<int16_t>& v) {
+    // the volume: the stream's gain up to 100, above it the limiter's (docs/TECHNICAL.md 6 "Volume above 100")
+    m3::Limiter limiter(m3::SoundBoard::SAMPLE_RATE);
+    std::mutex limiter_mu;                     // put_audio and clear_audio: either thread
+    std::atomic<float> louder{1.0f};
+    auto put_audio = [&](std::vector<int16_t> v) {
+        std::lock_guard<std::mutex> l(limiter_mu);
+        limiter.run(v, louder.load());
         SDL_PutAudioStreamData(audio, v.data(), int(v.size() * sizeof(int16_t)));
         if (audio_wav) audio_sent.insert(audio_sent.end(), v.begin(), v.end());
     };
-    auto apply_volume = [&]() { if (audio) SDL_SetAudioStreamGain(audio, float(settings.volume) / 100.0f); };
+    auto clear_audio = [&]() {
+        if (!audio) return;
+        std::lock_guard<std::mutex> l(limiter_mu);
+        limiter.reset();
+        SDL_ClearAudioStream(audio);
+    };
+    auto apply_volume = [&]() {
+        const float k = float(settings.volume) / 100.0f;
+        louder = std::max(k, 1.0f);
+        if (audio) SDL_SetAudioStreamGain(audio, std::min(k, 1.0f));
+    };
     apply_volume();
     shell.has_audio = audio != nullptr;
     shell.put_audio = put_audio;
     shell.audio_queued = [&]() { return audio ? SDL_GetAudioStreamQueued(audio) : -1; };
-    shell.clear_audio = [&]() { if (audio) SDL_ClearAudioStream(audio); };
+    shell.clear_audio = clear_audio;
 
     // ---- two threads: the game (board frames at the arcade's pace, the 3D
     // scene built at each display list's end, the tile memories copied)
@@ -1091,13 +1108,13 @@ int run(GameModule& module, int argc, char** argv) {
     float fps_shown = 0;
 
     auto enter_game = [&]() {
-        if (audio) SDL_ClearAudioStream(audio);
+        clear_audio();
         mode = GAME;
         SDL_HideCursor();
     };
     auto open_pause = [&]() {
         mode = PAUSED;
-        if (audio) SDL_ClearAudioStream(audio);
+        clear_audio();
         fe.show_pause();
         SDL_ShowCursor();
         start_down = -1;
@@ -1108,7 +1125,7 @@ int run(GameModule& module, int argc, char** argv) {
     // the game's own screen over its running board (Cab603: our course select)
     shell.show_screen = [&](ui::GameScreen* gs) {
         mode = SCREEN;
-        if (audio) SDL_ClearAudioStream(audio);
+        clear_audio();
         fe.show_screen(gs);
         SDL_ShowCursor();
         start_down = -1;
@@ -1116,7 +1133,7 @@ int run(GameModule& module, int argc, char** argv) {
     };
     shell.to_menu = [&]() {
         mode = MENU;
-        if (audio) SDL_ClearAudioStream(audio);
+        clear_audio();
         SDL_ShowCursor();
     };
     // the main menu's Game: the board starts the other game behind the menu
@@ -1199,7 +1216,7 @@ int run(GameModule& module, int argc, char** argv) {
         if (ui_script.push_due(now)) controls.script_keys = ui_script.held();   // the game's keys read the keyboard's state
         if (came_back.exchange(false)) {   // Android: back after the app was left (home, screen off, a call)
             if (mode == GAME && !no_menu) open_pause();   // the race waits in the pause menu
-            if (audio) SDL_ClearAudioStream(audio);       // no stale sound from before
+            clear_audio();       // no stale sound from before
             away_hold = false;                            // the game thread goes on
             printf("app back: the board goes on (frame %llu)\n", (unsigned long long)board.frame);
         }
@@ -1385,7 +1402,7 @@ int run(GameModule& module, int argc, char** argv) {
                 sheet_drawn = ~0ull;   // the game's sheets sent again with its next frame
                 if (lg == cur_set) {
                     load_logo(cur_set);
-                    if (have_logo) ui::play_pop(float(settings.volume) / 100.0f);   // the new logo appears: pop
+                    if (have_logo) ui::play_pop(std::min(float(settings.volume) / 100.0f, 1.0f));   // the new logo appears: pop
                     layout();
                     gpu.set_ui_atlas(canvas.atlas().data(), canvas.atlas_w(), canvas.atlas_h());
                 }

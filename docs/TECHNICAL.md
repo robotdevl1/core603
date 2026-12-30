@@ -2460,6 +2460,18 @@ synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows ru
   gain is heard without touching it. Voices over 1 are raised in their slots only, the rest is not turned down for them; the sum is clamped at 16 bits. No help text: the
   voices go with the effects, as before.
 
+### Volume above 100 (2026-12-30; `sound/limiter.h`, `run.cpp` `put_audio`, `apply_volume`)
+
+- **Asked** (Cab603 issue #6): the whole still too quiet at Volume 100. The mix leaves room by itself ("The mix" above: a race peaks near 16k of 32k).
+- **Volume goes to 200** (`Settings::VOLUME_MAX`, `FrontEnd::slider_max`; the other sliders to 100). Up to 100 it is the SDL stream's gain, as before; above,
+  the stream stays at 1 and `m3::Limiter` makes the samples louder on their way to the device, the peaks held under full scale: it hears 88 frames (2 ms) ahead,
+  the gain comes down over those and goes back up over ~0.15 s, the same for both sides. At 100 and below it only delays by the 2 ms (samples unchanged), so crossing 100 leaves no gap.
+  `put_audio` comes from either thread: a mutex; `clear_audio` empties the limiter too. The logo's pop has its own stream, 100 at most.
+- **Headless**: `--volume N`, on the `--wav` only (100, the default: the file untouched).
+- **Measured** (BEGINNER to frame 5400): Music 70, Voices and Engine 50: 200 is +6.0 dB, peak 32704, the limiter never needed. Every slider at 100: +5.9 dB, 479 samples
+  would have clipped, none did; the gain 0.73 at the least, more than 1 dB down in 0.8 % of the loud moments. Scud Race Plus: +6.0 dB, peak 31816.
+  Test `limiter` (`core603_tests`). Not checked: by ear.
+
 ### The list of effects: every command played (2026-12-27; `M3_SOUND_SCAN`)
 
 - An effect is `A0 bank n` on the sound board's serial line. `M3_SOUND_SCAN="SETUP|FIRST-LAST"` (headless) starts the board alone

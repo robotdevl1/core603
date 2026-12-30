@@ -284,6 +284,7 @@ private:
     bool opens(const Item& row, Screen p) const;  // the main menu's row that opens page p (its root)
     void start_out(Request r, float dur, bool music);   // the closing fade, then r
     Request activate(const Item& it, int dir, float mouse_x = -1);
+    static int slider_max(int id) { return id == VOLUME ? Settings::VOLUME_MAX : 100; }   // a slider's right end
     std::string value_text(const Item& it) const;
     bool toggle_value(const Item& it) const;
     // the pages' lists with the game's rows in their SLOTs

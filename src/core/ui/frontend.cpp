@@ -86,7 +86,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Scanline gaps", "How dark and wide the gaps between the lines are.", CHOICE, CRT_GAPS},
         {"Curved screen", "The picture bent towards its edges, with round corners, as on a tube's glass. A Trinitron's sides stay straight.", CHOICE, CRT_CURVE},
         {"Sound", "", SECTION, NONE},
-        {"Volume", "All of the game's sound.", SLIDER, VOLUME},
+        {"Volume", "All of the game's sound. Above 100: louder than the game, its loudest moments held back.", SLIDER, VOLUME},
         {"Music", "", SLIDER, MUSIC_VOLUME},
         {"Effects", "", SLIDER, SFX_VOLUME},
         {"Voices", "", SLIDER, VOICE_VOLUME},
@@ -703,8 +703,8 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: case VOICE_VOLUME: case ENGINE_VOLUME: {
         int& v = it.id == VOLUME ? settings->volume : it.id == MUSIC_VOLUME ? settings->music_volume : it.id == VOICE_VOLUME ? settings->voice_volume : it.id == ENGINE_VOLUME ? settings->engine_volume : settings->sfx_volume;
         if (mx >= 0 && slider_w > 0 && mx >= slider_x - 12 && mx <= slider_x + slider_w + 12)
-            v = std::clamp(int(std::lround((mx - slider_x) / slider_w * 20.0f)) * 5, 0, 100);
-        else if (dir) v = std::clamp(v + dir * 5, 0, 100);
+            v = std::clamp(int(std::lround((mx - slider_x) / slider_w * float(slider_max(it.id) / 5))) * 5, 0, slider_max(it.id));
+        else if (dir) v = std::clamp(v + dir * 5, 0, slider_max(it.id));
         else return Request::None;
         return Request::SettingsChanged;
     }
@@ -1159,7 +1159,7 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
         }
         case SLIDER: {
             int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == VOICE_VOLUME ? std::max(settings->voice_volume, 0) : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
-            float target = float(v) / 100.0f;
+            float target = float(v) / float(slider_max(item.id));
             if (k < 0) k = target;
             k = approach(k, target, 18.0f, dt);
             float sw = wid - 70 * s, sx = right - sw;
@@ -1633,7 +1633,7 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         }
         case SLIDER: {
             const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == VOICE_VOLUME ? std::max(settings->voice_volume, 0) : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
-            const int cells = (v + 5) / 10;
+            const int cells = (v * 10 + slider_max(item.id) / 2) / slider_max(item.id);
             c.game_text(GAME_ROW, vx, ty, "[", GREY.alpha(alpha));
             for (int n = 0; n < 10; n++) c.game_text(GAME_ROW, vx + float(n + 1) * cw, ty, "=", n < cells ? body : DIM.alpha(alpha));
             c.game_text(GAME_ROW, vx + 11 * cw, ty, "]", GREY.alpha(alpha));

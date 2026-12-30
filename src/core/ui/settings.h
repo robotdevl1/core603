@@ -60,7 +60,8 @@ struct Settings {
     bool quality_bloom(int level) const { return QUALITIES[level].bloom || (game_bloom && level >= 2); }
     void set_quality(int level);
     bool quality_is(int level) const;
-    int volume = 80;           // 0..100: everything
+    static constexpr int VOLUME_MAX = 200;
+    int volume = 80;           // 0..VOLUME_MAX: everything; above 100 louder than the game, peaks held (sound/limiter.h)
     int music_volume = 100;    // 0..100: the music board (the DSB2) and the menu's music
     int sfx_volume = 80;       // 0..100: the sound board (engines, voices, effects); 80 by default (the maintainer, 2026-12-16)
     int engine_volume = -1;    // 0..100: the player's engine, where the game marks it (BoardHooks::engine_samples); -1: not chosen yet (first_engine_volume)
