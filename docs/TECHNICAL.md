@@ -4406,8 +4406,10 @@ rejects `\s`), and temporary counters in `Cpu::run`'s chain on the laptop
   `System.exit` runs the C++ destructors under threads still running.
 - **Checked** on the Pixel 3 under an app id of its own, three starts in a row: before, the old
   process was there at each start and `System.exit` was called; after, none is left and it is
-  not. Only as far as the menus (the phone was locked): not a race, not the reporter's phone (Galaxy
-  S24 Ultra, Android API 37), so whether this is all of their crash is not known.
+  not. Then with Scud Race Plus itself: three starts that ended by themselves, and five swiped away
+  while the game ran (the task removed, mostly after Home): each next start came up in a new process,
+  the title screen seen on two in a row, no crash in the log. Not a race, and not the reporter's phone
+  (Galaxy S24 Ultra, Android API 37), so whether this is all of their crash is not known.
 - **Not the kept code**: the headless `scudplus`, started three times there, loaded it each time.
 
 ### Started with the phone locked (2026-12-13; `src/main.cpp` `make_surface`)
