@@ -17,6 +17,7 @@ namespace m3 {
 struct Scene;
 struct SceneVertex;
 struct SceneWater;
+struct SceneWet;
 struct Real3D;
 
 // the front end's 2D (src/ui/): pixel positions, y down
@@ -51,6 +52,7 @@ struct RenderSettings {
     float bloom_strength = 1.0f;      // how much of the glow is added
     float scale_3d = 1.0f;            // the 3D drawn at this many times the output's size each way (0.25..2), the HUD and the menus at the output's (TECHNICAL 5i)
     int ao = 0;                       // ambient occlusion: 0 off, 1 low, 2 medium, 3 high (TECHNICAL 5j)
+    int motion_blur = 0;              // the world smeared along its motion: 0 off, 1 half a picture long, 2 a whole one (TECHNICAL 5t); needs Scene::motion
     bool hdr = false;                 // HDR10 output where the window's screen offers it (VkRenderer::hdr_offered; TECHNICAL 5m)
     int hdr_white = 200;              // its brightness for the HUD's white, nits
     int crt = 0;                      // the CRT look on the window: 0 off, 1 scanlines, 2 colour stripes too, 3 a Trinitron's, 4 a JVC's (CRT_STYLES; TECHNICAL 5p)
@@ -93,6 +95,7 @@ public:
 
     void set_output(const RenderSettings& s);
     const RenderSettings& output() const { return settings; }
+    bool motion_blur() const { return mblur_level > 0; }   // on (the setting, as far as the GPU can): it needs Scene::motion (scene_between)
     int width_3d() const { return w3; }     // the 3D's own size (scale_3d, as far as the GPU allows)
     int height_3d() const { return h3; }
     void shot_size(int& w, int& h) const;   // debug: read_back's size with the CRT look and M3_CRT_SCREEN=WxH (else as given)
@@ -148,8 +151,8 @@ public:
     double gpu_draw_mean() { double m = gt.gpu_draws ? gt.gpu_draw / double(gt.gpu_draws) : 0; gt.gpu_draw = 0; gt.gpu_draws = 0; for (double& p : gt.gpu_pass) p = 0; return m; }
     // the same mean by pass: a new pass gets its mark in GpuMark. gpu_pass_mean
     // before gpu_draw_mean, which restarts both
-    enum GpuMark { GT_START, GT_UPLOADS, GT_RAYS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
-    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "rays' structure", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "bloom", "3D to full size", "HUD and menus"};
+    enum GpuMark { GT_START, GT_UPLOADS, GT_RAYS, GT_SHADOW, GT_OPAQUE, GT_AO, GT_3D, GT_MBLUR, GT_BLOOM, GT_SCALE, GT_END, GT_MARKS };
+    static constexpr const char* GPU_PASS[GT_MARKS - 1] = {"uploads", "rays' structure", "car shadows' map", "opaque", "ambient occlusion", "rest of the 3D", "motion blur", "bloom", "3D to full size", "HUD and menus"};
     double gpu_pass_mean(int pass) const { return gt.gpu_draws ? gt.gpu_pass[pass] / double(gt.gpu_draws) : 0; }
     double cpu_ms = 0;   // the last draw()'s own time on the CPU, the wait for the frame before left out (M3_DRAW_REPEAT)   // drawing with render passes (TECHNICAL 17)
 
@@ -251,7 +254,7 @@ private:
     // second colour target), the chain below, then B the glow added, the HUD
     // layer and the UI. Off: one pass, as before (the pipelines above).
     static constexpr VkFormat BLOOM_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
-    VkFormat glow_fmt() const { return ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask
+    VkFormat glow_fmt() const { return wet_made ? VK_FORMAT_R8G8B8A8_UNORM : ao_level ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R8_UNORM; }   // g: ambient occlusion's mask; b: the wet ground
     static constexpr int BLOOM_LEVELS = 5;   // a quarter of the size, then 4 times halved
     Image glow, glow_ms;           // the glow mask (glow_ms when msaa > 1, resolved into glow)
     Image bloom_lv[BLOOM_LEVELS];
@@ -289,6 +292,36 @@ private:
     void destroy_ao_targets();
     void destroy_ao();                                          // shutdown
     void draw_ao(VkCommandBuffer cb, const AoView& v, VkImageView onto);
+    // the wet road (TECHNICAL 5u; wet.cpp): drawn at "opaque done", made with the first scene that has Scene::wet
+    bool wet_made = false, wet_tried = false;
+    Image wet_img[3];              // the distance; what the ground mirrors, half the size; the same smoothed
+    VkDescriptorSetLayout wet_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool wet_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet wet_dset = VK_NULL_HANDLE;
+    VkPipelineLayout wet_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_wet[4] = {};
+    bool create_wet_pipelines(std::string& err);
+    void create_wet_targets();
+    void destroy_wet_targets();
+    void destroy_wet();                                         // shutdown
+    bool depth_reader(bool& made, bool& tried, const char* what);   // an effect that reads the depth, on demand: targets and pipelines again (false: the GPU cannot)
+    void draw_wet(VkCommandBuffer cb, const AoView& v, const SceneWet& s, float unit, VkImageView onto);
+    // motion blur (TECHNICAL 5t; mblur.cpp): color_3d into blurred, between the 3D and bloom
+    static constexpr VkFormat MBLUR_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
+    uint32_t mblur_glass_at = 0;   // where in the vertices the movers' translucent polygons are
+    int mblur_level = 0;           // the level the targets and pipelines are made for
+    int mblur_for(const RenderSettings& s, VkSampleCountFlagBits smp) const;
+    Image mblur_ways, mblur_tiles[2], blurred;
+    VkDescriptorSetLayout mblur_dsl = VK_NULL_HANDLE;
+    VkDescriptorPool mblur_dpool = VK_NULL_HANDLE;
+    VkDescriptorSet mblur_dset = VK_NULL_HANDLE;
+    VkPipelineLayout mblur_layout = VK_NULL_HANDLE;
+    VkPipeline pipe_mblur[5] = {};
+    bool create_mblur_pipelines(std::string& err);
+    void create_mblur_targets();
+    void destroy_mblur_targets();
+    void destroy_mblur();                                       // shutdown
+    void draw_mblur(VkCommandBuffer cb, const Scene& scene, const std::vector<AoView>& views, const AoView* camera);
     // live shadows (TECHNICAL 5k; shadow.cpp): the casters' depth from the sun, read by model.frag
     int shadow_level = 0;          // the map and the pipelines are made for (Scene::shadow's, the last asked for)
     uint32_t shadow_size = 0;
@@ -332,13 +365,18 @@ private:
     // glow and the water's copy are w3 x h3 always; scaled: color_3d takes
     // color's place in the 3D's pass
     int w3 = 992, h3 = 768;
-    bool scaled() const { return w3 != settings.width || h3 != settings.height; }
+    bool scaled() const { return mblur_level || w3 != settings.width || h3 != settings.height; }
     void size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int& w, int& h) const;
     Image color_3d;
+    const Image& picture_3d() const { return mblur_level ? blurred : scaled() ? color_3d : color; }   // what bloom and the scale read
+    // AMD's own driver, with anti-aliasing: the HUD's 3D drawn apart over nothing, then laid on the picture; copying the
+    // picture into the multisampled pass came out as noise there (Cab603 issue #8; TECHNICAL 5i; M3_HUD_OVER)
+    bool hud_over = false;
+    Image hud_1x;                  // hud_over: hud_ms averaged (alpha: the share of the picture that shows)
     Image hud_ms, hud_depth;       // the HUD's 3D pieces at the output's size (hud_ms when msaa > 1)
     VkDescriptorPool scale_dpool = VK_NULL_HANDLE;
-    VkDescriptorSet scale_set[2] = {};                          // 1: with bloom's glow
-    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
+    VkDescriptorSet scale_set[3] = {};                          // 1: with bloom's glow; 2: hud_1x
+    VkPipeline pipe_scale = VK_NULL_HANDLE, pipe_scale_hud = VK_NULL_HANDLE, pipe_scale_over = VK_NULL_HANDLE;   // over the whole output; in the HUD pieces' pass
     bool create_scale_pipelines(std::string& err);
     void create_scale_targets();
     void destroy_scale_targets();
@@ -425,6 +463,7 @@ private:
     // the same with the reflections' code (and the shadows'), for the viewports and models marked: it is slower for
     // every pixel, reflecting or not; made with reflect_made only (TECHNICAL 5s)
     PlainPipes coat[2];
+    PlainPipes hud_apart;         // hud_over: over nothing, alpha the share of what is behind that still shows
     struct ModelRun { uint32_t first, count; bool takes, reflects; };
     std::vector<ModelRun> runs;   // model_runs's: a viewport's opaque vertices as uploaded
     static bool takes_shadow(const ShadowView& m, const std::vector<SceneVertex>& vs, uint32_t first, uint32_t count);

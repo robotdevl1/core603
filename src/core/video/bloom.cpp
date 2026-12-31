@@ -110,7 +110,7 @@ void VkRenderer::create_bloom_targets() {
     const uint32_t W = uint32_t(w3), H = uint32_t(h3);
     glow = make_image(W, H, 1, glow_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
-        glow_ms = make_image(W, H, 1, glow_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (ao_level ? VK_IMAGE_USAGE_SAMPLED_BIT : water_made || split_3d ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
+        glow_ms = make_image(W, H, 1, glow_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (ao_level || wet_made ? VK_IMAGE_USAGE_SAMPLED_BIT : water_made || split_3d ? 0 : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
                              VK_IMAGE_ASPECT_COLOR_BIT, samples);
     // level 0 a quarter of the picture's size (the prefilter's 4 taps cover
     // its 4x4 pixels), then each halved. The output's size, not the 3D's own
@@ -133,7 +133,7 @@ void VkRenderer::create_bloom_targets() {
         wr[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wr[n].pImageInfo = &ii[n];
         n++;
     };
-    put(bloom_prefilter, 0, scaled() ? color_3d.view : color.view);
+    put(bloom_prefilter, 0, picture_3d().view);
     put(bloom_prefilter, 1, glow.view);
     for (int i = 0; i < BLOOM_LEVELS; i++) { put(bloom_read[i], 0, bloom_lv[i].view); put(bloom_read[i], 1, bloom_lv[i].view); }
     vkUpdateDescriptorSets(dev, uint32_t(n), wr, 0, nullptr);

@@ -59,6 +59,7 @@ struct GameRow {
     int id = 0;          // the game's own; < 0: the page's Back (Game options), with the game's hint
     int action = -1;     // the game's own (a course, ...)
     bool lit = false;    // a NOTE drawn in the accent colour (a page's first line: what goes on)
+    bool press = false;  // a CHOICE whose press does something of its own (a sound test plays): activate with dir 0; left / right and its arrows step
 };
 
 // one entry of the main menu's Game (Play's choice with two or more)
@@ -113,6 +114,7 @@ struct ProgramText {
     std::string bloom_help = "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.";
     std::string music_help = "The music board: the races' music and the menu's.";
     std::string effects_help = "The sound board: engines, crashes, the announcer.";
+    std::string voice_help;    // the Voices slider's line; empty: the game has none (BoardHooks::voice_samples)
     std::string engine_help;   // the Engine slider's line; empty: the game has none (BoardHooks::engine_samples)
     std::string engine_label = "Engine";   // its name, where the samples are something else (a siren)
     bool engine_half = true;   // at the first start half the effects; false: as loud as they are
@@ -142,6 +144,7 @@ public:
     // rows set to a level, whether they stand at it; kept (a player's Custom) and put back
     virtual void set_quality(int level) { (void)level; }
     virtual bool quality_is(int level) const { (void)level; return true; }
+    virtual void reset_settings() {}   // Settings' Reset to defaults: the game's own rows on that page
     virtual void keep_quality() {}
     virtual void restore_quality() {}
     // the main menu: free play (Play's line), the Game's entries, which is on, choose one
@@ -263,10 +266,10 @@ private:
     using Kind = GameRow::Kind;
     using enum GameRow::Kind;
     enum Id { PLAY, OPEN_SETTINGS, OPEN_CONTROLS, OPEN_CREDITS, OPEN_ARCADE, QUIT, RESUME, QUIT_TO_MENU,
-              QUALITY, FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, HDR, HDR_WHITE, CRT_LOOK, CRT_LINES, CRT_GAPS, CRT_CURVE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
-              GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, BACK, NONE };
+              QUALITY, FULLSCREEN, WIDESCREEN, SHOW_FPS, SMOOTH, BLOOM, AMBIENT_OCCLUSION, MOTION_BLUR, HDR, HDR_WHITE, CRT_LOOK, CRT_LINES, CRT_GAPS, CRT_CURVE, LIGHTING, TEXTURE_FILTER, MSAA, RENDER_HEIGHT, SCALE_3D, VOLUME, MUSIC_VOLUME, SFX_VOLUME, VOICE_VOLUME, ENGINE_VOLUME, MENU_COLOUR, MAX_ASPECT, GPU_DRIVER, GPU_INSTALL, GPU_REMOVE, WHEEL_DEAD, WHEEL_RANGE, STICK_DEAD, FORCE_STRENGTH, PAD_RUMBLE, FORCE_REVERSE,
+              GAME, GAME_OWN, OPEN_ROMS, ROMS_CHOOSE, ROMS_LOOK, PREPARE_CONTINUE, BIND_ACTION, RESET_BINDS, RESET_SETTINGS, BACK, NONE };
     // GAME_OWN: the game's (GameRows), game_id its id, action its action
-    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; };   // lit: GameRow::lit
+    struct Item { std::string label, hint; Kind kind; Id id; int action = -1; int game_id = -1; bool lit = false; bool press = false; };   // lit, press: GameRow's
     struct Hit { float x, y, w, h; int index; };
 
     void go(Screen s, bool push = true);
@@ -282,6 +285,7 @@ private:
     bool opens(const Item& row, Screen p) const;  // the main menu's row that opens page p (its root)
     void start_out(Request r, float dur, bool music);   // the closing fade, then r
     Request activate(const Item& it, int dir, float mouse_x = -1);
+    static int slider_max(int id) { return id == VOLUME ? Settings::VOLUME_MAX : 100; }   // a slider's right end
     std::string value_text(const Item& it) const;
     bool toggle_value(const Item& it) const;
     // the pages' lists with the game's rows in their SLOTs
@@ -359,6 +363,7 @@ private:
     bool roms_first = false;        // ROMS: no game made yet
     bool ask_on = false;            // the Courses pop-up over the page
     bool ask_quit = false;          // the pop-up is the title's: quit?
+    bool ask_reset = false;         // the pop-up is Settings': reset?
     int ask_sel = 0;                // its OK (0) / Cancel (1)
     float ask_t = 0;                // seconds shown
     std::vector<Hit> ask_hits;      // its buttons, last frame

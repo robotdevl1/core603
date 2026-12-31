@@ -1,15 +1,16 @@
 // Reflections in the cars' paint and glass by ray queries (model.frag's RAYS
 // build; rays.cpp). The world stands in view space, as i_vpos does.
 layout(set = 1, binding = 0) uniform accelerationStructureEXT world;
-layout(set = 1, binding = 1) readonly buffer RayVerts { uint w[]; } rv;   // SceneVertex: 15 words
+const uint WORDS = 16u;
+layout(set = 1, binding = 1) readonly buffer RayVerts { uint w[]; } rv;   // SceneVertex: WORDS words (rays.cpp checks it)
 layout(constant_id = 5) const int RAY_COUNT = 4;   // rays a pixel, spread over what it covers
 
-float rv_f(uint v, uint at) { return uintBitsToFloat(rv.w[v * 15u + at]); }
+float rv_f(uint v, uint at) { return uintBitsToFloat(rv.w[v * WORDS + at]); }
 
 // a met triangle's colour before its light: its texel (bilinear) in its polygon's colour, as main draws it
 vec4 ray_texel(uint v, vec3 b) {
-    uint col = rv.w[v * 15u + 6u], tex = rv.w[v * 15u + 7u];
-    tx_flags = rv.w[v * 15u + 8u];
+    uint col = rv.w[v * WORDS + 6u], tex = rv.w[v * WORDS + 7u];
+    tx_flags = rv.w[v * WORDS + 8u];
     vec4 pc4 = unpackUnorm4x8(col);
     if ((tx_flags & 1u) == 0u) return vec4(pc4.rgb, 1.0);
     vec2 uv = b.x * vec2(rv_f(v, 3u), rv_f(v, 4u)) + b.y * vec2(rv_f(v + 1u, 3u), rv_f(v + 1u, 4u)) + b.z * vec2(rv_f(v + 2u, 3u), rv_f(v + 2u, 4u));

@@ -18,6 +18,7 @@
 #include "../app/ram_poke.h"
 #include "../ui/frontend.h"   // ui::ProgramText: the program's names
 #include "../board/model3.h"
+#include "../sound/limiter.h"
 #include "../platform/app_name.h"
 #include "../platform/fs.h"
 #include "../platform/env.h"
@@ -141,13 +142,14 @@ void break_fn(ppc::Cpu& c, uint32_t pc, uint32_t, void* user) {
 void usage(app::HeadlessGame* hg, const std::string& name) {
     fprintf(stderr, "%s [--data DIR] [--save DIR] [--frames N] [--shot-every K] [--shot F,..] [--out DIR]\n"
                     "            [--trace FROM:COUNT] [--log-io] [--press F-U:NAME,..] [--rtc EPOCH] [--no-sound]\n"
-                    "            [--wav FILE] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
+                    "            [--wav FILE [--volume N]] [--pc-hist FRAME] [--mem-every N]  (memory every N frames: RSS, heap, code)\n"
                     "            [--gpu [WxH]] [--wide]  (shots by the Vulkan renderer, 2D + 3D, no window)\n"
                     "            [--pipe FROM-UNTIL[,..] COMMAND]  (these frames raw, RGBA, into the command, one run of it a range;\n"
                     "             {size} {rate} {from} {until} filled in: ffmpeg -f rawvideo -pix_fmt rgba -s {size} -r {rate} -i - clip{from}.mp4)\n"
                     "            [--dump-3d]  (with each shot: the picture's memories, fNNNNN.pic)\n"
                     "            [--mame-tint]  (textures tinted by MAME's rule, not Supermodel's)\n"
                     "            [--bloom | --no-bloom]  (the glow round lamps, flames and glints; off by default)\n"
+                    "            [--motion-blur 0|1|2]  (the road and scenery blurred by speed: off, low, high)\n"
                     "            [--arcade-pieces DIR]  (the menus' font.png, title.scene and title.png at --gpu's size; nothing else run)\n"
                     "            [--from-3d FILE.pic]  (draw that frame again: no game run; --variants works)\n"
                     "            [--variants]  (with each shot: every viewport alone, _vpN; back faces kept, _nocull)\n"
@@ -192,9 +194,11 @@ int app::headless(GameModule& game, int argc, char** argv) {
     std::set<uint64_t> shots;
     m3::PicturePipe pipe;
     bool log_io = false, sound = true;
+    int mblur_opt = 0;   // --motion-blur
     bool bloom_opt = false;   // --bloom / --no-bloom
     std::string wav_path;            // --wav: the mixed sound (44.1 kHz stereo) to a file
-    int music_vol = 100, sfx_vol = 100, engine_vol = -1;   // --music-volume / --sfx-volume / --engine-volume N: the window's sliders (0..200)
+    int volume = 100;       // --volume N: the window's Volume on the --wav (above 100: the limiter)
+    int music_vol = 100, sfx_vol = 100, engine_vol = -1, voice_vol = -1;   // --music-volume / --sfx-volume / --engine-volume / --voice-volume N: the window's sliders (0..200)
     int dsb_track = -1;              // --dsb-track N: the music board alone plays music N (DSB2 AE 10 N, DSBZ80 AF 6F N) for --seconds
     double seconds = 60;
     std::vector<int16_t> wav;
@@ -231,12 +235,15 @@ int app::headless(GameModule& game, int argc, char** argv) {
         else if (a == "--rtc") rtc = atoll(next().c_str());
         else if (a == "--no-sound") sound = false;
         else if (a == "--bloom") bloom_opt = true;   // the glow round the brightest things (TECHNICAL 5d "Bloom"); off unless asked, as in the window
+        else if (a == "--motion-blur") mblur_opt = atoi(next().c_str());   // 0 off, 1 low, 2 high (TECHNICAL 5t)
         else if (a == "--no-bloom") bloom_opt = false;
         else if (a == "--mame-tint") m3::scene_tint_all = false;   // textures tinted by MAME's rule (TECHNICAL.md 5 "Decals")
         else if (a == "--wav") wav_path = next();
+        else if (a == "--volume") volume = atoi(next().c_str());
         else if (a == "--music-volume") music_vol = atoi(next().c_str());
         else if (a == "--sfx-volume") sfx_vol = atoi(next().c_str());
         else if (a == "--engine-volume") engine_vol = atoi(next().c_str());
+        else if (a == "--voice-volume") voice_vol = atoi(next().c_str());
         else if (a == "--dsb-track") dsb_track = int(strtol(next().c_str(), nullptr, 0));
         else if (a == "--seconds") seconds = atof(next().c_str());
         else if (a == "--pc-hist") pc_hist_from = strtoull(next().c_str(), nullptr, 0);
@@ -298,6 +305,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
     board->dsb.volume = board->dsbz.volume = float(music_vol) / 100.0f;
     board->sfx_volume = float(sfx_vol) / 100.0f;
     board->engine_volume = engine_vol < 0 ? -1.0f : float(engine_vol) / 100.0f;
+    board->voice_volume = voice_vol < 0 ? -1.0f : float(voice_vol) / 50.0f;   // as the slider: 50 the game's gain
     if (!hg->before_power(*board)) return 1;   // the game's settings poked, a link gathered
     board->power_on();
     if (!getenv("M3_NO_JIT")) {
@@ -335,6 +343,36 @@ int app::headless(GameModule& game, int argc, char** argv) {
     // debug: the sound board alone (TECHNICAL 15 "Scud's sound board alone"):
     // M3_SOUND_ALONE="SETUP|CMDS" in hex bytes; the set-up after the reset, the
     // commands at 1.75 s; --seconds of it to --wav, its level printed
+    // debug: which commands make a sound (TECHNICAL 6 "The list of effects"): M3_SOUND_SCAN="SETUP|FIRST-LAST", banks in hex:
+    // the board alone hears A0 bank n, n 0-7F, one after another; a line each that sounds: its peak, its length (up to 8 s, "goes on")
+    if (const char* sc = getenv("M3_SOUND_SCAN")) {
+        std::vector<uint8_t> setup;
+        char* e = const_cast<char*>(sc);
+        while (*e && *e != '|') { char* q; const long x = strtol(e, &q, 16); if (q == e) e++; else { setup.push_back(uint8_t(x)); e = q; } }
+        unsigned lo = 0x11, hi = 0x12;
+        if (*e == '|') sscanf(e + 1, "%x-%x", &lo, &hi);
+        const int chunk = 882;   // 20 ms
+        std::vector<int16_t> pcm;
+        auto fresh = [&] { board->sound.start_alone(setup); for (int i = 0; i < 65; i++) { pcm.clear(); board->sound.run(chunk, pcm); } };
+        fresh();
+        for (unsigned bank = lo; bank <= hi; bank++)
+            for (unsigned n = 0; n < 0x80; n++) {
+                for (unsigned c : {0xA0u, bank, n}) board->sound.from_main(uint8_t(c));
+                int peak = 0, last = -1, i = 0;
+                for (; i < 400 && i - std::max(last, 0) < 25; i++) {
+                    pcm.clear();
+                    board->sound.run(chunk, pcm);
+                    int p = 0;
+                    for (int16_t v : pcm) p = std::max(p, std::abs(int(v)));
+                    if (p > 40) last = i;
+                    peak = std::max(peak, p);
+                }
+                if (last >= 0) printf("sound %02x %02x peak %5d %s%.2f s\n", bank, n, peak, i >= 400 ? "goes on, " : "", (last + 1) * 0.02), fflush(stdout);
+                if (i >= 400) fresh();
+            }
+        fflush(stdout);
+        return 0;
+    }
     if (const char* sa = getenv("M3_SOUND_ALONE")) {
         auto hex = [](const std::string& t) { std::vector<uint8_t> v; for (size_t i = 0; i < t.size();) { char* e; long x = strtol(t.c_str() + i, &e, 16); if (e == t.c_str() + i) { i++; continue; } v.push_back(uint8_t(x)); i = size_t(e - t.c_str()); } return v; };
         const std::string s = sa; const size_t bar = s.find('|');
@@ -397,6 +435,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (getenv("M3_NO_SPREAD")) rs.game_layout = false;   // debug: the HUD left where the arcade draws it
         if (getenv("M3_ZOOM")) rs.zoom = float(atof(getenv("M3_ZOOM")));   // debug: RenderSettings::zoom
         rs.bloom = bloom_opt;
+        rs.motion_blur = mblur_opt;
         gpu.set_output(rs);
         printf("GPU: %s (%s)%s, shots %dx%d%s\n", gpu.device_name.c_str(), gpu.driver_info.c_str(), gpu.vulkan11() ? " (Vulkan 1.1: render passes)" : "", gpu_w, gpu_h, wide ? " widescreen" : "");
     }
@@ -479,6 +518,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
             const m3::Scene* shown = &scene;
             if (const char* st = getenv("M3_SMOOTH_T"))   // debug: the picture that fraction of the way from the last scene
                 if (m3::scene_between(prev_scene, scene, float(atof(st)), between)) shown = &between;
+            if (gpu.motion_blur() && m3::scene_between(prev_scene, scene, getenv("M3_SMOOTH_T") ? float(atof(getenv("M3_SMOOTH_T"))) : 1.0f, between, true)) shown = &between;
             gpu.draw(shown, &board->real3d, nullptr);
             gpu.read_back(rgba);
             if (const char* rep = getenv("M3_DRAW_REPEAT")) {   // debug: the time a picture takes to draw (GPU included)
@@ -727,6 +767,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
         if (gpu_shots && board->frame_3d_ready) {
             std::swap(prev_scene, scene);
             if (getenv("M3_SECTIONS")) m3::scene_sections((long long)board->frame >= sections_from ? &sections : nullptr);
+            scene.blurred = gpu.motion_blur();
             hg->scene(*board, scene);   // the game's additions to the walk (race_extras.h)
             scene.build(board->real3d);
             board->frame_3d_ready = false;
@@ -860,6 +901,7 @@ int app::headless(GameModule& game, int argc, char** argv) {
                (unsigned long long)board->dsbz.bytes_in, (unsigned long long)board->dsbz.plays, (unsigned long long)board->dsbz.stops,
                (unsigned long long)board->dsbz.loops, (unsigned long long)board->dsbz.frames_decoded, board->dsbz.last_start, board->dsbz.last_end);
     if (!wav_path.empty()) {
+        if (volume != 100) m3::Limiter(m3::SoundBoard::SAMPLE_RATE).run(wav, float(volume) / 100.0f);
         FILE* w = fopen(wav_path.c_str(), "wb");
         if (w) {
             uint32_t bytes = uint32_t(wav.size() * 2), rate = 44100, brate = rate * 4;

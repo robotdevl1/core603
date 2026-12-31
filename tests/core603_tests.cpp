@@ -12,6 +12,7 @@
 #include "core/recomp/jit.h"
 #include "core/platform/fs.h"
 #include "core/platform/gpu_driver.h"
+#include "core/sound/limiter.h"
 #include "core/sound/sound_board.h"
 #include "core/video/scene.h"
 #include "miniz.h"
@@ -21,6 +22,7 @@
 #include "core/ui/game_font.h"
 #include "core/ui/title_picture.h"
 #include "core/tools/picture_pipe.h"
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -338,6 +340,57 @@ static void test_crt() {
         }
 }
 
+// ---------------------------------------------------------------- the volume above 100
+
+static void test_limiter() {
+    const size_t late = size_t(m3::Limiter::LOOK) * 2;
+    auto tone = [&](double amp) {
+        std::vector<int16_t> v;
+        for (int i = 0; i < 44100; i++) {
+            const double x = amp * std::sin(i * 2 * 3.14159265358979 * 440 / 44100);
+            v.push_back(int16_t(std::lround(x))); v.push_back(int16_t(std::lround(-x / 2)));
+        }
+        return v;
+    };
+    // at 1: the same samples, LOOK frames later, full scale and all, whatever the pieces
+    std::vector<int16_t> in = tone(32767), out;
+    in[2000] = -32768;
+    m3::Limiter a;
+    for (size_t i = 0; i < in.size(); i += 1532) {
+        std::vector<int16_t> part(in.begin() + long(i), in.begin() + long(std::min(i + 1532, in.size())));
+        a.run(part, 1.0f);
+        out.insert(out.end(), part.begin(), part.end());
+    }
+    CHECK_EQ(out.size(), in.size());
+    int differ = 0;
+    for (size_t i = 0; i + late < in.size(); i++) differ += out[i + late] != in[i];
+    CHECK_EQ(differ, 0);
+    // quiet: exactly twice as loud
+    in = out = tone(8000);
+    m3::Limiter b;
+    b.run(out, 2.0f);
+    differ = 0;
+    for (size_t i = 0; i + late < in.size(); i++) differ += out[i + late] != in[i] * 2;
+    CHECK_EQ(differ, 0);
+    // a loud burst out of quiet: not cut flat, the sides' balance kept
+    in = tone(3000);
+    for (size_t i = 20000; i < 40000; i++) in[i] = int16_t(in[i] * 10);
+    out = in;
+    m3::Limiter c;
+    c.run(out, 2.0f);
+    int top = 0, flat = 0, off = 0;
+    for (size_t i = 0; i + 1 < out.size(); i += 2) {
+        top = std::max(top, std::abs(int(out[i])));
+        flat += i >= 2 && std::abs(int(out[i])) >= 32766 && out[i] == out[i - 2];
+        off += std::abs(int(out[i]) + 2 * int(out[i + 1])) > 32;   // (the burst: 20 times the rounding)
+    }
+    CHECK(top <= 32767); CHECK(top > 30000); CHECK(flat < 40); CHECK_EQ(off, 0);
+    // well after the burst: twice as loud again
+    int after = 0;
+    for (size_t i = out.size() - 400; i < out.size(); i++) after = std::max(after, std::abs(int(out[i])));
+    CHECK(after > 5900);
+}
+
 // ---------------------------------------------------------------- settings
 
 // the core's lines of settings.ini: written, read back, a hand-edited file
@@ -345,8 +398,8 @@ static void test_settings() {
     const std::string path = (temp_dir() / "settings.ini").string();
     ui::Settings a;
     a.fullscreen = false; a.widescreen = false; a.show_fps = true; a.lighting = 0; a.texture_filter = 2;
-    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
-    a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65;
+    a.msaa = 8; a.render_height = 720; a.scale_3d = 150; a.ao = 3; a.motion_blur = 2; a.hdr = true; a.hdr_white = 300; a.crt = 4; a.crt_lines = 240; a.crt_gaps = 2; a.crt_curve = 1; a.smooth = false; a.bloom = true;
+    a.volume = 33; a.music_volume = 44; a.sfx_volume = 55; a.engine_volume = 65; a.voice_volume = 75;
     a.max_aspect = 2; a.menu_colour = 1; a.dead_zone = 7; a.wheel_range = 60;
     a.force_strength = 25; a.game_set = "someset";
     a.bind[ui::STEER_LEFT].key = "Right Shift"; a.bind[ui::ACCEL].pad = "righttrigger"; a.bind[ui::BRAKE].key = "";
@@ -354,8 +407,16 @@ static void test_settings() {
     ui::Settings b;
     CHECK(b.load(path));
     CHECK(!b.fullscreen); CHECK(!b.widescreen); CHECK(b.show_fps);
-    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
+    CHECK_EQ(b.lighting, 0); CHECK_EQ(b.texture_filter, 2); CHECK_EQ(b.msaa, 8); CHECK_EQ(b.render_height, 720); CHECK_EQ(b.scale_3d, 150); CHECK_EQ(b.ao, 3); CHECK_EQ(b.motion_blur, 2); CHECK(b.hdr); CHECK_EQ(b.hdr_white, 300); CHECK_EQ(b.crt, 4); CHECK_EQ(b.crt_lines, 240); CHECK_EQ(b.crt_gaps, 2); CHECK_EQ(b.crt_curve, 1);
     CHECK(!b.smooth); CHECK(b.bloom);
+    {   // Reset to defaults: the page's rows as a new player's, the rest kept
+        ui::Settings c = b, n;
+        n.first_engine_volume(); n.first_voice_volume();
+        c.reset(true, true, true);
+        CHECK(c.fullscreen); CHECK(c.quality_is(2)); CHECK_EQ(c.motion_blur, 0); CHECK_EQ(c.crt, 0); CHECK_EQ(c.scale_3d, 100); CHECK_EQ(c.menu_colour, 2);
+        CHECK_EQ(c.volume, n.volume); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); CHECK_EQ(c.voice_volume, 50);
+        CHECK_EQ(c.dead_zone, 7); CHECK_EQ(c.wheel_range, 60); CHECK_EQ(c.force_strength, 25); CHECK(c.game_set == "someset"); CHECK(c.bind[ui::STEER_LEFT].key == "Right Shift");
+    }
     // Quality: the defaults are Medium, bloom off; each level is itself alone, and one row changed is none
     { ui::Settings c; CHECK(!c.bloom); CHECK(c.quality_is(2)); }
     {   // a game that asks for bloom: on, still Medium; each level itself alone; a saved "off" kept
@@ -371,13 +432,17 @@ static void test_settings() {
         ui::Settings c; c.set_quality(l);
         CHECK(c.save(path)); ui::Settings r; CHECK(r.load(path));
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK_EQ(int(r.quality_is(m)), int(l == m));
+        r.motion_blur = 1; CHECK(r.quality_is(l)); r.set_quality(l); CHECK_EQ(r.motion_blur, 1);   // the player's alone
         r.scale_3d = 150; CHECK(r.quality_is(l)); r.set_quality(l); CHECK_EQ(r.scale_3d, 150);   // the player's alone
         r.bloom = !r.bloom;
         for (int m = 0; m < ui::Settings::QUALITY_COUNT; m++) CHECK(!r.quality_is(m));
     }
-    CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65);
+    CHECK_EQ(b.volume, 33); CHECK_EQ(b.music_volume, 44); CHECK_EQ(b.sfx_volume, 55); CHECK_EQ(b.engine_volume, 65); CHECK_EQ(b.voice_volume, 75);
     b.first_engine_volume(); CHECK_EQ(b.engine_volume, 65);   // chosen: kept
+    a.volume = 150; CHECK(a.save(path)); { ui::Settings c; c.load(path); CHECK_EQ(c.volume, 150); }
     { ui::Settings c; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 100); CHECK_EQ(c.engine_volume, 50); }
+    b.first_voice_volume(); CHECK_EQ(b.voice_volume, 75);
+    { ui::Settings c; CHECK_EQ(c.voice_volume, -1); c.first_engine_volume(); c.first_voice_volume(); CHECK_EQ(c.voice_volume, 50); }   // the middle
     { ui::Settings c; c.first_engine_volume(false); CHECK_EQ(c.sfx_volume, 80); CHECK_EQ(c.engine_volume, 80); }
     { ui::Settings c; c.sfx_volume = 60; c.first_engine_volume(); CHECK_EQ(c.sfx_volume, 60); CHECK_EQ(c.engine_volume, 30); }
     CHECK_EQ(b.max_aspect, 2); CHECK_EQ(b.menu_colour, 1);
@@ -388,11 +453,11 @@ static void test_settings() {
     // a hand-edited file: comments, unknown keys, values out of range, Windows line ends
     {
         std::ofstream f(path, std::ios::binary);
-        f << "# a comment\r\nno_such_key = 3\r\nmsaa = 3\r\nlighting = 7\r\nrender_height = 600\r\nscale_3d = 70\r\nambient_occlusion = 9\r\n\r\ngarbage line\r\nvolume = 12  \r\n";
+        f << "# a comment\r\nno_such_key = 3\r\nmsaa = 3\r\nlighting = 7\r\nrender_height = 600\r\nscale_3d = 70\r\nambient_occlusion = 9\r\nmotion_blur = 7\r\n\r\ngarbage line\r\nvolume = 12  \r\n";
     }
     ui::Settings c;
     CHECK(c.load(path));
-    CHECK_EQ(c.msaa, 2); CHECK_EQ(c.lighting, 1); CHECK_EQ(c.render_height, 720); CHECK_EQ(c.scale_3d, 67); CHECK_EQ(c.ao, 3); CHECK_EQ(c.volume, 12);
+    CHECK_EQ(c.msaa, 2); CHECK_EQ(c.lighting, 1); CHECK_EQ(c.render_height, 720); CHECK_EQ(c.scale_3d, 67); CHECK_EQ(c.ao, 3); CHECK_EQ(c.motion_blur, 2); CHECK_EQ(c.volume, 12);
     ui::Settings d;
     CHECK(!d.load((temp_dir() / "none.ini").string()));
 }
@@ -587,6 +652,8 @@ static void test_smooth_between() {
             in.caster = true;   // its side turned away from the eye, for the shadow map: with it
             in.first_hidden = uint32_t(s.hidden.size()); in.hidden_count = 1;
             s.hidden.push_back(v);
+            in.first_back = uint32_t(s.ray_back.size()); in.back_count = 1;   // the same for ray traced reflections
+            s.ray_back.push_back(v);
             s.instances.push_back(in);
         };
         for (int i = 0; i < 6; i++) add(100 + uint64_t(i), 1, 0, float(i * 9), 100 - eye);   // still scenery
@@ -604,7 +671,80 @@ static void test_smooth_between() {
         for (int j = 0; j < 3; j++) {
             CHECK(std::fabs(out.opaque[i].pos[j] - (a.opaque[i].pos[j] + b.opaque[i].pos[j]) / 2) < 1e-3f);
             CHECK(out.hidden[i].pos[j] == out.opaque[i].pos[j]);
+            CHECK(out.ray_back[i].pos[j] == out.opaque[i].pos[j]);
         }
+    // motion blur's (TECHNICAL 5t): the camera's motion, and the car's own
+    CHECK(!out.motion.on);
+    CHECK(m3::scene_between(a, b, 1.0f, out, true));
+    CHECK(out.motion.on); CHECK(std::fabs(out.motion.camera[3][2] - 5) < 1e-3f);
+    bool car = false;
+    for (const auto& m : out.motion.movers) { CHECK(m.instance >= 6); if (m.instance == 6) { car = true; CHECK(std::fabs(m.back[3][2] + 1) < 1e-3f); } }
+    CHECK(car);
+    m3::Scene mine = b;   // the car the eye follows: stands still, whatever it does
+    mine.instances[6].followed = true;
+    CHECK(m3::scene_between(a, mine, 1.0f, out, true));
+    car = false;
+    for (const auto& m : out.motion.movers) if (m.instance == 6) { CHECK(!car); car = true; CHECK(m.back[3][2] == 0 && m.back[0][0] == 1 && m.back[1][0] == 0); }
+    CHECK(car);
+}
+
+// a car that sweeps close past the eye (TECHNICAL 5b): its wheel jumps by the
+// rule, its body does not: the wheel stays on the car. A camera cut stays one
+static void test_smooth_near() {
+    auto scene = [](float car, float wheel_off) {
+        m3::Scene s;
+        s.viewports.resize(1);
+        auto add = [&](uint64_t key, float x, float z) {
+            m3::SceneInstance in{};
+            in.key = key;
+            const float m[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, 0, z}};
+            std::memcpy(in.m, m, sizeof m);
+            in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 1;
+            m3::SceneVertex v{};
+            std::memcpy(v.pos, m[3], sizeof v.pos);
+            s.opaque.push_back(v);
+            s.instances.push_back(in);
+        };
+        for (int i = 0; i < 8; i++) add(100 + uint64_t(i), float(i * 9), -100);   // still scenery
+        add(1, 0, -4 + car);                   // the body
+        add(2, 0, -2.5f + car + wheel_off);    // a wheel
+        return s;
+    };
+    m3::Scene out;
+    const m3::Scene a = scene(0, 0), b = scene(1.1f, 0), other = scene(1.1f, 1.0f);
+    CHECK(m3::scene_between(a, b, 0.5f, out));
+    CHECK(std::fabs(out.opaque[8].pos[2] + 3.45f) < 1e-3f);
+    CHECK(std::fabs(out.opaque[9].pos[2] + 1.95f) < 1e-3f);
+    CHECK(m3::scene_between(a, other, 0.5f, out));   // not where the body says: another thing, left where it is
+    CHECK(std::fabs(out.opaque[9].pos[2] + 0.4f) < 1e-3f);
+}
+
+// a burnout: most of the car's viewport is smoke and tyres that jump, its body
+// parts agree with the road's camera: no cut (TECHNICAL 5b)
+static void test_smooth_burnout() {
+    auto scene = [](float road, float puffs) {
+        m3::Scene s;
+        s.viewports.resize(2);
+        auto add = [&](uint64_t key, uint32_t vp, float x, float z) {
+            m3::SceneInstance in{};
+            in.key = key;
+            in.viewport = vp;
+            const float m[4][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, 0, z}};
+            std::memcpy(in.m, m, sizeof m);
+            in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 1;
+            m3::SceneVertex v{};
+            std::memcpy(v.pos, m[3], sizeof v.pos);
+            s.opaque.push_back(v);
+            s.instances.push_back(in);
+        };
+        for (int i = 0; i < 12; i++) add(100 + uint64_t(i), 0, float(i * 9), -100 + road);
+        for (int i = 0; i < 5; i++) add(200 + uint64_t(i), 1, float(i) * 0.2f, -4 + road * 0.1f);   // the body
+        for (int i = 0; i < 9; i++) add(300 + uint64_t(i), 1, float(i * 40) + puffs, -60);           // the smoke
+        return s;
+    };
+    m3::Scene out;
+    CHECK(m3::scene_between(scene(0, 0), scene(1, 300), 0.5f, out));
+    CHECK(std::fabs(out.opaque[12].pos[2] + 3.95f) < 1e-3f);   // between, not as the newer frame (-3.9)
 }
 
 // --pipe's ranges and command (tools/picture_pipe.h)
@@ -632,17 +772,58 @@ static void picture_pipe() {
 #endif
 }
 
+// the wet road's ground (Scene::mark_wet): level or banked, seen from above, no car's, not the HUD's
+static void test_wet_ground() {
+    m3::Scene s;
+    s.viewports.resize(2);
+    s.viewports[0].priority = 0; s.viewports[1].priority = 3;
+    auto add = [&](uint32_t vp, bool dry, std::initializer_list<std::array<float, 3>> tri) {
+        m3::SceneInstance in{};
+        in.viewport = vp; in.dry = dry; in.first_opaque = uint32_t(s.opaque.size()); in.opaque_count = 3;
+        for (const auto& p : tri) { m3::SceneVertex v{}; std::copy(p.begin(), p.end(), v.pos); s.opaque.push_back(v); }
+        s.instances.push_back(in);
+    };
+    add(0, false, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});     // 0 the road
+    add(0, false, {{0, -1, -5}, {0, -1, -9}, {1, -1, -5}});     // 1 the same, wound the other way
+    add(0, true, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});      // 2 a car's
+    add(1, false, {{0, -1, -5}, {1, -1, -5}, {0, -1, -9}});     // 3 the HUD's
+    add(0, false, {{0, 3, -5}, {1, 3, -5}, {0, 3, -9}});        // 4 a roof, from below
+    add(0, false, {{0, -1, -9}, {1, -1, -9}, {0, 4, -9}});      // 5 a wall
+    add(0, false, {{5, -1, -5}, {5, -1, -9}, {15, 4.5f, -5}});  // 6 a bank (29 degrees) that rises over the eye
+    s.mark_wet();
+    for (const auto& v : s.opaque) CHECK(!(v.tex0 & m3::WET_GROUND));   // (off: nothing)
+    s.wet.on = true;
+    for (int i = 0; i < 3; i++) s.wet.world[i][i] = 1;
+    s.mark_wet();
+    const bool want[7] = {true, true, false, false, false, false, true};
+    for (size_t i = 0; i < 7; i++) for (size_t k = 0; k < 3; k++) CHECK_EQ((s.opaque[3 * i + k].tex0 & m3::WET_GROUND) != 0, want[i]);
+}
+
+// a headlight's way packed into a float and back, as model.frag's point_lights unpacks it
+static void test_spot_way() {
+    for (int i = 0; i < 400; i++) {
+        const float a = float(i) * 0.7f, h = float(i % 41) / 20.0f - 1.0f, r = std::sqrt(std::max(0.0f, 1 - h * h));
+        const float w[3] = {r * std::cos(a), h, r * std::sin(a)}, p = m3::spot_way(w);
+        CHECK(p >= 1.0f && p <= 16777216.0f);
+        float u[3];
+        m3::spot_unpack(p, u);
+        CHECK(u[0] * w[0] + u[1] * w[1] + u[2] * w[2] > 0.99999f);
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     return run_tests(argc, argv, {
         {"ppc", test_ppc},
         {"fuzz", [&] { if (only == "fuzz" && argc > 2) test_fuzz(atoi(argv[2]), argc > 3 ? uint32_t(strtoul(argv[3], nullptr, 0)) : 1); else test_fuzz(); }},
         {"crt", test_crt},
+        {"limiter", test_limiter},
         {"settings", test_settings},
         {"arcade_look", test_arcade_look},
         {"scroll_fog", test_scroll_fog},
         {"tile_layers", test_tile_layers},
-        {"smooth_between", test_smooth_between},
+        {"smooth_between", test_smooth_between}, {"smooth near", test_smooth_near}, {"smooth burnout", test_smooth_burnout},
+        {"wet_ground", test_wet_ground}, {"spot_way", test_spot_way},
         {"fs", test_fs},
         {"sample_bank", test_sample_bank},
         {"gpu_driver", test_gpu_driver},

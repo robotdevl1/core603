@@ -571,9 +571,21 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
 
 #### Back faces are culled only on opaque polygons
 
-- **Back faces are culled only on opaque polygons** (MAME's rule,
+- **Back faces are culled only on opaque polygons** (the test in MAME's source,
   `header[6] & 0x800000`): the cockpit's windscreen glass (translucent) is
   seen from its back; culled, it was missing.
+- **MAME itself culls nothing** (2026-12-31): it works the test out and then sets
+  `back_face = 0`, so a face seen only in MAME is no sign of a fault of ours. Met in
+  Daytona 2's EASY car from the driver's seat: a black band round the windscreen in
+  MAME, a gap in ours. The band is one-sided and faces outwards (header word 1 bit 4
+  clear); Supermodel's source drops such faces by the same bit (read, not run).
+
+#### Plain car windows
+
+- **`SceneExtras::plain_glass`** (2026-12-31; Cab603's issue #10): off unless a game asks.
+  On, a Step 2.x game's AI cars keep their own plain glass (as `M3_AI_GLASS=0`), and the
+  windscreen's painted shine (texture 0x109014) is a third as strong on polygons wholly
+  within 3 units of the eye, so from inside the car only (the near chase view is 4.1 behind).
 
 #### Culling node word 0 bit 0x80 resets the rotation
 
@@ -1009,11 +1021,15 @@ yet (stage 7).
   1.5 on (Supermodel, read only). Ours lifts the cap for Step 1.5 memories; for a
   Step 2.x game only if it sets `Real3D::light_past_white` (default off; carried
   by `refresh_from` to the scene thread's copy), because Daytona 2's look with the
-  cap was kept by the maintainer. `M3_SM_LIGHT=2` still turns it on for any game.
+  cap was kept by the maintainer (until 2026-12-28: below). `M3_SM_LIGHT=2` still turns it on for any game.
 - Found with Emergency Call Ambulance: the patient's picture has sun 1.0 and
   ambient 0.6, so skin is lit up to 1.6; capped, it was plain tan where
   Supermodel's is nearly white. Cab603 does not set it: its races as before
   (six ok, `scudplus` at its known 0.23%).
+
+- 2026-12-28: `SceneExtras::light_past_white` lifts the cap for every Step 2.x memory of a walk, a pack's too (a flag on
+  the live board alone would leave a grafted course capped). Cab603's Daytona 2 now uses it: its
+  road was half as bright as Supermodel's (Cab603 TECHNICAL "Daytona's light past white").
 
 ### A shrunk model's light (2026-12-23)
 - A node's matrix may shrink its model; its normals shrink with it, and the
@@ -1276,6 +1292,34 @@ The board makes 57.52 pictures a second; screens refresh at 60, 120, 144 Hz.
 - A HUD graph (the heart's trace) is drawn in pieces, each in the colour of its age: the colours move along it, the
   pieces do not. Paired by colour, the line broke into dashes. A priority 3 key drawn more than once
   in either picture is drawn as it is.
+
+#### Smoothing: the rivals' wheels taken for a cut
+
+- (2026-12-26) A viewport with over half its matched models jumping counts as a camera cut and is drawn as the newer
+  frame. A tyre at speed turns too far in a frame and counts as a jump, and the rivals' viewport is mostly tyres: with a few
+  near rivals the rule was met frame after frame (PE BEGINNER 4000, 4002, 4004, not 4006), and all of them stood at the newer frame's place
+  while the road and the player's car were drawn between. Found by motion blur, which gave them the road's motion.
+- Cure: a viewport whose pairs fit the main camera's motion (`borrowed`) was not cut (`was_cut` in `scene_between`).
+  Seen at `M3_SMOOTH_T=0.01`: the two rivals ahead now stand where the frame before had them; 4006 was right before and after.
+
+#### Smoothing: a burnout taken for a cut
+
+- (2026-12-30, the maintainer's report on the SER8: with motion blur on, the player's car smears as its tyres burn or it hits a wall) The player's
+  viewport has its own steady motion (its body's parts agree), so it never borrowed the camera's, and the rule above did not cover it. With smoke
+  and sparks 22-26 of its 37-41 matched models jump: a cut, by the count. The car was then drawn as the newer frame, and motion blur, which leaves out
+  a cut viewport's movers, gave it the road's motion.
+- Cure: every viewport of the first priority is asked whether half its pairs fit the main camera's motion (`steady`), and one that does was not cut.
+  `M3_SMOOTH_NO_STEADY=1`: as before. A test: "smooth burnout". Seen on a grafted Scud course (`--scud-course 2`, `M3_DRIVE_OFFSET=-7`, 3860-3900).
+
+#### Smoothing: a car close past the eye
+
+- (2026-12-26, the maintainer's report: the Porsche's wheels in front of its body in Scud's SUPER BEGINNER attract, on the SER8) A pair whose
+  place changed by over 35% of its distance from the eye is no pair. As a car sweeps past the camera its near wheels do that and its body, whose origin
+  is further off, does not: the wheels took the camera's motion and stood up to 1.4 m off the car, or were missing from it, for a picture
+  between (`--data data/scudplus`, `M3_SMOOTH_T=0.5`, frames 1527, 1531, 1532; the plain frames are right).
+- Cure (`leapt` in `scene_between`): such a pair is kept if the nearest thing that moved plainly (4 m at most, same priority) says it was within 0.3 m
+  of there the frame before. At a camera cut nothing near moved plainly, so it stays a cut. `M3_SMOOTH_NO_NEAR=1`: as before. A test: "smooth near".
+- Found by measuring each small part's shift against its car's on every attract frame 851-2500, not by eye: three frames of 1650.
 
 #### Smoothing: a world of another scale
 
@@ -1619,6 +1663,16 @@ default, draws exactly as before (none of this exists then). "Resolution"
   its own box: the enlarged picture again, multisampled, then the polygons.
   `M3_PRINT_HUD_LOTS=1` prints them. Judged by the viewport's size alone, the
   map stayed in the world's pass and was jagged at 50%.
+- **On AMD's own driver** (`VK_DRIVER_ID_AMD_PROPRIETARY`, `_OPEN_SOURCE`), with anti-aliasing, the HUD's 3D is drawn apart
+  (`hud_over`, 2026-12-29; `M3_HUD_OVER=1` / `0` on any driver): over nothing into `hud_ms`, averaged into `hud_1x`, then laid on the
+  picture in the one-sample pass (`scale.frag` mode 3, `pipe_scale_over`), box by box. The target's alpha is the share of what is behind
+  that still shows: cleared to 1, 0 where an opaque polygon is, times 1 - a under a translucent one (the `hud_apart` pipelines). What is
+  behind is one colour a pixel, so the result is the same: 1 level of 255 at most (PE's selects and race, blur on and 3D at 67%, 4x);
+  the Vulkan 1.1 path equal to the byte; no new kind of validation message.
+  Why: Cab603 issue #8, a Ryzen 5700G on Windows (driver 25.8.1), motion blur on: noise in blocks of 8x8 pixels in the lots' boxes. A trial of
+  2026-12-28, one pass over the whole picture (`hud_whole`, gone), spread the noise over the whole picture. The reporter: clean with anti-aliasing off, and
+  with blur off and the 3D at 67%. So the fault goes with copying the blurred picture (same size, mode 2) into the multisampled pass; **which part
+  of that the driver gets wrong is not known**, and it was never reproduced here (HD 620, llvmpipe). Drawn apart, that copy is not made. Not yet tried on such a PC.
 - **The layer above and the menus** last, at the output's size, one sample.
 - With no polygon below the HUD (a screen of tiles) the layer below is drawn
   straight at the output's size. With some, it has the 3D's resolution.
@@ -2012,6 +2066,9 @@ ambient occlusion or live shadows, frame 4200 of three Cab603 races, the GPU's m
   its first rows before.
 - **The keys' line** names what is there: on a phone without a pad "TAP TO SELECT   PHONE'S BACK: GO BACK"
   (was the keyboard's; seen on the Pixel 3); on the first start's ROMs no Back, which does nothing there.
+- **Reset to defaults** (2026-12-30, the maintainer's wish), the last row of Settings: a pop-up asks (on Cancel, as Quit?), then `Settings::reset` gives the
+  page's rows the values of a new player (the first-start sound levels and a game's bloom with them) and `GameRows::reset_settings` the game's own. Kept: the Controls page (its
+  own reset is there), the graphics driver, the game played, and whatever the game keeps off this page. It may switch to fullscreen, the default. A test: "settings".
 
 ### 5p. The CRT look (2026-12-23; `video/crt.cpp`, `shaders/crt.frag`, Settings > CRT look)
 
@@ -2080,7 +2137,7 @@ The list (TOML; an unknown word is an error):
 - `[music.NAME]`: `track` (the music board alone, `--dsb-track`) or `file`; `seconds`, `start`, `volume`.
 - `[[clip]]`, in order: `name` and one of `take` + `from` + `until`; `card` (lines in the
   game's font, `picture` above) + `seconds`; `file` (a recording or a still) + `start` + `seconds`. Also `text` (a
-  caption; `text_at = "top"`, `text_seconds`), `against` (another take of the same frames, wiped to this one),
+  caption; `text_at`: "bottom" unless given, "above" what a game writes in the bottom left corner, "top", `text_seconds`), `against` (another take of the same frames, wiped to this one),
   `crop` (left, top, size, 0 to 1: that part fills the frame), `fade`, `volume`,
   `music` (a name: from here until another, or `none`).
 Sound: each run's `--wav`, cut by the frame count, so it never drifts from the pictures.
@@ -2131,7 +2188,104 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
 
 The pictures stayed byte-equal through both changes. Not measured: the SER8.
 
-### 5t. Ray traced reflections: a prototype (2026-12-25; branch `ray-reflections`; `video/rays.cpp`, `shaders/rays.glsl`)
+### 5t. Motion blur (2026-12-26; Settings > Motion blur; `video/mblur.cpp`, `shaders/mblur.frag`, `Scene::motion`)
+
+Off by default, in no Quality level (`motion_blur` in settings.ini; headless `--motion-blur N`; `M3_MBLUR=N` over either): Low (1) half a board picture's
+motion, High (2) a whole one. A program asks `VkRenderer::motion_blur()` and then gives `scene_between` its `motion`.
+
+- **Where things were**: `scene_between(..., motion = true)` already pairs each model with itself in the picture before; it now also
+  gives the camera's motion (still scenery's) and a list of what moves otherwise (`SceneMotion::movers`: the cars, the player's too). No motion after a camera cut.
+- **The passes**, after the 3D and before bloom: 0 each pixel's way on the screen from the depth and the camera's motion, at half
+  the size; 1 the movers' polygons over it, where nothing is nearer; 2, 3 the longest way by tile, then of the 9 tiles round;
+  4 the picture gathered along it (the published way of McGuire and others, 2012: what is in front smears over what is behind, not the other way about).
+  A smear is a 15th of the picture's height at most. Where the tiles round all move much alike, a plain mean does (a third off the cost).
+- **The HUD stays sharp**: with the blur on the 3D always has a picture of its own (`scaled()`), so the HUD's 3D is drawn after, as in 5i.
+  At the same size `scale.frag` copies pixel for pixel (mode 2).
+- **A car's windows** write no depth and smeared as the road seen through them: a mover's translucent polygons are uploaded once more
+  as one run and drawn in pass 1 too, only for models that have solid parts (not smoke, not flat shadows).
+- **A car keeping up with the eye stays sharp**: its bounce is a few pixels a picture, so a mover's blur comes in only from a fraction of the longest smear.
+- **The car the eye follows is always sharp** (2026-12-30): a wall hit or a spin jolts it past that fraction, and it smeared. A game marks its
+  instances `SceneInstance::followed` in its scene hooks while `Scene::blurred` says the blur is on (the shells set it before the walk); such an instance is
+  a mover that stands still on the screen. Rivals and scenery smear as before.
+- **A wheel's turning** is not blurred (how far it turned in a frame is not known): it goes with its car.
+- Switches: `M3_MBLUR_SHUTTER=F` the part of a picture's time, `M3_MBLUR_SHOW=1` the ways as colours (grey: still).
+
+**Cost**, PE BEGINNER frame 3900, HD 620, 1920x1080, 4x MSAA: 8.6 ms at 1, 11.3 ms at 2, and 1.4 ms more for the copy; the CPU's part +0.5 ms.
+Checked: PE, Battle on the Edge, a Scud pack; smooth motion on in the window; the Vulkan 1.1 path (the same to the byte); the validation layer (nothing from these
+passes); the dome, a mirrored race, with bloom, High ambient occlusion and the 3D at 67%, the CRT look; HDR's 16-bit picture; off, regress passes; the Windows and
+Android headless builds compile. Not checked: the SER8, a phone, an HDR screen, Windows running.
+Known: smoke and other see-through things take the motion of what is behind them.
+
+### 5u. The wet road (2026-12-26; `Scene::wet`, `Scene::mark_wet`; `video/wet.cpp`, `shaders/wet.frag`)
+
+Off unless a game asks: in `SceneExtras::built` it sets `Scene::wet` (on, its world matrix with y up), marks its cars `SceneInstance::dry`
+and calls `mark_wet`. Off, the pictures are byte-equal with the build before.
+
+- **What is ground**: by polygon, on the CPU (`mark_wet`): within 45 degrees of level (ovals bank 30 and more), of a world's viewport, and seen from
+  its upper side. "Below the eye" was tried first and left the top of a bank dry with a hard edge. Marked by bit 23 of `tex0` (`WET_GROUND`).
+  By colour, in `model.frag`: grey or blue is road (Scud's night road is teal); green or warm is grass, concrete, sand, and stays dry. The share goes into
+  the glow target's b (the target is RGBA8 once a wet road was asked for), less in fog.
+- **The passes**, at "opaque done" (5h), under everything translucent: 0 the depth as distance, half the size, one sample; 1 each ground pixel's mirrored
+  view followed over the screen, 20 steps and 5 halvings, into what is drawn there; past the picture's edge a sky colour (`SceneWet::level`, `up`); 2 the
+  4x4 noise averaged, drawn out up and down; 3 laid on, the ground darkened. Ripples and puddles are noise fixed in the world.
+- **What it cannot show**: what is not in the picture (behind the eye, under a car), and anything translucent (fences' mesh, smoke). Paint laid on
+  the road as a translucent polygon (PE's start line) mirrors nothing.
+- **Stronger than water**: 8% straight down, towards 85% at a grazing angle; true water's is not seen from the chase camera. The mirrored colours are 30% paler (the skies are very blue).
+- Made with the first scene that asks (`depth_reader`), then kept. The glow mask is averaged only where it is read, but on the Vulkan 1.1 path: its
+  passes average all targets or none, and a missing one crashed there.
+- Switches: `M3_WET_SHOW=1` the reflection alone, `2` the ground; `M3_WET_AMOUNT=A` its strength (1).
+
+**Cost**, PE BEGINNER, one frame, HD 620, 1920x1080, 4x MSAA: the GPU 22.0 ms without, 33.1 with (the passes 7.3, the mask and the extra averaging the rest); the CPU's part +1.3 ms.
+The first version took 41.9: it followed the rays through the multisampled depth and worked the puddles out at full size.
+Checked: with ambient occlusion, motion blur, reflections, live shadows and smooth motion at once; 1 and 4 samples; the Vulkan 1.1 path; bloom; the validation layer with its
+synchronisation checks (nothing new). Not checked: the SER8, a phone, Windows running, HDR.
+
+### 5v. Headlights: a point light with a way (2026-12-26; `spot_way`, `model.frag` `point_lights`)
+
+- A point light (`SceneExtras::lights`, 8 floats) whose last float is not 0 is a headlight: its way ahead in view space, folded on an octahedron,
+  12 bits a side (`spot_way`, `spot_unpack`). Full within 11 degrees, gone at 35, falling evenly to its radius; a surface seen edge-on still takes a third (roads).
+- **In the light, before the texture**: a pass of its own at "opaque done" was made first and thrown away. It could only multiply what was drawn, so a
+  floor drawn nearly black stayed black while what was light already went white where several beams met.
+- A polygon wholly outside the cone does not get the light's bit (scene.cpp): the same picture to the byte, 5.6 ms in place of 10.2 (below).
+- Self-lit polygons take none, as with every point light: Scud's night road is painted at its full light, so lamps cannot show on it.
+
+**Cost**: only polygons in reach pay. A Scud MEDIUM frame in the dark hall (3480), HD 620, 1920x1080, 4x MSAA, five cars' lamps besides the torches: the GPU 36.5 to 42.1 ms.
+
+**The dearest place, by setting** (2026-12-30; the maintainer's SER8 fell to about 50 a second there with everything at its highest). The same frame, HD 620, 1920x1080 wide,
+reflections and live shadows High; the GPU's ms, single runs that differ by up to 10 ms in the opaque pass from heat (without the wet road measured 109.1, over the 105.4 with it):
+
+| | whole | opaque | ambient occlusion and wet road |
+|---|---|---|---|
+| Quality Highest (8x MSAA, Sharp, AO High), wet road, headlights | 105.4 | 69.0 | 26.4 |
+| the same without the headlights | 100.4 | 63.1 | 27.0 |
+| without either | 100.3 | 65.7 | 23.3 |
+| with both and motion blur High | 125.5 | 74.5 | 28.2 |
+| Quality High (4x MSAA, Smooth, AO Medium), wet road, headlights | 77.8 | 52.9 | 15.3 |
+
+So the two effects are about 5% of it; the Quality level and motion blur are what to turn down. Not optimised.
+
+### 5w. Soft smoke and sun shafts: looked at, not built (2026-12-26)
+
+- **Soft smoke** (a puff fading where it nears what is behind it): Daytona 2's puffs are pictures whose own alpha falls to nothing at their edges, so
+  they meet the road and the car without a line, seen at twice the size (tyre smoke on a grafted Scud course and in Battle on the Edge). Nothing to mend, and it would
+  need the depth readable while the translucent polygons, which write it, are drawn. A game with hard-edged cards may want it: the wet road's pass 0 is the depth to give it.
+- **Sun shafts and lens glare**: the sun must be in the picture, or just off it. Daytona 2's lights and Scud's stand 60 to 70 degrees over the horizon
+  (`M3_PRINT_VPL`; six courses' races), one of Daytona's at 30 in some attract views; the race's picture reaches about 22 over the view's axis. No sun is drawn either.
+
+### 5x. Microtextures (2026-12-28; `MICRO`, `SceneVertex::lod`, `texel.glsl` `micro`)
+
+- Polygon header word 2: bit 4 a microtexture on, bits 5-7 its number, bits 2-3 its least level. Up close, where a texel of the polygon's
+  own texture covers more than a pixel of the board's picture, the board mixes in a 128 x 128 grain. We ignored the bits, as MAME does
+  (its notes ask whether Model 3 uses them): Daytona 2's road and grass do (1052 of 32471 polygons at a BEGINNER start).
+- The rule, from Supermodel (read only; our own code): the eight grains lie in the top left 256 x 512 of the **other** sheet, two across (0, 1 down the
+  left, 2, 3 beside them, 4-7 below), in the polygon's own format, always repeated, 2 / 4 / 16 / 256 of their texels to one of the texture's by least level 0-3.
+- The level at distance w is log2(w * w / lod), lod = the plane's distance from the eye x the viewport's word 3 x the texel density in header
+  word 5's top 24 bits (10.14; 12.12 before Step 1.5). It does not depend on our resolution. Below 0 the grain comes in, half a share a level, halved by each
+  least level, at most one half.
+- Seen: the fine streaks in the road at speed, as Supermodel's; the road under the car 63 to 75 (grey, BEGINNER). Cost on the HD 620 at 1080p: none
+  measurable (28.4 and 27.8 ms). `M3_MICROTEXTURE=0`: off, byte for byte the pictures of before. Water (`water.frag`) does not take it.
+
+### 5y. Ray traced reflections: a prototype (2026-12-25; branch `ray-reflections`; `video/rays.cpp`, `shaders/rays.glsl`)
 
 `M3_RAYS=1` with the reflections of 5s asked for (`Scene::reflections`); no setting of its own. Else nothing of it is made and 5s's are drawn.
 - **How**: the world's polygons (priority below 3, full-width viewports), already in one view space, become one
@@ -2152,8 +2306,12 @@ The pictures stayed byte-equal through both changes. Not measured: the SER8.
   bright things weighted up. Yellow paint still turns a little orange under blue sky.
 - **Size**: 57,000-71,000 triangles, a structure of 5.6-7.1 MB (Mesa's llvmpipe).
 - **Tested on Mesa's software driver** (`M3_GPU_CPU=1`: it has ray queries), stills only; the validation layer finds nothing new.
-  Not tested: any GPU with ray hardware (speed unknown), the window, smooth motion (`ray_back` is not moved between
-  pictures), Windows and Android builds.
+  Not tested: any GPU with ray hardware (speed unknown), the window, Windows and Android builds.
+- **Smooth motion** (2026-12-31): each model's `ray_back` polygons (`SceneInstance::first_back`, `back_count`) go with it (`scene_between`); before, they stayed
+  where the newer picture has them. Checked by the unit test `test_smooth_between` only, not in a moving picture.
+- **Brought onto `main` again** (2026-12-31, with motion blur, the wet road, microtextures): `SceneVertex` had grown from 15 words to 16 and `rays.glsl` reads it as
+  words, so every hit would have been garbage without an error; a `static_assert` in `rays.cpp` now stops the build. Without `M3_RAYS` two frames, with 5s's reflections
+  and without, are byte-equal to `main`'s (HD 620). A hit takes no microtexture, flame light or headlight.
 - **Memory** (2026-12-26): the structures and their scratch are the GPU's alone; the polygons go where the CPU can write the GPU's own
   memory, if there is such a kind (`Mem::GPU_WRITTEN`), else the CPU's.
 - **Timing**: `M3_LOG_GPU_TIME` has a mark for the structure's build ("rays' structure"); the asking is part of "opaque" and "rest of the 3D":
@@ -2369,6 +2527,34 @@ The pictures stayed byte-equal through both changes. Not measured: the SER8.
   `ProgramText::engine_label` ("Siren" there), and with `engine_half` false it starts where the effects are and leaves them.
   `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
   louder than the other effects, by the same marks. A game that gives neither: the sound as before.
+
+- **The voices' own slider** (2026-12-28; `Model3::voice_volume`, `voice_volume` in settings.ini, `--voice-volume N`): "Voices", between Effects
+  and Engine, where `ProgramText::voice_help` is set. 50, the middle, is the game's level times the `voice_samples` gain, 100 twice that
+  (gain 2: 25 the game's own level, 100 four times it). Not chosen yet: half the effects (`Settings::first_voice_volume`; 50 with those at 100), so the
+  gain is heard without touching it. Voices over 1 are raised in their slots only, the rest is not turned down for them; the sum is clamped at 16 bits. No help text: the
+  voices go with the effects, as before.
+
+### Volume above 100 (2026-12-30; `sound/limiter.h`, `run.cpp` `put_audio`, `apply_volume`)
+
+- **Asked** (Cab603 issue #6): the whole still too quiet at Volume 100. The mix leaves room by itself ("The mix" above: a race peaks near 16k of 32k).
+- **Volume goes to 200** (`Settings::VOLUME_MAX`, `FrontEnd::slider_max`; the other sliders to 100). Up to 100 it is the SDL stream's gain, as before; above,
+  the stream stays at 1 and `m3::Limiter` makes the samples louder on their way to the device, the peaks held under full scale: it hears 88 frames (2 ms) ahead,
+  the gain comes down over those and goes back up over ~0.15 s, the same for both sides. At 100 and below it only delays by the 2 ms (samples unchanged), so crossing 100 leaves no gap.
+  `put_audio` comes from either thread: a mutex; `clear_audio` empties the limiter too. The logo's pop has its own stream, 100 at most.
+- **Headless**: `--volume N`, on the `--wav` only (100, the default: the file untouched).
+- **Measured** (BEGINNER to frame 5400): Music 70, Voices and Engine 50: 200 is +6.0 dB, peak 32704, the limiter never needed. Every slider at 100: +5.9 dB, 479 samples
+  would have clipped, none did; the gain 0.73 at the least, more than 1 dB down in 0.8 % of the loud moments. Scud Race Plus: +6.0 dB, peak 31816.
+  Test `limiter` (`core603_tests`). Not checked: by ear.
+
+### The list of effects: every command played (2026-12-27; `M3_SOUND_SCAN`)
+
+- An effect is `A0 bank n` on the sound board's serial line. `M3_SOUND_SCAN="SETUP|FIRST-LAST"` (headless) starts the board alone
+  (`start_alone`), sends every n 0-7F of the banks given one after another, and prints those that sound: peak, length, "goes on" when still heard
+  after 8 s (the board is then started again). About 5 s a bank when nothing sounds, up to 40 s for a full one; several processes at once are fine.
+- Give it the game's own set-up bytes (`M3_LOG_UART`, those before the first `A0 1x`). The banks a race uses are not all there are: Daytona 2's
+  own runs used 11-15, the scan found 16-1B full too.
+- **A row that plays** (`GameRow::press`): a CHOICE whose press gives the game dir 0 while left / right and its arrows step, for a sound test.
+  A game's page opened from Settings has the arcade look as well (`arcade_menu`; it had only those opened from the main menu).
 
 ### One 68000 core, several threads (2026-12-21; `m68k_bus.h`, `sound_board.cpp`, `dsb2.cpp`)
 
@@ -4242,6 +4428,23 @@ rejects `\s`), and temporary counters in `Cpu::run`'s chain on the laptop
   8); 4b blocks that run on past a conditional branch not taken (tried:
   fewer calls, no faster; section 8 "Blocks that run on past a bc not
   taken"); 4c loops inside a block (not planned).
+
+### The process ends with the app (2026-12-31; `GameActivity.java`; Cab603's issue #12)
+
+- **The fault**: after `main` returned, Android kept the process. The next start came into it,
+  and SDL's `onCreate` (`mSDLMainFinished`) called `System.exit(0)` with the new window
+  already on top: "Process ... has died: fg TOP" in the log. Android 14 (a Pixel 3) starts the
+  app again by itself; elsewhere it may look like a crash at the second start.
+- **Fix**: the process is killed once both `main` has returned and the closing window is
+  destroyed, whichever is last (`main` may still be saving). Killed, not exited:
+  `System.exit` runs the C++ destructors under threads still running.
+- **Checked** on the Pixel 3 under an app id of its own, three starts in a row: before, the old
+  process was there at each start and `System.exit` was called; after, none is left and it is
+  not. Then with Scud Race Plus itself: three starts that ended by themselves, and five swiped away
+  while the game ran (the task removed, mostly after Home): each next start came up in a new process,
+  the title screen seen on two in a row, no crash in the log. Not a race, and not the reporter's phone
+  (Galaxy S24 Ultra, Android API 37), so whether this is all of their crash is not known.
+- **Not the kept code**: the headless `scudplus`, started three times there, loaded it each time.
 
 ### Started with the phone locked (2026-12-13; `src/main.cpp` `make_surface`)
 

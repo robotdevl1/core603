@@ -88,6 +88,9 @@ struct Walker {
     Mat coord{};                 // the viewport's coordinate system (matrix 0)
     float light[3] = {0, 0, 0};
     float light_intensity = 0, ambient = 0;
+    bool past_white = false;     // SceneExtras::light_past_white, this walk
+    bool plain_glass = false;    // SceneExtras::plain_glass, this walk
+    float lod_scale = 0;         // the viewport's texture level scale (node word 3; TECHNICAL 5x)
     std::vector<FogViewport> fog_vps;   // every viewport's fog, for the scroll fog
     SceneViewport cur_vp{};      // the viewport being walked (its fog, for Scene::record)
     SceneViewport* live_vp = nullptr;   // the same, being filled (a substitute's lighting put in by draw_substitute)
@@ -136,6 +139,7 @@ struct Walker {
     const float* inst_scales = nullptr;
     uint32_t inst_polys = 0, poly_n = 0;
     uint32_t vp_light_first = 0, vp_light_count = 0;   // this viewport's lights (set by add_lights)
+    std::vector<float> light_ways;   // 3 floats a point light: a headlight's way (spot_way), else 0
     Mat last_wv{};                                     // the last list's camera: viewports with the same share it
     uint32_t last_first = 0, last_count = 0;
     bool have_last = false;
@@ -544,6 +548,8 @@ void Walker::add_lights(const Mat& wv) {
     extras->lights(wv.m, int(vp_pri), s.point_lights);
     s.point_lights.resize(s.point_lights.size() / 8 * 8);
     vp_light_count = uint32_t(s.point_lights.size() / 8) - vp_light_first;
+    light_ways.resize(size_t(vp_light_first + vp_light_count) * 3);
+    for (size_t i = vp_light_first; i < size_t(vp_light_first) + vp_light_count; i++) spot_unpack(s.point_lights[i * 8 + 7], &light_ways[i * 3]);
     last_wv = wv; last_first = vp_light_first; last_count = vp_light_count; have_last = true;
 }
 
@@ -569,11 +575,13 @@ void Walker::model(uint32_t addr) {
     in.first_opaque = uint32_t(s.opaque.size());
     in.first_alpha = uint32_t(s.alpha.size());
     in.first_hidden = uint32_t(s.hidden.size());
+    in.first_back = uint32_t(s.ray_back.size());
     model_polys(addr, mv);
     in.hidden_count = uint32_t(s.hidden.size()) - in.first_hidden;
+    in.back_count = uint32_t(s.ray_back.size()) - in.first_back;
     in.opaque_count = uint32_t(s.opaque.size()) - in.first_opaque;
     in.alpha_count = uint32_t(s.alpha.size()) - in.first_alpha;
-    if (!in.opaque_count && !in.alpha_count && !in.hidden_count) return;
+    if (!in.opaque_count && !in.alpha_count && !in.hidden_count && !in.back_count) return;
     uint64_t k = (uint64_t(node_addr & 0xffffff) << 32) | (addr & 0xffffffffu);
     k ^= (uint64_t(vp_addr) * 4 + vp_pri) * 0x9E3779B97F4A7C15ull;
     if (rp != own_rp) k ^= 0xD0E0000000000000ull;   // the dome's models: other memories
@@ -720,6 +728,9 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             uint32_t page = ((h[4] & 0x40) ? 1 : 0) ^ tex_off_page;
             tex0 = tx | (ty << 6) | (tw << 11) | (th << 14) | (fmt << 17) | ((page + (rp != own_rp ? 2 : 0)) << 20);
             flags |= 1;
+            // a microtexture (word 2 bits 2-7: least level, on, number; TECHNICAL 5x)
+            static const bool micro_on = !getenv("M3_MICROTEXTURE") || atoi(getenv("M3_MICROTEXTURE")) != 0;
+            if (micro_on && (h[2] & 0x10)) tex0 |= MICRO | (((h[2] >> 5) & 7) << 25) | (((h[2] >> 2) & 3) << 28);
             // the polygon's colour tints the texture: every textured polygon (Supermodel's
             // rule, the default), or MAME's: contour polygons always (its
             // draw_scanline_tex_contour; the cars' decals take their colour so), others
@@ -765,7 +776,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // TECHNICAL 5 "The AI cars' windows". M3_AI_GLASS=0: the original.
         static const bool ai_glass_on = !getenv("M3_AI_GLASS") || atoi(getenv("M3_AI_GLASS")) != 0;
         int ai_glass = 0;   // 1 a side window (faces x), 2 the front or rear one
-        if (ai_glass_on && rp == own_rp && rp->step >= 0x20 && !(h[6] & 0x400) && !opaque && trans == 26 && rgb == 0x997f7f) {
+        if (ai_glass_on && !plain_glass && rp == own_rp && rp->step >= 0x20 && !(h[6] & 0x400) && !opaque && trans == 26 && rgb == 0x997f7f) {
             const float ax = std::fabs(float(int32_t(h[1]) >> 8)), ay = std::fabs(float(int32_t(h[2]) >> 8)), az = std::fabs(float(int32_t(h[3]) >> 8));
             ai_glass = (ax > ay && ax > az) ? 1 : 2;
             tex0 = 0x109014;
@@ -790,6 +801,13 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         for (int v = 0; v < nv; v++)
             for (int j = 0; j < 3; j++)
                 pv[v][j] = cur[v].x * mv.m[0][j] + cur[v].y * mv.m[1][j] + cur[v].z * mv.m[2][j] + mv.m[3][j];
+        // the player's own glass (the same texture, see above) from inside the car, all of
+        // it within 3 units of the eye (the near chase view is 4.1 behind): a third as strong
+        if (plain_glass && rp == own_rp && rp->step >= 0x20 && !opaque && (tex0 & 0x3fffff) == 0x109014) {
+            bool inside = true;
+            for (int v = 0; v < nv; v++) inside = inside && pv[v][0] * pv[v][0] + pv[v][1] * pv[v][1] + pv[v][2] * pv[v][2] < 3.0f * 3.0f;
+            if (inside) alpha8 /= 3;
+        }
         // face normal (headers 1-3, top 24 bits, 2.22 fixed point): a polygon facing
         // away from the eye is not drawn unless double-sided (then lit from its other side)
         const float n22 = 1.0f / 4194304.0f;
@@ -827,10 +845,10 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // capped at 1 (Step 1.0 boards cap it), and on Step 1.5 polygons
         // without lighting are brightened. On for Step 1.5 memories (Scud and
         // its packs); M3_SM_LIGHT=0 off, =2 every Step 2.x too; a Step 2.x game
-        // that wants it sets Real3D::light_past_white (Daytona's does not: not yet
-        // compared with Supermodel's, and the maintainer likes its look now)
+        // that wants it sets Real3D::light_past_white, or SceneExtras::light_past_white
+        // for every memory of the walk
         static const int sm_mode = getenv("M3_SM_LIGHT") ? atoi(getenv("M3_SM_LIGHT")) : 1;
-        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || ((sm_mode >= 2 || rp->light_past_white) && rp->step > 0x15));
+        const bool uncapped = sm_mode >= 1 && (rp->step == 0x15 || ((sm_mode >= 2 || rp->light_past_white || past_white) && rp->step > 0x15));
         if (uncapped) flags |= 1u << 27;
         if (smooth) flags |= 1u << 25;
         if (!(h[6] & 0x10000) && !full_light) flags |= 1u << 28;
@@ -848,9 +866,21 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             for (uint32_t k = 0; k < vp_light_count && k < 32; k++) {
                 const float* l = &s.point_lights[size_t(vp_light_first + k) * 8];
                 const float dx = l[0] - c[0], dy = l[1] - c[1], dz = l[2] - c[2], reach = l[3] + r;
-                if (dx * dx + dy * dy + dz * dz < reach * reach) lmask |= 1u << k;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 >= reach * reach) continue;
+                if (l[7] > 0) {   // a headlight: all of it outside the cone (35 degrees, model.frag's)?
+                    const float* w = &light_ways[size_t(vp_light_first + k) * 3];
+                    const float ahead = -(dx * w[0] + dy * w[1] + dz * w[2]), aside = std::sqrt(std::max(0.0f, d2 - ahead * ahead));
+                    if (aside * 0.82f - ahead * 0.573f > r) continue;
+                }
+                lmask |= 1u << k;
             }
         }
+        // the texture's level at distance w is log2(w * w / lod): the polygon's plane's
+        // distance from the eye, its texel density (header word 5's top 24 bits, 10.14;
+        // 12.12 before Step 1.5) and the viewport's scale (TECHNICAL 5x)
+        float lod = 0;
+        if (tex0 & MICRO) lod = std::fabs(fn[0] * pv[0][0] + fn[1] * pv[0][1] + fn[2] * pv[0][2]) * lod_scale * float(h[5] >> 8) / (rp->step >= 0x15 ? 16384.0f : 4096.0f);
         SceneVertex out[4];
         for (int v = 0; v < nv; v++) {
             const V& c = cur[v];
@@ -899,6 +929,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             o.flags = flags;
             o.probe[0] = vs; o.probe[1] = va;
             o.lights = lmask;
+            o.lod = lod;
         }
         auto& dst = behind ? s.ray_back : alpha ? s.alpha : s.opaque;
         for (int v = 2; v < nv; v++) {
@@ -954,6 +985,8 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
         fprintf(stderr, "frustum pri %d %gx%g at %g,%g: tangents l %g r %g t %g b %g; w8-11 %g %g %g %g\n", pri, v.w, v.h, v.x, v.y, l, rr, t, b,
                 f32(node[8]), f32(node[9]), f32(node[10]), f32(node[11]));
     matrix_base = node[22];
+    lod_scale = std::fabs(f32(node[3]));
+    if (!std::isfinite(lod_scale)) lod_scale = 0;
     // sun vector (words 5, 6, 4 = x, y, z) is in the Real3D's eye space, z into the screen;
     // ours has z out of it (w = -z), so z is negated (MAME leaves it as it is)
     static const uint32_t light_from = getenv("M3_VP_LIGHT_FROM") ? uint32_t(strtoul(getenv("M3_VP_LIGHT_FROM"), nullptr, 16)) : 0;   // debug: every viewport lit as that one (sun, intensity, ambient)
@@ -1056,7 +1089,7 @@ void Walker::viewport(int pri, uint32_t addr, int depth) {
 
 bool scene_tint_all = true;
 void walk_node(const Real3D& mem, uint32_t node, const float* m12, Scene& s, std::vector<float>* bake) {
-    s.opaque.clear(); s.alpha.clear(); s.hidden.clear(); s.instances.clear(); s.nodes = 0;
+    s.opaque.clear(); s.alpha.clear(); s.hidden.clear(); s.ray_back.clear(); s.instances.clear(); s.nodes = 0;
     Walker w{&mem, s};
     w.own_rp = nullptr;          // all of it the node's memories'
     w.no_cull = true;            // both sides of every polygon
@@ -1089,16 +1122,43 @@ void Scene::build(const Real3D& r, int dump) {
     shadow.level = 0;
     reflections = false;
     reflect_sky = Sky{};
+    wet = SceneWet{};
     models = polygons = nodes = 0;
     unit = r.units_per_metre;
     Walker w{&r, *this};
     w.own_rp = &r;
     w.extras = extras.get();
     w.keep_hidden = extras && extras->keep_hidden();
+    w.past_white = extras && extras->light_past_white();
+    w.plain_glass = extras && extras->plain_glass();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
     if (extras) extras->built(*this);
+}
+
+void spot_unpack(float packed, float w[3]) {
+    w[0] = w[1] = w[2] = 0;
+    if (packed <= 0) return;
+    float x = std::fmod(packed - 1, 4096.0f) / 2047.5f - 1, y = std::floor((packed - 1) / 4096.0f) / 2047.5f - 1;
+    const float z = 1 - std::fabs(x) - std::fabs(y);
+    if (z < 0) {
+        const float a = (1 - std::fabs(y)) * (x < 0 ? -1.0f : 1.0f), b = (1 - std::fabs(x)) * (y < 0 ? -1.0f : 1.0f);
+        x = a; y = b;
+    }
+    const float l = std::sqrt(x * x + y * y + z * z);
+    w[0] = x / l; w[1] = y / l; w[2] = z / l;
+}
+
+float spot_way(const float w[3]) {
+    const float l = std::max(std::fabs(w[0]) + std::fabs(w[1]) + std::fabs(w[2]), 1e-6f);
+    float x = w[0] / l, y = w[1] / l;
+    if (w[2] < 0) {
+        const float a = (1 - std::fabs(y)) * (x < 0 ? -1.0f : 1.0f), b = (1 - std::fabs(x)) * (y < 0 ? -1.0f : 1.0f);
+        x = a; y = b;
+    }
+    auto bits = [](float v) { return std::floor(std::clamp((v + 1) * 2047.5f + 0.5f, 0.0f, 4095.0f)); };
+    return 1 + bits(x) + 4096 * bits(y);
 }
 
 void Scene::mark_caster(SceneInstance& in, bool takes) {
@@ -1306,10 +1366,10 @@ void Scene::record(const Real3D& r, SectionRecord& rec) {
 
 void scene_sections(std::unordered_map<uint64_t, uint32_t>* out) { sections_out = out; }
 
-bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
-    if (&prev == &cur || t >= 1.0f || cur.instances.empty() || prev.instances.empty()) return false;
+bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, bool blur) {
+    if (&prev == &cur || (t >= 1.0f && !blur) || cur.instances.empty() || prev.instances.empty()) return false;
     const auto between_t0 = std::chrono::steady_clock::now();
-    t = std::max(t, 0.0f);
+    t = std::clamp(t, 0.0f, 1.0f);
     // prev's instances by key, in order (a key drawn twice: matched in turn)
     thread_local std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> first;   // key -> (first index, taken)
     thread_local std::vector<uint32_t> next_same;
@@ -1443,6 +1503,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     }
     if (print_smooth)
         fprintf(stderr, "smooth: rematch %.3f ms (%zu instances)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rematch_t0).count(), cur.instances.size());
+    thread_local std::vector<std::pair<uint32_t, uint32_t>> leapt, near_kept;   // cur, prev instances: paired, but jumped
+    leapt.clear(); near_kept.clear();
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (match[i] < 0) continue;
@@ -1451,9 +1513,45 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         vp_matched[c.viewport]++;
         const int jump = jumped(p.m, c.m);
         if (jump) vp_jumped[c.viewport]++;
-        if (jump == 2) { match[i] = -1; if (print_smooth) { float d2 = c.m[3][0]*c.m[3][0]+c.m[3][1]*c.m[3][1]+c.m[3][2]*c.m[3][2]; fprintf(stderr, "smooth jump: vp %u key %llx dist %.1f\n", c.viewport, (unsigned long long)c.key, std::sqrt(d2)); } }
+        if (jump == 2) { leapt.push_back({uint32_t(i), uint32_t(match[i])}); match[i] = -1; if (print_smooth) { float d2 = c.m[3][0]*c.m[3][0]+c.m[3][1]*c.m[3][1]+c.m[3][2]*c.m[3][2]; fprintf(stderr, "smooth jump: vp %u key %llx dist %.1f\n", c.viewport, (unsigned long long)c.key, std::sqrt(d2)); } }
         else if (jump == 1) { spin[i] = 1; spun++; }
     }
+    // a part of a car that sweeps close past the eye moves by more than the jump's
+    // share of its distance, and was unpaired, though its car's body, larger and
+    // further off, was not: the wheels stood off the car, or were left out of it.
+    // Kept if the nearest thing that moved plainly says it was just there
+    // (TECHNICAL 5b "Smoothing: a car close past the eye")
+    static const bool no_near = getenv("M3_SMOOTH_NO_NEAR") != nullptr;   // debug: as before
+    size_t kept_near = 0;
+    if (!no_near)
+        for (auto [i, j] : leapt) {
+            const SceneInstance& c = cur.instances[i];
+            int32_t by = -1;
+            float bd = 16.0f * cur.unit * cur.unit;   // 4 m
+            for (uint32_t u = 0; u < cur.instances.size(); u++) {
+                if (match[u] < 0 || spin[u] || cur.viewports[cur.instances[u].viewport].priority != cur.viewports[c.viewport].priority) continue;
+                const float* q = cur.instances[u].m[3];
+                const float d = (q[0] - c.m[3][0]) * (q[0] - c.m[3][0]) + (q[1] - c.m[3][1]) * (q[1] - c.m[3][1]) + (q[2] - c.m[3][2]) * (q[2] - c.m[3][2]);
+                if (d < bd) { bd = d; by = int32_t(u); }
+            }
+            float k[4][3], pred[4][3];
+            if (by < 0 || !motion(cur.instances[size_t(by)].m, prev.instances[size_t(match[size_t(by)])].m, k)) continue;
+            affine_mul(c.m, k, pred);
+            const SceneInstance& p = prev.instances[j];
+            if (std::hypot(p.m[3][0] - pred[3][0], p.m[3][1] - pred[3][1], p.m[3][2] - pred[3][2]) > 0.3f * cur.unit) continue;
+            near_kept.push_back({i, j});
+        }
+    for (auto [i, j] : near_kept) {   // (after the search: a kept one is no witness for the next)
+        const SceneInstance &c = cur.instances[i], &p = prev.instances[j];
+        match[i] = int32_t(j);
+        vp_jumped[c.viewport]--;
+        float turned[4][3];
+        std::memcpy(turned, p.m, sizeof turned);
+        std::memcpy(turned[3], c.m[3], sizeof turned[3]);
+        if (jumped(turned, c.m)) { spin[i] = 1; spun++; }
+        kept_near++;
+    }
+    if (print_smooth) fprintf(stderr, "smooth: %zu of %zu jumps kept by the thing beside them\n", kept_near, leapt.size());
     if (print_smooth)
         fprintf(stderr, "smooth: %zu of %zu instances matched (prev %zu), %zu turned too far (place only)\n", matched, cur.instances.size(), prev.instances.size(), spun);
     if (!matched) return false;
@@ -1517,6 +1615,8 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     const float MOVER = 4.0f * cur.unit;   // metres in a frame: a car at 310 km/h 1.5
     thread_local std::vector<uint8_t> borrowed;
     borrowed.assign(cur.viewports.size(), 0);
+    thread_local std::vector<uint8_t> steady;   // by its pairs, seen by the same eye as the fullest: no cut of its own
+    steady.assign(cur.viewports.size(), 0);
     auto moved = [&](const SceneInstance& c, const SceneInstance& p, int32_t by) {
         float k[4][3], pred[4][3];
         std::memcpy(k, back[size_t(by)].data(), sizeof k);
@@ -1528,12 +1628,21 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     for (size_t v = 0; v < cur.viewports.size() && !no_borrow; v++)
         if (vp_back[v] >= 0 && cur.viewports[v].priority == 0 && vp_list[v].size() > fullest) { fullest = vp_list[v].size(); camera = vp_back[v]; }
     for (size_t v = 0; v < cur.viewports.size() && camera >= 0; v++) {
-        if (vp_back[v] >= 0 || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
+        if (v == cur.instances[size_t(camera)].viewport || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
         size_t fits = 0;
         for (uint32_t i : vp_list[v]) fits += moved(cur.instances[i], prev.instances[size_t(match[i])], camera) < MOVER;
         if (fits * 2 < vp_list[v].size()) continue;
-        borrowed[v] = 1;
+        steady[v] = 1;
+        borrowed[v] = vp_back[v] < 0;
     }
+    // most of a viewport's models jumping is a camera cut, but a spinning wheel
+    // counts as a jump, and the rivals' viewport is mostly wheels: one that fits
+    // the camera's motion was not cut (else, now and then, the rivals were drawn
+    // unsmoothed for a frame; TECHNICAL 5b "Smoothing: the rivals' wheels taken for a cut")
+    // The player's car too: its parts agree with each other, and with its tyres burning most of its
+    // viewport is puffs of smoke and tyres that jump (TECHNICAL 5b "Smoothing: a burnout taken for a cut")
+    static const bool no_steady = getenv("M3_SMOOTH_NO_STEADY") != nullptr;   // debug: as before
+    auto was_cut = [&](uint32_t v) { return !(no_steady ? borrowed[v] : steady[v]) && vp_jumped[v] * 2 > vp_matched[v]; };
     // a thing whose model (and node) is another each picture, such as an
     // animated head or a walker: its key has no pair, and the camera's motion
     // left a boy's head behind the car he sits in. Paired with one of those
@@ -1647,7 +1756,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.opaque = cur.opaque;
     out.alpha = cur.alpha;
     out.hidden = cur.hidden;
-    out.ray_back = cur.ray_back;   // (the prototype: not moved)
+    out.ray_back = cur.ray_back;
     out.point_lights = cur.point_lights;   // (the frame's own: they do not move with the smoothing)
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.scroll_fog = cur.scroll_fog;
@@ -1655,6 +1764,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
     out.water = cur.water;
     out.reflections = cur.reflections;
     out.reflect_sky = cur.reflect_sky;
+    out.wet = cur.wet;   // (its matrix: below)
     out.shadow = cur.shadow;   // (its matrix goes between below, unless the camera cut)
     if (cur.water.on && prev.water.on && cur.water.time > prev.water.time && cur.water.time - prev.water.time < 0.5f)
         out.water.time = prev.water.time + (cur.water.time - prev.water.time) * t;
@@ -1662,7 +1772,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         // cut: a viewport of casters stays as cur (as its models do, below)
         bool cut = false;
         for (const SceneInstance& c : cur.instances)
-            cut = cut || (c.caster && c.viewport < cur.viewports.size() && vp_jumped[c.viewport] * 2 > vp_matched[c.viewport]);
+            cut = cut || (c.caster && c.viewport < cur.viewports.size() && was_cut(c.viewport));
         if (!cut)   // each foot between its two places, as its caster
             for (SceneShadow::Foot& f : out.shadow.feet) {
                 const SceneShadow::Foot* from = nullptr;
@@ -1683,11 +1793,42 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 3; b++) out.shadow.world[a][b] = prev.shadow.world[a][b] + (cur.shadow.world[a][b] - prev.shadow.world[a][b]) * t;
     }
+    if (cur.wet.on && prev.wet.on && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport))
+        for (int a = 0; a < 4; a++)
+            for (int b = 0; b < 3; b++) out.wet.world[a][b] = prev.wet.world[a][b] + (cur.wet.world[a][b] - prev.wet.world[a][b]) * t;
+    // motion blur (TECHNICAL 5t): the camera's motion, and below what moves otherwise
+    out.motion.on = blur && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport);
+    out.motion.movers.clear();
+    if (out.motion.on) std::memcpy(out.motion.camera, back[size_t(camera)].data(), sizeof out.motion.camera);
+    auto note_mover = [&](uint32_t i, const float (&pm)[4][3]) {
+        const SceneInstance& c = cur.instances[i];
+        if (!c.opaque_count || cur.viewports[c.viewport].priority >= 3) return;
+        SceneMotion::Mover m{i, {}};
+        float then[4][3];
+        std::memcpy(then, pm, sizeof then);
+        if (spin[i]) std::memcpy(then, c.m, 9 * sizeof(float));   // (a wheel: how far it turned is not known)
+        if (!motion(c.m, then, m.back)) return;
+        // as the camera's within a pixel or so, at three of its corners: still scenery
+        bool still = true;
+        for (uint32_t k : {0u, c.opaque_count / 2, c.opaque_count - 1}) {
+            const float* p = cur.opaque[c.first_opaque + k].pos;
+            float e = 0;
+            for (int j = 0; j < 3; j++) {
+                const float d = m.back[3][j] - out.motion.camera[3][j] + p[0] * (m.back[0][j] - out.motion.camera[0][j]) + p[1] * (m.back[1][j] - out.motion.camera[1][j]) +
+                                p[2] * (m.back[2][j] - out.motion.camera[2][j]);
+                e += d * d;
+            }
+            still = still && e < 1e-6f * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+        }
+        if (!still) out.motion.movers.push_back(m);
+    };
     static const bool no_place = getenv("M3_SMOOTH_NO_PLACE") != nullptr;
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (c.viewport >= cur.viewports.size()) continue;
-        if (vp_jumped[c.viewport] * 2 > vp_matched[c.viewport] || hold[i]) continue;   // the camera cut: as cur
+        if (was_cut(c.viewport) || hold[i]) continue;   // the camera cut: as cur
+        // what the eye follows stays sharp however it turns or is thrown about (a spin, a wall), and new parts of it too
+        if (out.motion.on && c.followed && c.opaque_count) out.motion.movers.push_back({uint32_t(i), {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}}});
         float pm[4][3];
         if (match[i] >= 0) std::memcpy(pm, prev.instances[size_t(match[i])].m, sizeof pm);
         else if (vp_back[c.viewport] >= 0 && !no_place) {   // new or jumped (debug: M3_SMOOTH_NO_PLACE draws them as cur): where the camera's motion puts it
@@ -1701,6 +1842,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
             affine_mul(c.m, k, pm);
             placed++;
         } else continue;
+        if (out.motion.on && !c.followed) note_mover(uint32_t(i), pm);
         float mt[4][3], d[4][3];
         for (int a = 0; a < 4; a++)
             for (int b = 0; b < 3; b++) mt[a][b] = (a < 3 && spin[i]) ? c.m[a][b] : pm[a][b] + (c.m[a][b] - pm[a][b]) * t;
@@ -1722,6 +1864,12 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out) {
         move(out.opaque, c.first_opaque, c.opaque_count);
         move(out.alpha, c.first_alpha, c.alpha_count);
         if (c.caster) move(out.hidden, c.first_hidden, c.hidden_count);
+        move(out.ray_back, c.first_back, c.back_count);   // (none but with rays)
+    }
+    if (print_smooth && blur) {
+        size_t f = 0;
+        for (const SceneInstance& c : cur.instances) f += c.followed;
+        fprintf(stderr, "smooth: motion %s, %zu movers, %zu instances followed\n", out.motion.on ? "known" : "not known", out.motion.movers.size(), f);
     }
     if (print_smooth)   // debug
         fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,

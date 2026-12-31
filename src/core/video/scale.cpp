@@ -50,13 +50,13 @@ void VkRenderer::size_3d(const RenderSettings& s, VkSampleCountFlagBits smp, int
 
 bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: its sets' and push constants' layout
     if (!scale_dpool) {
-        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4};
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dp.maxSets = 2; dp.poolSizeCount = 1; dp.pPoolSizes = &ps;
+        dp.maxSets = 3; dp.poolSizeCount = 1; dp.pPoolSizes = &ps;
         vkCreateDescriptorPool(dev, &dp, nullptr, &scale_dpool);
-        const VkDescriptorSetLayout layouts[2] = {bloom_dsl, bloom_dsl};
+        const VkDescriptorSetLayout layouts[3] = {bloom_dsl, bloom_dsl, bloom_dsl};
         VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        da.descriptorPool = scale_dpool; da.descriptorSetCount = 2; da.pSetLayouts = layouts;
+        da.descriptorPool = scale_dpool; da.descriptorSetCount = 3; da.pSetLayouts = layouts;
         if (vkAllocateDescriptorSets(dev, &da, scale_set) != VK_SUCCESS) { err = "Vulkan: the 3D's resolution: descriptor sets"; return false; }
     }
     auto module = [&](const uint32_t* code, size_t bytes) {
@@ -68,7 +68,8 @@ bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: 
     };
     VkShaderModule vs = module(bloom_vert_spv, sizeof bloom_vert_spv), fs = module(scale_frag_spv, sizeof scale_frag_spv);
     // hud: in the HUD pieces' pass (the 3D's sample count, a depth target)
-    auto build = [&](bool hud, VkPipeline& out) {
+    // over: the HUD's 3D drawn apart, laid on the picture (its alpha: what shows of the picture)
+    auto build = [&](bool hud, VkPipeline& out, bool over = false) {
         VkPipelineShaderStageCreateInfo st[2]{};
         st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vs; st[0].pName = "main";
@@ -85,6 +86,11 @@ bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: 
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         VkPipelineColorBlendAttachmentState cb{};
         cb.colorWriteMask = 0xf;
+        if (over) {
+            cb.blendEnable = VK_TRUE;
+            cb.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; cb.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; cb.colorBlendOp = VK_BLEND_OP_ADD;
+            cb.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; cb.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cb.alphaBlendOp = VK_BLEND_OP_ADD;
+        }
         VkPipelineColorBlendStateCreateInfo cbs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         cbs.attachmentCount = 1; cbs.pAttachments = &cb;
         VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
@@ -103,7 +109,7 @@ bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: 
         gp.layout = bloom_layout;
         return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
-    const bool ok = build(false, pipe_scale) && build(true, pipe_scale_hud);
+    const bool ok = build(false, pipe_scale) && build(true, pipe_scale_hud) && (!hud_over || build(false, pipe_scale_over, true));
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
     if (!ok) err = "Vulkan: the pipelines of the 3D's resolution could not be created";
@@ -117,19 +123,23 @@ void VkRenderer::create_scale_targets() {
     hud_depth = make_image(W, H, 1, DEPTH_FMT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, samples);
     if (samples != VK_SAMPLE_COUNT_1_BIT)
         hud_ms = make_image(W, H, 1, color_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, samples);
-    const VkDescriptorImageInfo pic{sampler_linear, color_3d.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+    if (hud_over && samples != VK_SAMPLE_COUNT_1_BIT)
+        hud_1x = make_image(W, H, 1, color_fmt(), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    const VkDescriptorImageInfo pic{sampler_linear, picture_3d().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                 glo{sampler_linear, bloom_lv[0].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-    VkWriteDescriptorSet w[4]{};
-    for (uint32_t i = 0; i < 4; i++) {   // set 0 without bloom: the picture stands in for the glow (not read)
+    const VkDescriptorImageInfo apart{sampler_linear, hud_1x.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const uint32_t n = hud_1x.img ? 6 : 4;
+    VkWriteDescriptorSet w[6]{};
+    for (uint32_t i = 0; i < n; i++) {   // set 0 without bloom: the picture stands in for the glow (not read)
         w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[i].dstSet = scale_set[i / 2]; w[i].dstBinding = i & 1; w[i].descriptorCount = 1;
-        w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = i == 3 ? &glo : &pic;
+        w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = i >= 4 ? &apart : i == 3 ? &glo : &pic;
     }
-    vkUpdateDescriptorSets(dev, 4, w, 0, nullptr);
+    vkUpdateDescriptorSets(dev, n, w, 0, nullptr);
 }
 
 void VkRenderer::destroy_scale_targets() {
-    for (Image* i : {&color_3d, &hud_ms, &hud_depth}) free_image(*i);
+    for (Image* i : {&color_3d, &hud_ms, &hud_1x, &hud_depth}) free_image(*i);
 }
 
 void VkRenderer::destroy_scale() {

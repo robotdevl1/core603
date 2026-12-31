@@ -1,16 +1,21 @@
 // Reflections in the cars' paint and glass by ray queries: a PROTOTYPE (M3_RAYS=1
-// with Scene::reflections; TECHNICAL 5t). Each picture's world polygons, already in one
+// with Scene::reflections; TECHNICAL 5y). Each picture's world polygons, already in one
 // view space, become one acceleration structure, built anew; the marked cars'
 // pipelines (VkRenderer::coat) take model.frag's RAYS build, which asks it. Off, or
 // a GPU without ray queries: nothing here is made, and reflect.cpp's are drawn.
 #include "scene.h"
 #include "vk_renderer.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace m3 {
+
+// rays.glsl reads the vertices as words: a new member of SceneVertex changes its WORDS, and maybe the places it reads
+static_assert(sizeof(SceneVertex) == 16 * 4 && offsetof(SceneVertex, uv) == 3 * 4 && offsetof(SceneVertex, shade) == 5 * 4 && offsetof(SceneVertex, color) == 6 * 4 &&
+              offsetof(SceneVertex, tex0) == 7 * 4 && offsetof(SceneVertex, flags) == 8 * 4);
 
 bool rays_asked() {
     static const bool on = getenv("M3_RAYS") && atoi(getenv("M3_RAYS"));

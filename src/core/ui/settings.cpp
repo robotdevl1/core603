@@ -38,16 +38,18 @@ bool Settings::load(const std::string& path, GameLines* game) {
         else if (!strcmp(key, "render_height")) render_height = v <= 0 ? 0 : v <= 240 ? 240 : v <= 384 ? 384 : v <= 540 ? 540 : v <= 720 ? 720 : 1080;
         else if (!strcmp(key, "scale_3d")) scale_3d = nearest_scale_3d(v);
         else if (!strcmp(key, "ambient_occlusion")) ao = std::clamp(v, 0, 3);
+        else if (!strcmp(key, "motion_blur")) motion_blur = std::clamp(v, 0, 2);
         else if (!strcmp(key, "hdr")) hdr = v != 0;
         else if (!strcmp(key, "hdr_white")) hdr_white = nearest_hdr_white(v);
         else if (!strcmp(key, "crt")) crt = std::clamp(v, 0, 4);
         else if (!strcmp(key, "crt_lines")) { crt_lines = 0; for (int n : CRT_LINES) if (n == v) crt_lines = v; }
         else if (!strcmp(key, "crt_gaps")) crt_gaps = std::clamp(v, 0, 2);
         else if (!strcmp(key, "crt_curve")) crt_curve = std::clamp(v, 0, 2);
-        else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, 100);
+        else if (!strcmp(key, "volume")) volume = std::clamp(v, 0, VOLUME_MAX);
         else if (!strcmp(key, "music_volume")) music_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "sfx_volume")) sfx_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "engine_volume")) engine_volume = std::clamp(v, 0, 100);
+        else if (!strcmp(key, "voice_volume")) voice_volume = std::clamp(v, 0, 100);
         else if (!strcmp(key, "max_aspect")) max_aspect = std::clamp(v, 0, 2);
         else if (!strcmp(key, "menu_colours")) menu_colour = std::clamp(v, 0, 2);
         // before 2026-12-08 (yellow the default): yellow there means none chosen, now red
@@ -73,6 +75,18 @@ void Settings::first_engine_volume(bool half) {
     if (!half) { engine_volume = sfx_volume; return; }
     if (sfx_volume == 80) sfx_volume = 100;
     engine_volume = sfx_volume / 2;
+}
+
+void Settings::reset(bool engine, bool engine_half, bool voices) {
+    Settings d;
+    if (game_bloom) d.bloom_by_default();
+    if (engine) d.first_engine_volume(engine_half);
+    if (voices) d.first_voice_volume();
+    // not on the page: kept
+    d.dead_zone = dead_zone; d.wheel_dead_zone = wheel_dead_zone; d.wheel_range = wheel_range;
+    d.force_strength = force_strength; d.pad_rumble = pad_rumble; d.force_reverse = force_reverse;
+    d.steer_speed = steer_speed; d.gpu_driver = gpu_driver; d.bind = bind; d.game_set = game_set;
+    *this = d;
 }
 
 const Settings::Quality Settings::QUALITIES[QUALITY_COUNT] = {
@@ -126,6 +140,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# the 3D's own resolution, percent of the picture's (50, 67, 75, 85, 100, 125, 150, 200); the HUD and the menus always at 100\nscale_3d = %d\n", scale_3d);
     fprintf(f, "# 1 a glow round the brightest things (lamps, flames, tail lights, the sun's glints), 0 none (the arcade's)\nbloom = %d\n", bloom);
     fprintf(f, "# soft shade where little light gets in (under the cars, along the walls): 0 off (the arcade's), 1 low, 2 medium, 3 high\nambient_occlusion = %d\n", ao);
+    fprintf(f, "# the road and the scenery blurred by speed: 0 off (the arcade's), 1 low, 2 high\nmotion_blur = %d\n", motion_blur);
     fprintf(f, "# 1 HDR where the screen offers it (lamps and glints brighter than white), 0 none; the brightness of white then, in nits (100, 150, 200, 250, 300, 400, 500, 600 or 800)\nhdr = %d\nhdr_white = %d\n", hdr, hdr_white);
     fprintf(f, "# the look of an arcade tube: 0 off, 1 scanlines, 2 scanlines and colour stripes, 3 like a Trinitron, 4 like a JVC\ncrt = %d\n", crt);
     fprintf(f, "# its lines down the screen (0 by itself, 240, 288, 384, 480), the gaps between them (0 thin, 1 normal, 2 thick), its glass (0 flat, 1 slightly curved, 2 curved)\ncrt_lines = %d\ncrt_gaps = %d\ncrt_curve = %d\n", crt_lines, crt_gaps, crt_curve);
@@ -136,6 +151,7 @@ bool Settings::save(const std::string& path, const GameLines* game) const {
     fprintf(f, "# the menu's colour: 0 yellow, 1 blue, 2 red\nmenu_colours = %d\n", menu_colour);
     fprintf(f, "music_volume = %d\nsfx_volume = %d\n", music_volume, sfx_volume);
     if (engine_volume >= 0) fprintf(f, "# the player's own engine, or what the game's slider under Effects names (the other effects: sfx_volume)\nengine_volume = %d\n", engine_volume);
+    if (voice_volume >= 0) fprintf(f, "# the voices the game's Voices slider names (the other effects: sfx_volume)\nvoice_volume = %d\n", voice_volume);
     fprintf(f, "# gamepad sticks: percent ignored around the middle\ndead_zone = %d\n", dead_zone);
     fprintf(f, "# wheels and other joysticks: percent ignored around the middle\nwheel_dead_zone = %d\n", wheel_dead_zone);
     fprintf(f, "# wheels: full lock at this percent of the wheel's turn each way (20..100; a 900-degree wheel at 30: 135 degrees)\nwheel_range = %d\n", wheel_range);

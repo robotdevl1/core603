@@ -217,7 +217,7 @@ class List:
             return None
         lines = [c["text"]] if isinstance(c["text"], str) else c["text"]
         p = os.path.abspath(self.path(c, ".text.png"))
-        self.text_picture(lines, small=True, top=c.get("text_at") == "top").save(p)
+        self.text_picture(lines, small=True, at=c.get("text_at", "bottom")).save(p)
         return p
 
     def encode(self, inputs, c, n, out, scale="bicubic", crf=None, plain=False):
@@ -238,7 +238,7 @@ class List:
 
     # --- the game's font
 
-    def text_picture(self, lines, small=False, picture=None, top=False):
+    def text_picture(self, lines, small=False, picture=None, at="bottom"):
         from PIL import Image, ImageColor
         font = self.video.get("font") or f"data/{game_conf.sets(self.conf)[0]}/font.png"
         if not os.path.exists(font):
@@ -289,7 +289,8 @@ class List:
             rows.insert(0, pic.resize((round(pic.width * k), round(pic.height * k)), Image.LANCZOS))
         high = sum(r.height for r in rows) + gap * (len(rows) - 1)
         im = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0) if small else ImageColor.getrgb(self.video.get("colour", "#10183a")) + (255,))
-        y = round(self.h * 0.02) if small and top else round(self.h * 0.95) - high if small else (self.h - high) // 2
+        # small: at the bottom, "above" what a game writes in the bottom corner, or at the top
+        y = (self.h - high) // 2 if not small else round(self.h * 0.02) if at == "top" else round(self.h * (0.79 if at == "above" else 0.95)) - high
         for r in rows:
             im.alpha_composite(r, (round(self.w * 0.04) if small else (self.w - r.width) // 2, max(y, 0)))
             y += r.height + gap

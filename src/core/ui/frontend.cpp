@@ -69,6 +69,7 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"", "", SLOT, NONE, int(GameRows::Slot::Display)},   // the game's
         {"Bloom", "", TOGGLE, BLOOM},
         {"Ambient occlusion", "Soft shade where little light gets in: under the cars, along the walls and in corners. Higher is finer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, AMBIENT_OCCLUSION},
+        {"Motion blur", "The road and the scenery streak past with speed; your car, the cars that keep up with it and the race display stay sharp. High is longer and costs more of the graphics card. Off: the arcade's picture.", CHOICE, MOTION_BLUR},
         {"Display", "", SECTION, NONE},
 #ifndef __ANDROID__   // a phone's app is always the whole screen
         {"Fullscreen", "Fill the whole screen. F11 or Alt+Enter also switch it.", TOGGLE, FULLSCREEN},
@@ -85,11 +86,14 @@ const std::vector<FrontEnd::Item>& FrontEnd::items_for(Screen scr) const {
         {"Scanline gaps", "How dark and wide the gaps between the lines are.", CHOICE, CRT_GAPS},
         {"Curved screen", "The picture bent towards its edges, with round corners, as on a tube's glass. A Trinitron's sides stay straight.", CHOICE, CRT_CURVE},
         {"Sound", "", SECTION, NONE},
-        {"Volume", "All of the game's sound.", SLIDER, VOLUME},
+        {"Volume", "All of the game's sound. Above 100: louder than the game, its loudest moments held back.", SLIDER, VOLUME},
         {"Music", "", SLIDER, MUSIC_VOLUME},
         {"Effects", "", SLIDER, SFX_VOLUME},
+        {"Voices", "", SLIDER, VOICE_VOLUME},
         {"Engine", "", SLIDER, ENGINE_VOLUME},
         {"", "", SLOT, NONE, int(GameRows::Slot::Sound)},     // the game's
+        {"", "", SECTION, NONE},
+        {"Reset to defaults", "Everything on this page back to how it came. Your controls, game options, records and ROMs stay.", BUTTON, RESET_SETTINGS},
         {"Back", "Settings are saved as you change them.", BUTTON, BACK},
     };
     static const std::vector<Item> arcade_items = {{"", "", SLOT, NONE, int(GameRows::Slot::Arcade)}};   // the game's page
@@ -222,6 +226,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
     std::vector<GameRow> g;
     for (const Item& i : core) {
         if (i.id == ENGINE_VOLUME && program.engine_help.empty()) continue;   // a game without one
+        if (i.id == VOICE_VOLUME && program.voice_help.empty()) continue;
         if (i.kind != SLOT) {
             out.push_back(i);
             switch (i.id) {   // the lines a game may word its own way
@@ -229,6 +234,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
             case BLOOM: out.back().hint = program.bloom_help; break;
             case MUSIC_VOLUME: out.back().hint = program.music_help; break;
             case SFX_VOLUME: out.back().hint = program.effects_help; break;
+            case VOICE_VOLUME: out.back().hint = program.voice_help; break;
             case ENGINE_VOLUME: out.back().hint = program.engine_help; out.back().label = program.engine_label; break;
             default: break;
             }
@@ -239,7 +245,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
         rows->rows(GameRows::Slot(i.action), set, games, g);
         for (const GameRow& r : g) {
             if (r.id < 0) out.push_back({r.label, r.hint, BUTTON, BACK});
-            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
+            else out.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit, r.press});
         }
     }
 }
@@ -470,6 +476,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case VOLUME: return std::to_string(settings->volume);
     case MUSIC_VOLUME: return std::to_string(settings->music_volume);
     case SFX_VOLUME: return std::to_string(settings->sfx_volume);
+    case VOICE_VOLUME: return std::to_string(std::max(settings->voice_volume, 0));
     case ENGINE_VOLUME: return std::to_string(std::max(settings->engine_volume, 0));
     case WHEEL_DEAD: return std::to_string(settings->wheel_dead_zone) + "%";
     case STICK_DEAD: return std::to_string(settings->dead_zone) + "%";
@@ -491,6 +498,7 @@ std::string FrontEnd::value_text(const Item& it) const {
     case CRT_LINES: return settings->crt_lines ? std::to_string(settings->crt_lines) : "Auto";
     case CRT_GAPS: { static const char* const names[3] = {"Thin", "Normal", "Thick"}; return names[std::clamp(settings->crt_gaps, 0, 2)]; }
     case CRT_CURVE: { static const char* const names[3] = {"Off", "Slight", "Full"}; return names[std::clamp(settings->crt_curve, 0, 2)]; }
+    case MOTION_BLUR: { static const char* const names[3] = {"Off", "Low", "High"}; return names[std::clamp(settings->motion_blur, 0, 2)]; }
     case AMBIENT_OCCLUSION: { static const char* const names[4] = {"Off", "Low", "Medium", "High"}; return names[std::clamp(settings->ao, 0, 3)]; }
     case SCALE_3D: return std::to_string(settings->scale_3d) + "%";
     case GPU_DRIVER:
@@ -556,7 +564,8 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     case GAME_OWN: {
         if (!rows) return Request::None;
         PageMove mv;
-        const Request r = rows->activate(game, it.game_id, it.action, it.kind == CHOICE ? choice_dir(dir, mx) : dir, mv);
+        const bool pressed = it.press && !dir && !(mx >= 0 && choice_w > 0 && mx >= choice_x && mx < choice_x + choice_w);   // (not on its arrows)
+        const Request r = rows->activate(game, it.game_id, it.action, it.kind == CHOICE && !pressed ? choice_dir(dir, mx) : dir, mv);
         if (mv.edit >= 0) {
             if (std::string* t = rows->edit_text(mv.edit)) { edit_on = true; edit_id = mv.edit; edit_before = *t; }
             return r;
@@ -584,7 +593,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         const GameChoice& to = ch[size_t((at + dir + n) % n)];
         if (to.ask) {   // (Cab603: Scud's courses made first) the pop-up asks
             ask_choice = to;
-            ask_quit = false;
+            ask_quit = ask_reset = false;
             ask_on = true;
             ask_sel = 0;
             ask_t = 0;
@@ -603,6 +612,13 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         capture_t = 0;
         return Request::None;
     case RESET_BINDS: settings->bind = Bindings(); return Request::ControlsChanged;
+    case RESET_SETTINGS:
+        ask_reset = ask_on = true;
+        ask_quit = false;
+        ask_sel = 1;   // on Cancel, as Quit?
+        ask_t = 0;
+        ask_hits.clear();
+        return Request::None;
     case BACK: back(); return Request::None;
     case QUALITY: step_quality(choice_dir(dir, mx)); return Request::SettingsChanged;
     case FULLSCREEN: settings->fullscreen = !settings->fullscreen; return Request::SettingsChanged;
@@ -684,6 +700,7 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
     }
     case CRT_GAPS: settings->crt_gaps = (settings->crt_gaps + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case CRT_CURVE: settings->crt_curve = (settings->crt_curve + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
+    case MOTION_BLUR: settings->motion_blur = (settings->motion_blur + choice_dir(dir, mx) + 3) % 3; return Request::SettingsChanged;
     case AMBIENT_OCCLUSION:
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->ao = (settings->ao + (dir ? dir : 1) + 4) % 4;
@@ -692,11 +709,11 @@ Request FrontEnd::activate(const Item& it, int dir, float mx) {
         if (mx >= 0 && choice_w > 0) dir = mx < choice_x + choice_w * 0.4f ? -1 : 1;
         settings->menu_colour = (settings->menu_colour + (dir ? dir : 1) + 3) % 3;
         return Request::SettingsChanged;
-    case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: case ENGINE_VOLUME: {
-        int& v = it.id == VOLUME ? settings->volume : it.id == MUSIC_VOLUME ? settings->music_volume : it.id == ENGINE_VOLUME ? settings->engine_volume : settings->sfx_volume;
+    case VOLUME: case MUSIC_VOLUME: case SFX_VOLUME: case VOICE_VOLUME: case ENGINE_VOLUME: {
+        int& v = it.id == VOLUME ? settings->volume : it.id == MUSIC_VOLUME ? settings->music_volume : it.id == VOICE_VOLUME ? settings->voice_volume : it.id == ENGINE_VOLUME ? settings->engine_volume : settings->sfx_volume;
         if (mx >= 0 && slider_w > 0 && mx >= slider_x - 12 && mx <= slider_x + slider_w + 12)
-            v = std::clamp(int(std::lround((mx - slider_x) / slider_w * 20.0f)) * 5, 0, 100);
-        else if (dir) v = std::clamp(v + dir * 5, 0, 100);
+            v = std::clamp(int(std::lround((mx - slider_x) / slider_w * float(slider_max(it.id) / 5))) * 5, 0, slider_max(it.id));
+        else if (dir) v = std::clamp(v + dir * 5, 0, slider_max(it.id));
         else return Request::None;
         return Request::SettingsChanged;
     }
@@ -749,6 +766,7 @@ Request FrontEnd::update_menus(float dt, const Input& in) {
         // Back (Esc, B, the phone's back): asks before it quits; anything else opens the menu
         if (std::find(in.nav.begin(), in.nav.end(), Nav::Back) != in.nav.end()) {
             ask_quit = ask_on = true;
+            ask_reset = false;
             ask_sel = 1;   // on Cancel: a press too many does not quit
             ask_t = 0;
             ask_hits.clear();
@@ -829,7 +847,7 @@ Request FrontEnd::update_menus(float dt, const Input& in) {
             break;
         }
         case Nav::Accept:
-            if (item.kind != SLIDER) r = activate(item, item.id == GAME ? 0 : 1);   // (Play: plays)
+            if (item.kind != SLIDER) r = activate(item, item.id == GAME || item.press ? 0 : 1);   // (Play: plays)
             break;
         case Nav::Back: back(); break;
         default: break;
@@ -871,7 +889,7 @@ void FrontEnd::rebuild_live() {
         if (rows) rows->page_rows(int(screen) - GAME_PAGE, g);
         for (const GameRow& r : g) {
             if (r.id < 0) v.push_back({r.label, r.hint, BUTTON, BACK});
-            else v.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit});
+            else v.push_back({r.label, r.hint, r.kind, GAME_OWN, r.action, r.id, r.lit, r.press});
         }
     } else if (screen == PREPARE) {
         v.push_back({std::string("Made from your ROMs once, on this ") + DEVICE + "; then kept.", "", NOTE, NONE});
@@ -912,6 +930,7 @@ void FrontEnd::rebuild_live() {
 }
 AskText FrontEnd::ask_words() const {
     if (ask_quit) return {"Quit?", {}};
+    if (ask_reset) return {"Reset settings?", {"Everything on the Settings page goes back to how it came.", "Your controls, game options, records and ROMs stay."}};
     return rows ? rows->ask_text(ask_choice) : AskText{};
 }
 
@@ -925,6 +944,13 @@ Request FrontEnd::update_ask(const Input& in) {
             ask_quit = false;
             if (k == 0) start_out(Request::Quit, OUT_QUIT, true);
             return Request::None;
+        }
+        if (ask_reset) {
+            ask_reset = false;
+            if (k != 0) return Request::None;
+            settings->reset(!program.engine_help.empty(), program.engine_half, !program.voice_help.empty());
+            if (rows) rows->reset_settings();
+            return Request::SettingsChanged;
         }
         if (k != 0) return Request::None;   // Cancel: the Game stays as it was
         const Request r = rows ? rows->ask_accept(ask_choice) : Request::None;
@@ -1150,8 +1176,8 @@ void FrontEnd::draw_panel_rows(Canvas& c, float x, float y, float w, float alpha
             break;
         }
         case SLIDER: {
-            int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
-            float target = float(v) / 100.0f;
+            int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == VOICE_VOLUME ? std::max(settings->voice_volume, 0) : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
+            float target = float(v) / float(slider_max(item.id));
             if (k < 0) k = target;
             k = approach(k, target, 18.0f, dt);
             float sw = wid - 70 * s, sx = right - sw;
@@ -1439,6 +1465,8 @@ bool FrontEnd::arcade_menu(const Canvas& c) const {
     if (screen == PAUSE || screen == MAIN) return true;
     if (stack.empty() || (stack[0] != PAUSE && stack[0] != MAIN)) return false;
     if (stack.size() == 1 && (screen == SETTINGS || screen == ARCADE || screen == CONTROLS)) return true;
+    // a game page opened from a row in Settings (the main menu's or the pause menu's)
+    if (is_page(screen) && stack.size() == 2 && stack[1] == SETTINGS) return true;
     // the main menu's Link play, ROMs, Credits; the lobby opened from Link play
     if (stack[0] != MAIN) return false;
     if (stack.size() == 1 && (screen == ROMS || screen == CREDITS)) return true;
@@ -1622,8 +1650,8 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
             break;
         }
         case SLIDER: {
-            const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
-            const int cells = (v + 5) / 10;
+            const int v = item.id == MUSIC_VOLUME ? settings->music_volume : item.id == SFX_VOLUME ? settings->sfx_volume : item.id == VOICE_VOLUME ? std::max(settings->voice_volume, 0) : item.id == ENGINE_VOLUME ? std::max(settings->engine_volume, 0) : settings->volume;
+            const int cells = (v * 10 + slider_max(item.id) / 2) / slider_max(item.id);
             c.game_text(GAME_ROW, vx, ty, "[", GREY.alpha(alpha));
             for (int n = 0; n < 10; n++) c.game_text(GAME_ROW, vx + float(n + 1) * cw, ty, "=", n < cells ? body : DIM.alpha(alpha));
             c.game_text(GAME_ROW, vx + 11 * cw, ty, "]", GREY.alpha(alpha));
@@ -1720,7 +1748,7 @@ void FrontEnd::draw_arcade_menu(Canvas& c, float alpha, bool own_logo) {
     int psel = sel;
     if (on_page) {
         for (size_t i = 0; i < prow.size(); i++)
-            if (opens(prow[i], screen)) psel = int(i);
+            if (opens(prow[i], is_page(screen) && stack.size() > 1 && !is_page(stack[1]) ? stack[1] : screen)) psel = int(i);   // (opened from Settings: that row)
     }
     const float cw = c.game_cw(GAME_ROW), gh = c.game_line_h(GAME_ROW), hint_hw = c.game_cw(GAME_HINT);
     const float hint_line = std::round(c.game_line_h(GAME_HINT) * 1.3f);

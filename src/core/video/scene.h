@@ -19,7 +19,8 @@ struct SceneVertex {
     float shade;       // light intensity 0..1
     uint32_t color;    // polygon colour RGB (bits 0-23: R low), alpha byte = translucency 0..255
     uint32_t tex0;     // texture: x/32 (0-5), y/32 (6-10), log2 w/32 (11-13), log2 h/32 (14-16), format (17-19), page (20-21: 2-3 = a graft's sheets);
-                       // 22 its paint and glass reflect (REFLECTS)
+                       // 22 its paint and glass reflect (REFLECTS), 23 ground that may be wet (WET_GROUND),
+                       // 24 a microtexture up close (MICRO), 25-27 its number, 28-29 its least level
     uint32_t flags;    // bit 0 textured, 1 mirror U, 2 mirror V, 3 contour (alpha test), 4 colour modulation,
                        // 5 translucent, 6 texture alpha used,
                        // 7 of a caster of live shadows (takes none itself: Scene::shadow), 8-12 light modifier (fog taken, 16 = all),
@@ -33,6 +34,7 @@ struct SceneVertex {
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)
+    float lod = 0;         // with MICRO: the texture's level at distance w is log2(w * w / lod) (TECHNICAL 5x)
 };
 
 struct SceneViewport {
@@ -88,15 +90,27 @@ struct SceneInstance {
     uint32_t viewport;      // index in Scene::viewports
     uint32_t first_opaque, opaque_count, first_alpha, alpha_count;   // vertices
     uint32_t first_hidden = 0, hidden_count = 0;   // in Scene::hidden
+    uint32_t first_back = 0, back_count = 0;       // in Scene::ray_back
     bool caster = false;    // drawn into the live shadows' map (Scene::shadow)
     bool reflects = false;  // its paint and glass reflect the surroundings (Scene::reflections)
+    bool dry = false;       // no part of it is ground (a car): Scene::mark_wet
+    bool followed = false;  // what the eye follows (the player's car): never smeared by motion blur (Scene::blurred)
+};
+
+// Motion blur (TECHNICAL 5t): where things were a board's picture before
+// (scene_between with `motion`): view space now -> then (row vectors: p * m)
+struct SceneMotion {
+    bool on = false;           // known: no camera cut
+    float camera[4][3] = {};   // still scenery's
+    struct Mover { uint32_t instance; float back[4][3]; };
+    std::vector<Mover> movers; // what moves otherwise: cars; what the eye follows stands still
 };
 
 // Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)
 // and marks what casts (its cars): Scene::mark_caster. One sun for all, in the
 // eye space the full-width viewports below the HUD's share.
 constexpr uint32_t SHADOW_CASTER = 1u << 7;
-constexpr uint32_t REFLECTS = 1u << 22;   // (in tex0)
+constexpr uint32_t REFLECTS = 1u << 22, WET_GROUND = 1u << 23, MICRO = 1u << 24;   // (in tex0)
 constexpr int SHADOW_FEET = 10;   // (model.frag's too)
 struct SceneShadow {
     int level = 0;           // 0 none, 1 on, 2 high (the map's size, the filter); kept from picture to picture
@@ -117,6 +131,14 @@ struct SceneShadow {
     int below = 3;           // only viewports of a priority below this take it (the HUD's, or another frustum's, do not)
 };
 
+// A wet road (TECHNICAL 5u; wet.cpp): off unless a game sets it (SceneExtras::built),
+// marks its cars SceneInstance::dry and calls Scene::mark_wet
+struct SceneWet {
+    bool on = false;
+    float amount = 1;                                              // how wet (0..1)
+    float world[4][3] = {};                                        // world -> view space, y up (as SceneShadow's)
+    float level[3] = {0.75f, 0.82f, 0.9f}, up[3] = {0.4f, 0.55f, 0.8f};   // the sky where the picture does not show it: level with the eye, straight up
+};
 
 // One frame's course sections (stage 9): the static nodes in the ranges
 // [lo, hi) the tree reaches from display list RAM, and the camera's world position
@@ -168,6 +190,10 @@ struct FogViewport {
 };
 ScrollFog scroll_fog_of(const std::vector<FogViewport>& vps);
 
+// a headlight's way (view space, unit) in a point light's last float: folded on an octahedron, 12 bits each, + 1 (0: shines all round)
+float spot_way(const float way[3]);
+void spot_unpack(float packed, float way[3]);   // and back (as model.frag does)
+
 struct Scene {
     ScrollFog scroll_fog;
     std::vector<SceneVertex> opaque, alpha;
@@ -200,17 +226,23 @@ struct Scene {
     // "PE's course select: nodes, timer, badges, the car select's map")
     std::vector<std::pair<uint32_t, uint32_t>> hide;
     // point lights (SceneExtras::lights; Scud's flames, TECHNICAL 5d): 8 floats each, view space
-    // position, radius, colour (intensity in it), 0; per viewport ranges
+    // position, radius, colour (intensity in it), 0 or, for a headlight, spot_way; per viewport ranges
     std::vector<float> point_lights;
     SceneWater water;
     SceneShadow shadow;
+    SceneMotion motion;
     void mark_caster(SceneInstance& in, bool takes = false);   // it casts, and takes no live shadow (takes: it does, its own too; SceneShadow::bias) (after the walk)
     // reflections in the cars' paint and glass (TECHNICAL 5s; reflect.cpp): off unless a game
     // asks for them (SceneExtras::built) and marks its cars, whatever its shadows
     bool reflections = false;
+    // motion blur is on (the shells set it before a walk): a game then marks what
+    // the eye follows in SceneExtras::built (SceneInstance::followed; TECHNICAL 5t)
+    bool blurred = false;
     struct Sky { float level[3] = {0.75f, 0.85f, 1.0f}, up[3] = {0.12f, 0.3f, 0.85f}; };
     Sky reflect_sky;   // what they show over the picture's top edge: level with the eye, straight up (a clear day's, unless the game says)
     void mark_reflects(SceneInstance& in);   // (after the walk)
+    SceneWet wet;
+    void mark_wet();   // the ground, once wet is set and the cars are marked dry (after the walk)
     void build(const Real3D& r, int dump_polys = 0);  // dump_polys: print the first N polygon headers
     // the tree walked for its sections only (no polygons made)
     static void record(const Real3D& r, SectionRecord& rec);
@@ -240,6 +272,7 @@ void scene_sections(std::unordered_map<uint64_t, uint32_t>* out);
 // inverse(its matrix now) * lerp(its matrix then, now, t); models new in cur,
 // and viewports whose camera cut (most models jumping), stay where cur has
 // them. Returns false when nothing moves (draw cur itself).
-bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out);
+// motion: out.motion is filled too (motion blur), and t = 1 is worked out like any other.
+bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, bool motion = false);
 
 } // namespace m3

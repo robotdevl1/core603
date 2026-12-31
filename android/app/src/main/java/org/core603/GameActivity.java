@@ -22,6 +22,33 @@ public class GameActivity extends SDLActivity {
         return a == null || a.trim().isEmpty() ? new String[0] : a.trim().split("\\s+");
     }
 
+    // The program runs once per process: its globals and threads are not made for a second
+    // main(), and SDL's onCreate ends a process it finds used with System.exit while the new
+    // window is already up, which looks like a crash at the second start (Cab603's issue
+    // #12). So the process goes when both the program and its window are done, whichever is
+    // last (the program may still be saving); killed, not exited: exit runs the C++
+    // destructors under threads still running.
+    private static boolean mainDone, windowDone;
+
+    private static synchronized void done(boolean main) {
+        if (main) mainDone = true; else windowDone = true;
+        if (mainDone && windowDone)
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.os.Process.killProcess(android.os.Process.myPid()));
+    }
+
+    @Override
+    protected void main() {
+        super.main();
+        done(true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        final boolean closing = isFinishing();   // (not when Android only makes the window anew)
+        super.onDestroy();
+        if (closing) done(false);
+    }
+
     // linked play: Wi-Fi drops broadcast packets (the host's beacon) unless an app
     // holds a multicast lock; held only while the app is in front (battery)
     private WifiManager.MulticastLock multicastLock;
