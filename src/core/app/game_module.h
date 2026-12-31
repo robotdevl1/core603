@@ -125,6 +125,9 @@ public:
     virtual bool hold(m3::Model3&) = 0;                    // true: no frame now (the game's screen waits)
     virtual bool booted(m3::Model3&) = 0;                  // its boot screens over (they run fast)
     virtual bool fast(m3::Model3&) = 0;                    // frames as fast as they go now
+    // a --press name active this frame (as HeadlessGame::press), asked before
+    // the core's names: true, the game took it (inputs() is called next)
+    virtual bool press(m3::Model3&, const std::string& name) { (void)name; return false; }
     virtual void inputs(m3::Model3&) = 0;                  // before the frame (the cabinet's set)
     virtual void after_frame(m3::Model3&) = 0;
     virtual void scene(m3::Model3&, m3::Scene&) = 0;       // a new 3D scene, before it is built

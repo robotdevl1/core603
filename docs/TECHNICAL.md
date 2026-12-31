@@ -191,7 +191,9 @@ chip (Get Bass's `cpu2` and `dsb` are only `ROM_FILL`ed with zeros).
 The headless tool's `--press` asks the game first
 (`HeadlessGame::press`, then its `inputs()`): Reel603's `cast`, `reel`,
 rod and stick names live in the game, the core keeps its own names for
-Cab603. Checked: core603_tests, Cab603's tests and `tools/dev/regress.sh`
+Cab603. The window's `--press` and `--press-menu` ask the game too since
+2026-12-31 (`GameModule::press`, then `inputs()`; by default none taken):
+before, a game's own names were "press: unknown input" there. Checked: core603_tests, Cab603's tests and `tools/dev/regress.sh`
 PASSED (every race, recompiler = interpreter, poll skip = none); Cab603's
 `romsets.json` made again byte-equal.
 

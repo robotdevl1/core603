@@ -874,7 +874,7 @@ int run(GameModule& module, int argc, char** argv) {
                 board.inputs = m3::Inputs{};   // nobody at the cabinet
                 if (ui::driving_actions()) board.inputs.in2 = uint8_t(~0x50);   // the lever where the player's is (gear 1)
             }
-            if (!script.empty()) m3::apply_presses(board, script);
+            if (!script.empty()) m3::apply_presses(board, script, [&](const std::string& n) { return module.press(board, n); });
             module.inputs(board);
             ram_poke(board);   // debug: M3_RAM_POKE
             double a = clock_s();
