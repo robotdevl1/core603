@@ -571,9 +571,21 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
 
 #### Back faces are culled only on opaque polygons
 
-- **Back faces are culled only on opaque polygons** (MAME's rule,
+- **Back faces are culled only on opaque polygons** (the test in MAME's source,
   `header[6] & 0x800000`): the cockpit's windscreen glass (translucent) is
   seen from its back; culled, it was missing.
+- **MAME itself culls nothing** (2026-12-31): it works the test out and then sets
+  `back_face = 0`, so a face seen only in MAME is no sign of a fault of ours. Met in
+  Daytona 2's EASY car from the driver's seat: a black band round the windscreen in
+  MAME, a gap in ours. The band is one-sided and faces outwards (header word 1 bit 4
+  clear); Supermodel's source drops such faces by the same bit (read, not run).
+
+#### Plain car windows
+
+- **`SceneExtras::plain_glass`** (2026-12-31; Cab603's issue #10): off unless a game asks.
+  On, a Step 2.x game's AI cars keep their own plain glass (as `M3_AI_GLASS=0`), and the
+  windscreen's painted shine (texture 0x109014) is a third as strong on polygons wholly
+  within 3 units of the eye, so from inside the car only (the near chase view is 4.1 behind).
 
 #### Culling node word 0 bit 0x80 resets the rotation
 
@@ -4382,6 +4394,21 @@ rejects `\s`), and temporary counters in `Cpu::run`'s chain on the laptop
   8); 4b blocks that run on past a conditional branch not taken (tried:
   fewer calls, no faster; section 8 "Blocks that run on past a bc not
   taken"); 4c loops inside a block (not planned).
+
+### The process ends with the app (2026-12-31; `GameActivity.java`; Cab603's issue #12)
+
+- **The fault**: after `main` returned, Android kept the process. The next start came into it,
+  and SDL's `onCreate` (`mSDLMainFinished`) called `System.exit(0)` with the new window
+  already on top: "Process ... has died: fg TOP" in the log. Android 14 (a Pixel 3) starts the
+  app again by itself; elsewhere it may look like a crash at the second start.
+- **Fix**: the process is killed once both `main` has returned and the closing window is
+  destroyed, whichever is last (`main` may still be saving). Killed, not exited:
+  `System.exit` runs the C++ destructors under threads still running.
+- **Checked** on the Pixel 3 under an app id of its own, three starts in a row: before, the old
+  process was there at each start and `System.exit` was called; after, none is left and it is
+  not. Only as far as the menus (the phone was locked): not a race, not the reporter's phone (Galaxy
+  S24 Ultra, Android API 37), so whether this is all of their crash is not known.
+- **Not the kept code**: the headless `scudplus`, started three times there, loaded it each time.
 
 ### Started with the phone locked (2026-12-13; `src/main.cpp` `make_surface`)
 

@@ -223,7 +223,7 @@ void Dsb2::fifo_w(uint8_t v) {
         loop_start = loop_end = 0;
         frame_samples = frame_pos = 0;
         frame_since_loop = false;
-        swapping = (swap_start && s == swap_start) || (swap_select && s == swap_select);
+        swapping = race_stream(s) || (swap_select && s == swap_select);
         plays++;
         if (log_dsb) fprintf(stderr, "dsb2: play %06x-%06x (player %d)\n", s, e, player);
         break;

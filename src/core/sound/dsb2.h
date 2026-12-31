@@ -58,15 +58,17 @@ public:
     // the player's volumes would have given it (0..1: the game's fades), 0 when none plays
     // swap_select: the same for the select screens' stream (Daytona's 0A),
     // which the front end's Scud selects tune carries over
-    uint32_t swap_start = 0, swap_select = 0;
+    // swap_other: a second start address for swap_start's music (another singer's take of it)
+    uint32_t swap_start = 0, swap_other = 0, swap_select = 0;
     bool swapped() const { return swapping && playing; }
-    bool race_swapped() const { return swapped() && last_start == swap_start; }
+    bool race_swapped() const { return swapped() && race_stream(last_start); }
     bool select_swapped() const { return swapped() && swap_select && last_start == swap_select; }
     float swap_level() const { return swapped() ? swap_gain : 0.0f; }
     // the swap addresses changed: the stream already playing is swapped (or not) now
-    void swap_recheck() { swapping = playing && last_start && (last_start == swap_start || last_start == swap_select); }
+    void swap_recheck() { swapping = playing && last_start && (race_stream(last_start) || last_start == swap_select); }
 
 private:
+    bool race_stream(uint32_t s) const { return s && (s == swap_start || s == swap_other); }
     bool swapping = false;
     float swap_gain = 0;
     plat::RomFile mpeg;   // mapped from dsb_mpeg.bin (read only)

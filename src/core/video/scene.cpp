@@ -89,6 +89,7 @@ struct Walker {
     float light[3] = {0, 0, 0};
     float light_intensity = 0, ambient = 0;
     bool past_white = false;     // SceneExtras::light_past_white, this walk
+    bool plain_glass = false;    // SceneExtras::plain_glass, this walk
     float lod_scale = 0;         // the viewport's texture level scale (node word 3; TECHNICAL 5x)
     std::vector<FogViewport> fog_vps;   // every viewport's fog, for the scroll fog
     SceneViewport cur_vp{};      // the viewport being walked (its fog, for Scene::record)
@@ -773,7 +774,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // TECHNICAL 5 "The AI cars' windows". M3_AI_GLASS=0: the original.
         static const bool ai_glass_on = !getenv("M3_AI_GLASS") || atoi(getenv("M3_AI_GLASS")) != 0;
         int ai_glass = 0;   // 1 a side window (faces x), 2 the front or rear one
-        if (ai_glass_on && rp == own_rp && rp->step >= 0x20 && !(h[6] & 0x400) && !opaque && trans == 26 && rgb == 0x997f7f) {
+        if (ai_glass_on && !plain_glass && rp == own_rp && rp->step >= 0x20 && !(h[6] & 0x400) && !opaque && trans == 26 && rgb == 0x997f7f) {
             const float ax = std::fabs(float(int32_t(h[1]) >> 8)), ay = std::fabs(float(int32_t(h[2]) >> 8)), az = std::fabs(float(int32_t(h[3]) >> 8));
             ai_glass = (ax > ay && ax > az) ? 1 : 2;
             tex0 = 0x109014;
@@ -798,6 +799,13 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         for (int v = 0; v < nv; v++)
             for (int j = 0; j < 3; j++)
                 pv[v][j] = cur[v].x * mv.m[0][j] + cur[v].y * mv.m[1][j] + cur[v].z * mv.m[2][j] + mv.m[3][j];
+        // the player's own glass (the same texture, see above) from inside the car, all of
+        // it within 3 units of the eye (the near chase view is 4.1 behind): a third as strong
+        if (plain_glass && rp == own_rp && rp->step >= 0x20 && !opaque && (tex0 & 0x3fffff) == 0x109014) {
+            bool inside = true;
+            for (int v = 0; v < nv; v++) inside = inside && pv[v][0] * pv[v][0] + pv[v][1] * pv[v][1] + pv[v][2] * pv[v][2] < 3.0f * 3.0f;
+            if (inside) alpha8 /= 3;
+        }
         // face normal (headers 1-3, top 24 bits, 2.22 fixed point): a polygon facing
         // away from the eye is not drawn unless double-sided (then lit from its other side)
         const float n22 = 1.0f / 4194304.0f;
@@ -1116,6 +1124,7 @@ void Scene::build(const Real3D& r, int dump) {
     w.extras = extras.get();
     w.keep_hidden = extras && extras->keep_hidden();
     w.past_white = extras && extras->light_past_white();
+    w.plain_glass = extras && extras->plain_glass();
     w.dump_polys = dump;
     for (int pri = 0; pri < 4; pri++) w.viewport(pri, 0x800000, 0);
     scroll_fog = scroll_fog_of(w.fog_vps);
