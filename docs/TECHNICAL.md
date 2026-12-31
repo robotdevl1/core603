@@ -2125,7 +2125,7 @@ The list (TOML; an unknown word is an error):
 - `[music.NAME]`: `track` (the music board alone, `--dsb-track`) or `file`; `seconds`, `start`, `volume`.
 - `[[clip]]`, in order: `name` and one of `take` + `from` + `until`; `card` (lines in the
   game's font, `picture` above) + `seconds`; `file` (a recording or a still) + `start` + `seconds`. Also `text` (a
-  caption; `text_at = "top"`, `text_seconds`), `against` (another take of the same frames, wiped to this one),
+  caption; `text_at`: "bottom" unless given, "above" what a game writes in the bottom left corner, "top", `text_seconds`), `against` (another take of the same frames, wiped to this one),
   `crop` (left, top, size, 0 to 1: that part fills the frame), `fade`, `volume`,
   `music` (a name: from here until another, or `none`).
 Sound: each run's `--wav`, cut by the frame count, so it never drifts from the pictures.
