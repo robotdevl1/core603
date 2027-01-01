@@ -401,6 +401,10 @@ addresses in the substitute's memories: those nodes, at any depth below its item
 both bits 0x300 is not (its sibling still is). For a game that grafts a scenery with single pieces in its way
 (Cab603's dome in CHALLENGE, its issue #16). Empty: nothing changes.
 
+**A colour behind the 3D** (2027-01-01): `Scene::backdrop` (0xRRGGBB), set by a hook during the walk (e.g. in `substitute`), cleared
+at each build: the picture is cleared to it and the tile layers below the 3D are not drawn. For a grafted scenery whose sky
+ends where the game's own layer is black (Cab603's attract in the dome, its issue #15). 0: the layers, as the board.
+
 ### 2o. A model that starts with shared vertices (2026-12-22; `video/scene.cpp`)
 A model's first polygon may take vertices from "the polygon before it"
 (header 0 bits 0-3). The walk dropped such models as bad addresses (as MAME
@@ -602,6 +606,11 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
 - **No highlight there either** (2027-01-01; the same issue): `model.frag` raises glass's alpha to the highlight's strength,
   so with the sun ahead the windscreen went nearly solid white, whatever its alpha. Those polygons lose flag bit 15 (specular).
   Seen on PE's BEGINNER, frame 4130, and gone with `M3_LIGHTING=0` in the same `.pic`; clear now with the enhanced lighting too.
+- **Inside is the eye's place in the car, not a pane's distance** (2027-01-01; Cab603's issue #17): the chase view comes as near as
+  2.75 up and 3.43 back (from 3.13 and 3.85), where some of the rear window's panes are wholly within 3 units: they alone lost their shine, more or
+  fewer as the view turned. Now the eye is taken into the model's space and must lie in the box the windows make (|x| < 0.9,
+  0 < y < 1.4, -1.0 < z < 1.8; the panes themselves are within x 0.75, y 0.94 to 1.23, z -0.92 to 1.73; the driver's eye is at -0.36, 1.10, 0.05),
+  so all the panes get one answer. Checked on PE: the driver's seat byte-equal with before in three races, the rear window whole in the near view.
 
 #### Culling node word 0 bit 0x80 resets the rotation
 

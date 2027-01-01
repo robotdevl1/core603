@@ -800,12 +800,19 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         for (int v = 0; v < nv; v++)
             for (int j = 0; j < 3; j++)
                 pv[v][j] = cur[v].x * mv.m[0][j] + cur[v].y * mv.m[1][j] + cur[v].z * mv.m[2][j] + mv.m[3][j];
-        // the player's own glass (the same texture, see above) from inside the car, all of
-        // it within 3 units of the eye (the near chase view is 4.1 behind): a third as strong,
-        // and no highlight of the sun (it made the glass solid white, whatever its alpha)
+        // the player's own glass (the same texture, see above) from inside the car: a third as
+        // strong, and no highlight of the sun (it made the glass solid white, whatever its alpha).
+        // Inside: the eye within the box the car's windows make (x +-0.75, y 0.94 to 1.23, z -0.92
+        // to 1.73), one answer for all of them (by each pane's distance, a chase view's nearest panes went plain alone)
         if (plain_glass && rp == own_rp && rp->step >= 0x20 && !opaque && (tex0 & 0x3fffff) == 0x109014) {
-            bool inside = true;
-            for (int v = 0; v < nv; v++) inside = inside && pv[v][0] * pv[v][0] + pv[v][1] * pv[v][1] + pv[v][2] * pv[v][2] < 3.0f * 3.0f;
+            // the eye's place in the car (mv is rigid, up to a scale)
+            float eye[3];
+            for (int j = 0; j < 3; j++) {
+                float d = 0, n = 0;
+                for (int k = 0; k < 3; k++) { d -= mv.m[3][k] * mv.m[j][k]; n += mv.m[j][k] * mv.m[j][k]; }
+                eye[j] = n > 0 ? d / n : 1e9f;
+            }
+            const bool inside = std::fabs(eye[0]) < 0.9f && eye[1] > 0 && eye[1] < 1.4f && eye[2] > -1.0f && eye[2] < 1.8f;
             if (inside) {
                 alpha8 /= 3;
                 flags &= ~(1u << 15);
@@ -1109,6 +1116,7 @@ void walk_node(const Real3D& mem, uint32_t node, const float* m12, Scene& s, std
 
 void Scene::build(const Real3D& r, int dump) {
     pictures_built++;
+    backdrop = 0;
     if (extras) extras->begin(pictures_built);
     opaque.clear();
     alpha.clear();
@@ -1759,6 +1767,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     out.models = cur.models; out.polygons = cur.polygons; out.nodes = cur.nodes;
     out.scroll_fog = cur.scroll_fog;
     out.mirror = cur.mirror;
+    out.backdrop = cur.backdrop;
     out.water = cur.water;
     out.reflections = cur.reflections;
     out.reflect_sky = cur.reflect_sky;

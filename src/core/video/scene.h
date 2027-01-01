@@ -214,6 +214,9 @@ struct Scene {
     // but for the course map, flipped about its own middle: the viewport
     // holding culling node map_node (0 none; Daytona's PE_MAP_NODE)
     bool mirror = false;
+    // 0xRRGGBB: what shows where the 3D draws nothing, in place of the tile layers below it
+    // (set by the game's hooks while the scene is built); 0: those layers, as the board
+    uint32_t backdrop = 0;
     uint32_t map_node = 0;
     // VROM models drawn in another colour (model, 0xRRGGBB as the polygon's
     // colour word): Daytona's select corners blue (PE_SELECT_CORNERS,

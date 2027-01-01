@@ -1191,7 +1191,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     ca.imageView = pic.view; ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    ca.clearValue.color = {{0, 0, 0, 1}};
+    ca.clearValue.color = {{float(scene.backdrop >> 16 & 0xff) / 255.0f, float(scene.backdrop >> 8 & 0xff) / 255.0f, float(scene.backdrop & 0xff) / 255.0f, 1}};
     if (getenv("M3_CLEAR_MAGENTA")) ca.clearValue.color = {{1, 0, 1, 1}}; // debug: where nothing is drawn
     if (color_ms.img) {   // anti-aliasing: drawn multisampled, averaged into color at the end
         ca.imageView = color_ms.view;
@@ -1373,7 +1373,7 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     };
     static const bool no_scroll_fog = getenv("M3_NO_SCROLL_FOG") != nullptr;   // debug
     auto draw_below = [&] {
-        if (game) draw_layer(0);
+        if (game && !scene.backdrop) draw_layer(0);
         if (game && scene.scroll_fog.alpha > 0 && !no_scroll_fog) draw_scroll_fog(scene.scroll_fog);
     };
     if (world) draw_below();
