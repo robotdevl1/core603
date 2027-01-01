@@ -496,6 +496,12 @@ with no drive board program may set `board.drive.motor` itself in
 nobody at the cabinet (IN2 0x50) is the default table's alone: another
 game's bits mean other things. First used by Siren603.
 
+### 2s2. Change view asks the game for the next button (2027-01-01; `GameModule::next_view`, `Controls::next_view`)
+
+Change view stepped VIEW1 to VIEW4 by its own count, never one twice. A game may have two cameras on one button, the second by pressing it
+again (Cab603: VIEW2 in both its games), and its camera may have changed without us. `next_view()` is the button (0..3) to press next, read by the
+game from its own memory; -1 (the default): the core's own count, as before. Views 1-4 by their own keys are unchanged.
+
 ### 2t. The menus at 4K: an atlas twice as wide (2026-12-25; `ui/canvas.*`, `video/vk_renderer.*`)
 
 At 3840x2160 the arcade look's text came out in Outfit: the atlas was always 2048x4096, and at that

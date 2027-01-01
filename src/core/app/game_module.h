@@ -164,6 +164,7 @@ public:
     virtual void quit_to_menu() = 0;
     virtual bool pad_racing() = 0;                         // a pad's Start: the pause menu at once
     virtual bool pad_selecting() = 0;                      // ... the cabinet's START held
+    virtual int next_view() { return -1; }                 // the VIEW button (0..3) Change view presses next (Controls::next_view); -1: not known
 };
 
 // the window's program: the shell around a game (run.cpp)

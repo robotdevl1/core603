@@ -228,7 +228,7 @@ void Controls::update(m3::Inputs& in, float dt) {
     }
 
     // the view: one of the four buttons, held while the key is
-    if (pressed[VIEW_CHANGE]) view = (view + 1) & 3;
+    if (pressed[VIEW_CHANGE]) { const int n = next_view; view = n >= 0 ? n & 3 : (view + 1) & 3; }
     for (int v = 0; v < 4; v++) if (pressed[VIEW1 + v]) view = v;
     bool view_held = on[VIEW_CHANGE] || on[VIEW1 + view];
 

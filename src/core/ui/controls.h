@@ -44,6 +44,9 @@ public:
     bool start_held() const { return start_hold; }
     // a race is on (set by the game's thread): the Special action holds START then
     std::atomic<bool> racing{false};
+    // the VIEW button (0..3) Change view presses next, where the game tells (it knows the camera in use, and may have
+    // two on one button: that one again); -1: the button after the last one pressed here
+    std::atomic<int> next_view{-1};
     // a joystick that is not a gamepad (a wheel) moved far from where it
     // rests or a button / hat went down since the last call: its binding
     // name ("jaxis0-", "jaxis2~-" for a pedal, "jbutton5", "jhat0up"), else ""

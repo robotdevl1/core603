@@ -1364,6 +1364,7 @@ int run(GameModule& module, int argc, char** argv) {
         {
             std::lock_guard<std::mutex> l(input_mutex);
             controls.racing = module.pad_racing();   // the Special action holds START in a race only
+            controls.next_view = module.next_view();
             controls.set_playing(mode == GAME);
             controls.update(keyed, dt);
             force.update(controls.steer_device(), controls.gamepads(), motor_now, mode == GAME);
