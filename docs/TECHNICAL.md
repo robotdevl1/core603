@@ -396,6 +396,11 @@ drawn or smoothed. It runs on the scene thread, on that scene alone; empty by
 default, so a game without one draws as before. First user: Reel603's
 Settings > Water: Clear (the lake surface's alpha, the viewports' fog).
 
+**A substitute's nodes left out** (2027-01-01): `SceneExtras::Substitute::hide`, a sorted list of culling RAM
+addresses in the substitute's memories: those nodes, at any depth below its items, are not drawn, as a node with
+both bits 0x300 is not (its sibling still is). For a game that grafts a scenery with single pieces in its way
+(Cab603's dome in CHALLENGE, its issue #16). Empty: nothing changes.
+
 ### 2o. A model that starts with shared vertices (2026-12-22; `video/scene.cpp`)
 A model's first polygon may take vertices from "the polygon before it"
 (header 0 bits 0-3). The walk dropped such models as bad addresses (as MAME

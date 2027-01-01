@@ -91,6 +91,9 @@ struct SceneExtras {
         // the items' baked bytes to scales: [b] the sun's, [256 + b] the
         // ambient's (needed when an item has `light`)
         const float* scales = nullptr;
+        // nodes of `mem` not drawn, at any depth below the items (their
+        // siblings still are); sorted, empty: all drawn
+        std::vector<uint32_t> hide;
     };
     // once a walk: the camera's world position and its world -> view matrix
     // (row vectors, rows 0-2 linear, 3 the translation)

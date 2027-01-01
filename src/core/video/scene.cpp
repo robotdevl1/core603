@@ -268,7 +268,8 @@ void Walker::block(uint32_t addr) {
     const uint32_t* node = mem(addr, 10);
     // nesting and a budget of nodes (a chain of siblings that loops)
     if (!node || node_depth > 48 || sp >= 62 || s.nodes >= 400000) return;
-    if ((node[0] & 0x300) == 0x300) { // both bits: the node is not drawn (its sibling still is)
+    const bool left_out = !sub.hide.empty() && rp == sub.mem && rp != own_rp && std::binary_search(sub.hide.begin(), sub.hide.end(), addr);   // (the game's: Substitute::hide)
+    if ((node[0] & 0x300) == 0x300 || left_out) { // both bits: the node is not drawn (its sibling still is)
         if ((node[0] & 7) != 6) link(node[8 - off]);
         return;
     }
