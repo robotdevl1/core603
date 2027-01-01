@@ -2217,6 +2217,12 @@ motion, High (2) a whole one. A program asks `VkRenderer::motion_blur()` and the
 - **The car the eye follows is always sharp** (2026-12-30): a wall hit or a spin jolts it past that fraction, and it smeared. A game marks its
   instances `SceneInstance::followed` in its scene hooks while `Scene::blurred` says the blur is on (the shells set it before the walk); such an instance is
   a mover that stands still on the screen. Rivals and scenery smear as before.
+- **Sparks stand still on the screen** (2027-01-01; Cab603's issue #14: a scrape's long streaks vanished, smeared as the wall behind them). They are see-through only, so
+  they leave no depth, and each picture's are new things (none pairs with the picture before; alone in a viewport, it counts as cut), so their motion is not known. But
+  they are drawn as streaks: their smear is in the picture already. `scene_between` lists them (`SceneMotion::streaks`): an unpaired model of one to four see-through
+  textured polygons of its own light, at least half of them over 1.5 times as long as wide. Measured on PE's attract: smoke's are square, fences always pair;
+  the flags of all three are the same, so they cannot tell. Pass 5 (after 1) draws them with no way, only where their texture's alpha shows (a quarter), so the wall round them
+  still smears. Sparks faded to a square stub still smear. `M3_PRINT_SMOOTH=1` counts the streaks.
 - **A wheel's turning** is not blurred (how far it turned in a frame is not known): it goes with its car.
 - Switches: `M3_MBLUR_SHUTTER=F` the part of a picture's time, `M3_MBLUR_SHOW=1` the ways as colours (grey: still).
 

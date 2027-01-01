@@ -1,14 +1,15 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 // Motion blur (TECHNICAL 5t; mblur.cpp): the 3D's picture smeared along each
 // pixel's own way since the picture before, as a camera's open shutter does.
 // PASS 0: how far still scenery moves on the screen, from the depth and the
 //         camera's motion, at half the size; 1: the same for a moving thing's
 //         polygons, where they are the nearest; 2: the longest way in each
 //         tile; 3: the longest of it and its 8 neighbours; 4: the picture,
-//         gathered along it. (The way of McGuire and others, "A Reconstruction
+//         gathered along it; 5 (after 1): sparks, which stand still. (The way of McGuire and others, "A Reconstruction
 //         Filter for Plausible Motion Blur", 2012: what is in front smears
 //         over what is behind it, never the other way about.)
-#if PASS <= 1
+#if PASS <= 1 || PASS == 5
 #ifdef MS
 layout(set = 0, binding = 0) uniform sampler2DMS depths;   // the 3D's: near / w, 0 nothing drawn
 #else
@@ -76,6 +77,28 @@ void main() {
     o = way(i_pos);
     // a car keeping up with the eye stays sharp: its bounce is a few pixels a picture, and smeared it is only hard to look at
     o.xy *= smoothstep(0.15, 0.5, length(o.xy) / pc.size.z);
+}
+
+#elif PASS == 5
+// a spark is a streak already, and leaves no depth: without a way of its own it smears as the wall behind it.
+// Only where its texture shows: round it the wall still smears
+layout(set = 0, binding = 5) uniform usampler2DArray sheets;
+layout(location = 0) in vec3 i_pos;
+layout(location = 1) in vec2 i_uv;
+layout(location = 2) flat in uvec3 i_look;
+#define i_flags i_look.z
+#include "texel.glsl"
+void main() {
+    ivec2 p = min(ivec2(gl_FragCoord.xy) * 2, textureSize(depths
+#ifndef MS
+        , 0
+#endif
+        ) - 1);
+    if (gl_FragCoord.z < texelFetch(depths, p, 0).r * 0.97) discard;
+    uint t = i_look.y;
+    ivec2 base = ivec2(int(t & 63u) * 32, int((t >> 6) & 31u) * 32), size = ivec2(32 << int((t >> 11) & 7u), 32 << int((t >> 14) & 7u));
+    if (bilinear(i_uv, base, size, (t >> 20) & 3u, (t >> 17) & 7u).a * float(i_look.x) / 255.0 < 0.25) discard;
+    o = vec4(0.0, 0.0, -i_pos.z, 0.0);
 }
 
 #elif PASS == 2

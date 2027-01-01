@@ -683,6 +683,25 @@ static void test_smooth_between() {
     car = false;
     for (const auto& m : out.motion.movers) if (m.instance == 6) { CHECK(!car); car = true; CHECK(m.back[3][2] == 0 && m.back[0][0] == 1 && m.back[1][0] == 0); }
     CHECK(car);
+    // sparks: new see-through things of their own light, longer than wide, stand still; smoke (square), what is lit and a fence (there before) do not
+    auto quad = [](m3::Scene& s, uint64_t key, float w, float h, uint32_t flags) {
+        m3::SceneInstance in{};
+        in.key = key;
+        for (int j = 0; j < 3; j++) in.m[j][j] = 1;
+        in.m[3][0] = 3; in.m[3][2] = 40;
+        in.first_alpha = uint32_t(s.alpha.size()); in.alpha_count = 6;
+        const float at[6][2] = {{0, 0}, {w, 0}, {w, h}, {0, 0}, {w, h}, {0, h}};
+        for (auto& c : at) { m3::SceneVertex v{}; v.pos[0] = 3 + c[0]; v.pos[1] = c[1]; v.pos[2] = 40; v.flags = flags; s.alpha.push_back(v); }
+        s.instances.push_back(in);
+    };
+    const uint32_t own = 0x0a001071, lit = own | 1u << 28;
+    m3::Scene before = a, now = b;
+    quad(before, 300, 5, 1, own); quad(now, 300, 5, 1, own);
+    const uint32_t spark = uint32_t(now.instances.size());
+    quad(now, 301, 5, 1, own); quad(now, 302, 1, 1, own); quad(now, 303, 5, 1, lit);
+    CHECK(m3::scene_between(before, now, 1.0f, out, true));
+    CHECK_EQ(out.motion.streaks.size(), size_t(1));
+    CHECK(!out.motion.streaks.empty() && out.motion.streaks[0] == spark);
 }
 
 // a car that sweeps close past the eye (TECHNICAL 5b): its wheel jumps by the

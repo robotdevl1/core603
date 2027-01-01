@@ -103,6 +103,7 @@ struct SceneMotion {
     float camera[4][3] = {};   // still scenery's
     struct Mover { uint32_t instance; float back[4][3]; };
     std::vector<Mover> movers; // what moves otherwise: cars; what the eye follows stands still
+    std::vector<uint32_t> streaks;   // instances: sparks, drawn as streaks already (their smear is in the picture): still on the screen
 };
 
 // Live shadows (TECHNICAL 5k): off unless a game sets them (SceneExtras::built)

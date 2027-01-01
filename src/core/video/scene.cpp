@@ -1797,7 +1797,28 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     // motion blur (TECHNICAL 5t): the camera's motion, and below what moves otherwise
     out.motion.on = blur && camera >= 0 && !was_cut(cur.instances[size_t(camera)].viewport);
     out.motion.movers.clear();
+    out.motion.streaks.clear();
     if (out.motion.on) std::memcpy(out.motion.camera, back[size_t(camera)].data(), sizeof out.motion.camera);
+    // a spark: one to four see-through textured polygons of its own light, longer than wide (smoke's are square), that
+    // is not where anything was (a fence is): each picture's sparks are new things, so their motion is not known
+    auto streak = [&](uint32_t i) {
+        const SceneInstance& c = cur.instances[i];
+        if (match[i] >= 0 || c.opaque_count || !c.alpha_count || c.alpha_count > 24 || c.alpha_count % 6 || cur.viewports[c.viewport].priority >= 3) return false;
+        uint32_t narrow = 0;
+        for (uint32_t q = 0; q < c.alpha_count; q += 6) {
+            const SceneVertex* v = &cur.alpha[c.first_alpha + q];
+            constexpr uint32_t KIND = 1u | 1u << 6, LIT = 1u << 28;   // textured, by its texture's alpha
+            if ((v->flags & (KIND | LIT)) != KIND) return false;
+            float side[3];
+            for (int k = 0; k < 3; k++) {
+                const float *a = v[k].pos, *b = v[(k + 1) % 3].pos;
+                side[k] = std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+            }
+            std::sort(side, side + 3);   // (the longest: across the corner)
+            narrow += side[1] > 1.5f * side[0];
+        }
+        return narrow * 12 >= c.alpha_count;   // half of them
+    };
     auto note_mover = [&](uint32_t i, const float (&pm)[4][3]) {
         const SceneInstance& c = cur.instances[i];
         if (!c.opaque_count || cur.viewports[c.viewport].priority >= 3) return;
@@ -1824,6 +1845,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     for (size_t i = 0; i < cur.instances.size(); i++) {
         const SceneInstance& c = cur.instances[i];
         if (c.viewport >= cur.viewports.size()) continue;
+        if (out.motion.on && streak(uint32_t(i))) out.motion.streaks.push_back(uint32_t(i));   // (sparks alone in a viewport: it counts as cut)
         if (was_cut(c.viewport) || hold[i]) continue;   // the camera cut: as cur
         // what the eye follows stays sharp however it turns or is thrown about (a spin, a wall), and new parts of it too
         if (out.motion.on && c.followed && c.opaque_count) out.motion.movers.push_back({uint32_t(i), {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}}});
@@ -1866,7 +1888,7 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     if (print_smooth && blur) {
         size_t f = 0;
         for (const SceneInstance& c : cur.instances) f += c.followed;
-        fprintf(stderr, "smooth: motion %s, %zu movers, %zu instances followed\n", out.motion.on ? "known" : "not known", out.motion.movers.size(), f);
+        fprintf(stderr, "smooth: motion %s, %zu movers, %zu streaks, %zu instances followed\n", out.motion.on ? "known" : "not known", out.motion.movers.size(), out.motion.streaks.size(), f);
     }
     if (print_smooth)   // debug
         fprintf(stderr, "smooth: %zu new or jumped placed by their viewport's camera motion; %.3f ms in all\n", placed,

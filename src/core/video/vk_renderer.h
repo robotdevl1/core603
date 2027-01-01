@@ -307,7 +307,7 @@ private:
     void draw_wet(VkCommandBuffer cb, const AoView& v, const SceneWet& s, float unit, VkImageView onto);
     // motion blur (TECHNICAL 5t; mblur.cpp): color_3d into blurred, between the 3D and bloom
     static constexpr VkFormat MBLUR_FMT = VK_FORMAT_R16G16B16A16_SFLOAT;
-    uint32_t mblur_glass_at = 0;   // where in the vertices the movers' translucent polygons are
+    uint32_t mblur_glass_at = 0;   // where in the vertices the movers' translucent polygons are, and the sparks after them
     int mblur_level = 0;           // the level the targets and pipelines are made for
     int mblur_for(const RenderSettings& s, VkSampleCountFlagBits smp) const;
     Image mblur_ways, mblur_tiles[2], blurred;
@@ -315,7 +315,7 @@ private:
     VkDescriptorPool mblur_dpool = VK_NULL_HANDLE;
     VkDescriptorSet mblur_dset = VK_NULL_HANDLE;
     VkPipelineLayout mblur_layout = VK_NULL_HANDLE;
-    VkPipeline pipe_mblur[5] = {};
+    VkPipeline pipe_mblur[6] = {};   // mblur.frag's passes
     bool create_mblur_pipelines(std::string& err);
     void create_mblur_targets();
     void destroy_mblur_targets();

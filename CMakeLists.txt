@@ -266,8 +266,12 @@ foreach(v 0 0_ms 1 2 3 3_ms)
     DEPENDS ${src} COMMENT "glslc ao${v}.frag")
   list(APPEND SHADER_INCS ${out})
 endforeach()
-# mblur.frag's five passes (TECHNICAL 5t), the first two also for several samples (MS)
-foreach(v 0 0_ms 1 1_ms 2 3 4)
+# mblur.frag's passes (TECHNICAL 5t), the first two and the sparks' (5, with its own vertex shader) also for several samples (MS)
+add_custom_command(OUTPUT ${SHADER_DIR}/mblur_streak.vert.inc
+  COMMAND ${GLSLC} -O --target-env=vulkan1.1 -mfmt=num -DSTREAK -o ${SHADER_DIR}/mblur_streak.vert.inc ${CORE603_DIR}/src/core/video/shaders/mblur.vert
+  DEPENDS ${CORE603_DIR}/src/core/video/shaders/mblur.vert COMMENT "glslc mblur_streak.vert")
+list(APPEND SHADER_INCS ${SHADER_DIR}/mblur_streak.vert.inc)
+foreach(v 0 0_ms 1 1_ms 2 3 4 5 5_ms)
   string(SUBSTRING ${v} 0 1 pass)
   set(src ${CORE603_DIR}/src/core/video/shaders/mblur.frag)
   set(out ${SHADER_DIR}/mblur${v}.frag.inc)
@@ -277,7 +281,7 @@ foreach(v 0 0_ms 1 1_ms 2 3 4)
   endif()
   add_custom_command(OUTPUT ${out}
     COMMAND ${GLSLC} -O --target-env=vulkan1.1 -mfmt=num ${def} -o ${out} ${src}
-    DEPENDS ${src} COMMENT "glslc mblur${v}.frag")
+    DEPENDS ${src} ${SHADER_SRC_TEXEL} COMMENT "glslc mblur${v}.frag")
   list(APPEND SHADER_INCS ${out})
 endforeach()
 # wet.frag's four passes (TECHNICAL 5u), the first also for several samples (MS)

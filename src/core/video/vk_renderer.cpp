@@ -684,7 +684,7 @@ VkSampleCountFlagBits VkRenderer::samples_for(int want, bool hdr) const {
 void VkRenderer::destroy_pass_pipelines() {
     for (VkPipeline* p : {&pipe_around, &pipe_opaque, &pipe_alpha, &pipe_alpha_z, &pipe_layer, &pipe_ui, &pipe_ui_bg, &pipe_alpha_depth, &pipe_alpha_depth_g, &pipe_alpha_depth0, &pipe_alpha_depth0_g, &pipe_alpha_solid, &pipe_alpha_solid_g,
                           &pipe_opaque_g, &pipe_alpha_g, &pipe_alpha_z_g, &pipe_layer_g, &pipe_layer_1x, &pipe_ui_1x,
-                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_scale_over, &hud_apart.opaque, &hud_apart.alpha, &hud_apart.alpha_z, &hud_apart.solid, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_wet[0], &pipe_wet[1], &pipe_wet[2], &pipe_wet[3], &pipe_mblur[0], &pipe_mblur[1], &pipe_mblur[2], &pipe_mblur[3], &pipe_mblur[4], &pipe_shadow, &pipe_bloom_comp,
+                          &pipe_water, &pipe_water_g, &pipe_under, &pipe_under_g, &pipe_scale, &pipe_scale_hud, &pipe_scale_over, &hud_apart.opaque, &hud_apart.alpha, &hud_apart.alpha_z, &hud_apart.solid, &pipe_ao[0], &pipe_ao[1], &pipe_ao[2], &pipe_ao[3], &pipe_wet[0], &pipe_wet[1], &pipe_wet[2], &pipe_wet[3], &pipe_mblur[0], &pipe_mblur[1], &pipe_mblur[2], &pipe_mblur[3], &pipe_mblur[4], &pipe_mblur[5], &pipe_shadow, &pipe_bloom_comp,
                           &plain[0].opaque, &plain[0].alpha, &plain[0].alpha_z, &plain[0].solid, &plain[0].under,
                           &plain[1].opaque, &plain[1].alpha, &plain[1].alpha_z, &plain[1].solid, &plain[1].under,
                           &coat[0].opaque, &coat[0].alpha, &coat[0].alpha_z, &coat[0].solid,
@@ -956,17 +956,20 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
     // a moving thing's glass again, as one run (motion blur, mblur.cpp: the translucent polygons are put in an order of their own below)
     mblur_glass_at = uint32_t(nv);
     size_t glass = 0;
-    if (mblur_level && scene.motion.on)
+    if (mblur_level && scene.motion.on) {
         for (const SceneMotion::Mover& m : scene.motion.movers) glass += scene.instances[m.instance].alpha_count;
+        for (uint32_t i : scene.motion.streaks) glass += scene.instances[i].alpha_count;
+    }
     ensure_buffer(fr->vertices, std::max<size_t>(nv + glass, 3) * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     SceneVertex* vp = static_cast<SceneVertex*>(fr->vertices.map);
     if (glass) {
         SceneVertex* g = vp + nv;
-        for (const SceneMotion::Mover& m : scene.motion.movers) {
-            const SceneInstance& in = scene.instances[m.instance];
+        auto add = [&](const SceneInstance& in) {
             memcpy(g, scene.alpha.data() + in.first_alpha, in.alpha_count * sizeof(SceneVertex));
             g += in.alpha_count;
-        }
+        };
+        for (const SceneMotion::Mover& m : scene.motion.movers) add(scene.instances[m.instance]);
+        for (uint32_t i : scene.motion.streaks) add(scene.instances[i]);   // (and the sparks)
     }
     ensure_views(*fr, scene.viewports.size() + 1);   // (one more, all 0: draw_reflect's)
     // the point lights (flame light)
