@@ -800,11 +800,15 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
             for (int j = 0; j < 3; j++)
                 pv[v][j] = cur[v].x * mv.m[0][j] + cur[v].y * mv.m[1][j] + cur[v].z * mv.m[2][j] + mv.m[3][j];
         // the player's own glass (the same texture, see above) from inside the car, all of
-        // it within 3 units of the eye (the near chase view is 4.1 behind): a third as strong
+        // it within 3 units of the eye (the near chase view is 4.1 behind): a third as strong,
+        // and no highlight of the sun (it made the glass solid white, whatever its alpha)
         if (plain_glass && rp == own_rp && rp->step >= 0x20 && !opaque && (tex0 & 0x3fffff) == 0x109014) {
             bool inside = true;
             for (int v = 0; v < nv; v++) inside = inside && pv[v][0] * pv[v][0] + pv[v][1] * pv[v][1] + pv[v][2] * pv[v][2] < 3.0f * 3.0f;
-            if (inside) alpha8 /= 3;
+            if (inside) {
+                alpha8 /= 3;
+                flags &= ~(1u << 15);
+            }
         }
         // face normal (headers 1-3, top 24 bits, 2.22 fixed point): a polygon facing
         // away from the eye is not drawn unless double-sided (then lit from its other side)

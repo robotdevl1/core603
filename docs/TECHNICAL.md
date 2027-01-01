@@ -588,6 +588,9 @@ MAME, and its own findings) with what Step 1.5+ / Daytona 2 needs:
   On, a Step 2.x game's AI cars keep their own plain glass (as `M3_AI_GLASS=0`), and the
   windscreen's painted shine (texture 0x109014) is a third as strong on polygons wholly
   within 3 units of the eye, so from inside the car only (the near chase view is 4.1 behind).
+- **No highlight there either** (2027-01-01; the same issue): `model.frag` raises glass's alpha to the highlight's strength,
+  so with the sun ahead the windscreen went nearly solid white, whatever its alpha. Those polygons lose flag bit 15 (specular).
+  Seen on PE's BEGINNER, frame 4130, and gone with `M3_LIGHTING=0` in the same `.pic`; clear now with the enhanced lighting too.
 
 #### Culling node word 0 bit 0x80 resets the rotation
 
