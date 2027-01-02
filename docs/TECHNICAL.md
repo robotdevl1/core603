@@ -2340,6 +2340,9 @@ So the two effects are about 5% of it; the Quality level and motion blur are wha
   its copies; far palms and pylons fuller, windows and a lap time board cleaner, Scud's far sea fading to a pale haze at the horizon (its copies are painted paler). RAM the same in all seven regression runs, recompiler = interpreter. Not looked at: the dome and grafted Scud courses beyond the regression runs.
 - **Cost**, HD 620, 1080p: Smooth 23.3 to 23.9 ms, Sharp 32.0 to 34.8 (means of 3). `M3_MIPS=0`: the full size only, byte for byte the pictures of before.
   Textures: Arcade is unchanged, full size only: the real board uses the copies there too. Water (`water.frag`) does not read them.
+- **On a phone the arcade filter paid for it too** (found in Siren603, 2027-01-02, Pixel 3, Adreno 630, 720 lines, Textures: Arcade): the blend's second read
+  hung on `fract(level)` alone, which the driver did not see is always 0 there. Siren603's first case, 4200 frames: 1946 and 1925 pictures, 30 ms each, against 3963
+  before 5y; with `FILTER` and `MIPS` in the condition 3955 and 3971, 11.5 ms. The pictures are the same. What only one setting needs must hang on a specialization constant.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

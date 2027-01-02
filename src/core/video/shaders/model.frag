@@ -325,7 +325,8 @@ void main() {
             level = clamp(log2(max(min(length(dx), length(dy)), 1e-6)), 0.0, max(most, 0.0));
         }
         vec4 t = sampled(i_uv, dx, dy, base, size, page, fmt, int(level));
-        if (fract(level) > 0.0) t = mix(t, sampled(i_uv, dx, dy, base, size, page, fmt, int(level) + 1), fract(level));
+        // (FILTER and MIPS named, so that the arcade filter's build holds one read only: TECHNICAL 5y "Cost")
+        if (FILTER >= 1 && MIPS != 0 && fract(level) > 0.0) t = mix(t, sampled(i_uv, dx, dy, base, size, page, fmt, int(level) + 1), fract(level));
         // sharp: wholly bicubic where a texel is 3 pixels or more, back to bilinear at 2 (full size there: level 0)
         float up = FILTER == 2 ? clamp(3.0 - 6.0 * max(length(dx), length(dy)), 0.0, 1.0) : 0.0;
         if (up > 0.0) t = mix(t, bicubic(i_uv, base, size, page, fmt), up);
