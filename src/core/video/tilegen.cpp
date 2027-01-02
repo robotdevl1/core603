@@ -634,6 +634,19 @@ bool picture_sides(uint32_t* t, int width) {
         }
         pair = judged;
         drop_strays();
+        // a few lines left out with the band above and below them are in it (the
+        // white outline along a word's top, a soft line between two rows of
+        // squares): the nearest band line's colours, or they are a plain line
+        // across both sides
+        constexpr int HOLE = 8;
+        for (int y = 1, last = in_band(0) ? 0 : -1; y < H; y++) {
+            if (!in_band(y)) continue;
+            if (last >= 0 && y - last > 1 && y - last - 1 <= HOLE) {
+                const auto above = pair[size_t(last)], below = pair[size_t(y)];
+                for (int k = last + 1; k < y; k++) pair[size_t(k)] = k - last <= y - k ? above : below;
+            }
+            last = y;
+        }
     }
     // the colour over half the cell's width at a line's edge (0: none);
     // good to fill with when light, or when it is nearly all of it (a black
