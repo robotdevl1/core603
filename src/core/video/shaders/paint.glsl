@@ -15,7 +15,12 @@ void clear_coat(inout vec4 c, bool translucent, vec3 seen, float facing) {
         float a = c.a + k * (1.0 - c.a);
         c = vec4((c.rgb * c.a * (1.0 - k) + seen_c * k) / max(a, 1e-3), a);
     } else {
-        vec3 paint = c.rgb * (1.0 - 0.6 * k);
+        // on paint by the cube of its brightness, and half in the paint's own hue: the
+        // mirrored road and plain sky are broad and even, and laid a pale haze over it
+        float l = 2.0 * y * y * y;
+        vec3 hue = c.rgb / max(max(c.r, max(c.g, c.b)), 0.25);
+        seen_c = mix(seen, vec3(y), 0.65) / max(y, 0.05) * l * mix(vec3(1.0), hue, 0.5);
+        vec3 paint = c.rgb * (1.0 - 0.6 * k * min(l, 1.0));
         c.rgb = paint + seen_c * k * (1.0 - 0.5 * clamp(paint, 0.0, 1.0));
     }
 }

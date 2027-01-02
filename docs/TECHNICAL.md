@@ -2183,6 +2183,11 @@ for `flags` is full). No ray tracing, on any GPU: ray queries were tried too and
 - **What**: the world's opaque polygons are drawn once more into a 320 x 180 picture without the cars; each pixel of a marked
   model that asks for a highlight (flag 15) looks up the way its mirrored view goes. A clear coat is added over the paint
   (0.26 straight on, about six times a real coat's, or it is not seen from the chase camera; at most 0.60 at a grazing angle).
+- **Bright things gleam, an even road does not** (2027-01-02; opaque paint only, glass as before): the coat is weighed by the cube of the
+  mirrored brightness (twice y^3; before, y times 0.5 + 1.5 y), half of it in the paint's own hue, and the paint is dimmed only as far as there is a
+  reflection. Before, a pale haze: `M3_REFLECT_SHOW=1` shows nearly all of a car mirroring two flat tones, road grey and plain sky, and that grey (luma about
+  0.6) was added everywhere. Colour (max - min of R, G, B, mean over the cars' pixels) in four saved PE frames, off / before / now: 0.457 / 0.350 / 0.429,
+  0.280 / 0.233 / 0.270, 0.332 / 0.270 / 0.323, 0.434 / 0.312 / 0.412. The price: from straight behind it is hard to see. At night only lamps are mirrored (by the formula; not looked at).
 - **As if all of it were far off**: a place in the picture is a direction only. No car is seen in another, nor a car's own parts.
   A view that goes behind the eye is looked up ahead; past the sides the look-up widens (else stripes); over the picture's top edge a
   plain blue sky takes over (else the wall at the edge covers a roof seen from above). **Indoors that sky is wrong**: a hall's roof
