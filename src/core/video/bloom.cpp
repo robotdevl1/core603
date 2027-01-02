@@ -97,7 +97,7 @@ bool VkRenderer::create_bloom_pipelines(std::string& err) {
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
         gp.layout = bloom_layout;
-        return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+        return vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
     bool ok = (pipe_bloom || (build(BLOOM_FMT, false, pipe_bloom) && build(BLOOM_FMT, true, pipe_bloom_add))) && build(color_fmt(), true, pipe_bloom_comp);
     vkDestroyShaderModule(dev, vs, nullptr);

@@ -86,7 +86,7 @@ bool VkRenderer::create_shadow_pipeline(std::string& err) {   // with the pass p
     gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
     gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
     gp.layout = shadow_layout;
-    const bool ok = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe_shadow) == VK_SUCCESS;
+    const bool ok = vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &pipe_shadow) == VK_SUCCESS;
     vkDestroyShaderModule(dev, vs, nullptr);
     if (!ok) err = "Vulkan: car shadows' pipeline could not be created";
     return ok;

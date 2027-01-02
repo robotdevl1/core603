@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "../board/real3d.h"
 #include "../platform/app_name.h"
+#include "../platform/fs.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -73,6 +74,7 @@ bool VkRenderer::init(const std::vector<const char*>& instance_exts, std::string
     if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) { err = "Vulkan instance could not be created"; return false; }
     volkLoadInstanceOnly(inst);   // the device's functions: volkLoadDevice below (one device a process)
     if (!create_device(err)) return false;
+    load_pipeline_file();
     hdr_on = hdr_for(settings);
     samples = samples_for(getenv("M3_MSAA") ? atoi(getenv("M3_MSAA")) : settings.msaa, hdr_on);
     size_3d(settings, samples, w3, h3);
@@ -430,7 +432,7 @@ bool VkRenderer::create_pipelines(std::string& err) {
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
         gp.layout = wf ? water_layout : model ? model_layout : layer_layout;
-        return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+        return vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
     bool ok = build(true, false, true, pipe_opaque) && build(true, true, false, pipe_alpha) && build(true, true, true, pipe_alpha_z) && build(false, true, false, pipe_layer);
     if (hud_over && samples != VK_SAMPLE_COUNT_1_BIT) {
@@ -568,20 +570,57 @@ bool VkRenderer::create_ui_pipeline(std::string& err) {
     gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
     gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
     gp.layout = ui_layout;
-    bool ok = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe_ui) == VK_SUCCESS;
+    bool ok = vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &pipe_ui) == VK_SUCCESS;
     // bloom's pass B (1 sample, no depth: TECHNICAL 5d "Bloom")
     ri.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     pipeline_target(gp, ri, ms.rasterizationSamples);
-    ok = ok && vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe_ui_1x) == VK_SUCCESS;
+    ok = ok && vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &pipe_ui_1x) == VK_SUCCESS;
     // the same for the background's own pass (no depth, no blending)
     cb.blendEnable = VK_FALSE;
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-    ok = ok && vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe_ui_bg) == VK_SUCCESS;
+    ok = ok && vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &pipe_ui_bg) == VK_SUCCESS;
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
     if (!ok) err = "Vulkan UI pipeline could not be created";
+    save_pipeline_file();   // (the last made of each round: init, set_output, ...)
     return ok;
+}
+
+// The file: the driver's own data, which begins with the GPU's and the
+// driver's numbers; another's is not given to it
+void VkRenderer::load_pipeline_file() {
+    if (pipeline_file.empty()) return;
+    std::vector<uint8_t> d;
+    if (FILE* f = fopen(pipeline_file.c_str(), "rb")) {
+        uint8_t b[65536];
+        for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) d.insert(d.end(), b, b + n);
+        fclose(f);
+    }
+    VkPhysicalDeviceProperties p;
+    vkGetPhysicalDeviceProperties(phys, &p);
+    uint32_t h[4];   // VkPipelineCacheHeaderVersionOne
+    if (d.size() < 32 || (memcpy(h, d.data(), 16), h[0] != 32 || h[1] != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || h[2] != p.vendorID || h[3] != p.deviceID) ||
+        memcmp(d.data() + 16, p.pipelineCacheUUID, VK_UUID_SIZE)) d.clear();
+    VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    ci.initialDataSize = d.size(); ci.pInitialData = d.data();
+    if (vkCreatePipelineCache(dev, &ci, nullptr, &pipe_cache) != VK_SUCCESS) {
+        ci.initialDataSize = 0; d.clear();
+        if (vkCreatePipelineCache(dev, &ci, nullptr, &pipe_cache) != VK_SUCCESS) pipe_cache = VK_NULL_HANDLE;
+    }
+    pipe_saved = d.size();
+}
+
+void VkRenderer::save_pipeline_file() {
+    size_t n = 0;
+    if (!pipe_cache || vkGetPipelineCacheData(dev, pipe_cache, &n, nullptr) != VK_SUCCESS || n == pipe_saved) return;
+    std::vector<uint8_t> d(n);
+    if (vkGetPipelineCacheData(dev, pipe_cache, &n, d.data()) != VK_SUCCESS) return;
+    const std::string t = pipeline_file + ".new";
+    FILE* f = fopen(t.c_str(), "wb");
+    if (!f) return;
+    const bool whole = fwrite(d.data(), 1, n, f) == n;
+    if (fclose(f) == 0 && whole && plat::replace_file(t, pipeline_file)) pipe_saved = d.size();
 }
 
 void VkRenderer::make_atlas(int w) {
@@ -2164,6 +2203,7 @@ void VkRenderer::shutdown() {
         vkDestroyFence(dev, f.fence_blit, nullptr);
     }
     vkDestroyCommandPool(dev, pool, nullptr);
+    if (pipe_cache) vkDestroyPipelineCache(dev, pipe_cache, nullptr);
     vkDestroyDevice(dev, nullptr);
     dev = VK_NULL_HANDLE;
     if (surface) vkDestroySurfaceKHR(inst, surface, nullptr);

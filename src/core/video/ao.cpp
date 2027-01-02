@@ -124,7 +124,7 @@ bool VkRenderer::create_ao_pipelines(std::string& err) {   // with the pass pipe
         gp.pRasterizationState = &rs; gp.pMultisampleState = &mss; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
         gp.layout = ao_layout;
-        const bool ok = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+        const bool ok = vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &out) == VK_SUCCESS;
         vkDestroyShaderModule(dev, fs, nullptr);
         return ok;
     };

@@ -101,6 +101,10 @@ bool Window::open(const std::string& title, int win_w, int win_h, bool fullscree
         }
     }
 #endif
+#ifdef __ANDROID__
+    gpu.pipeline_file = "cache/pipelines.bin";   // (the folder: run.cpp makes it)
+#endif
+    if (const char* f = getenv("M3_PIPELINE_FILE")) gpu.pipeline_file = f;   // debug: here too, or "" for none
     if (!gpu.init(exts, err)) {
         fprintf(stderr, "%s\n", err.c_str());
 #ifdef __ANDROID__

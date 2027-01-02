@@ -4716,3 +4716,12 @@ before each timed run), not charging:
   phone's loader opened its driver by a path the hook does not see, the
   phone's own driver would run while Settings says the custom one is
   chosen; the row's "Now:" line (the driver's own name) shows which.
+
+### The compiled pipelines kept in a file (2027-01-02; `VkRenderer::pipeline_file`)
+
+- **Android's driver keeps no compiled pipelines itself**: some 50 were compiled at every start, twice over where the settings change the
+  samples, and the screen stayed black for it. Siren603 on a Pixel 3 (Adreno 630), from the launch to the menus' sound: 21.6-22.0 s. With a
+  `VkPipelineCache` written to `cache/pipelines.bin`: **7.0 s the first time, 2.6 s after** (159 KB).
+- Android only (`window.cpp`): Mesa and the desktop drivers have a cache of their own, and nothing changes there. `M3_PIPELINE_FILE=F` turns it on
+  in the window program anywhere, for a test. The file is the driver's own data; one of another GPU or driver (its header's numbers) is not given
+  to it. Written anew when it has grown (after init and each `set_output` that makes pipelines): whole, beside it, then put in place.

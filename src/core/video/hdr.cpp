@@ -112,7 +112,7 @@ VkPipeline VkRenderer::screen_pipeline(const uint32_t* frag, size_t frag_bytes, 
     gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
     gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
     gp.layout = bloom_layout;
-    const bool ok = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &pipe) == VK_SUCCESS;
+    const bool ok = vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &pipe) == VK_SUCCESS;
     vkDestroyShaderModule(dev, vs, nullptr);
     vkDestroyShaderModule(dev, fs, nullptr);
     return ok ? pipe : VK_NULL_HANDLE;

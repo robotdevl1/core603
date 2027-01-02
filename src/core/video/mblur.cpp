@@ -143,7 +143,7 @@ bool VkRenderer::create_mblur_pipelines(std::string& err) {   // with the pass p
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
         gp.layout = mblur_layout;
-        const bool ok = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+        const bool ok = vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &out) == VK_SUCCESS;
         vkDestroyShaderModule(dev, vs, nullptr);
         vkDestroyShaderModule(dev, fs, nullptr);
         return ok;

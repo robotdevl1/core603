@@ -107,7 +107,7 @@ bool VkRenderer::create_scale_pipelines(std::string& err) {   // after bloom's: 
         gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
         gp.pColorBlendState = &cbs; gp.pDynamicState = &dys;
         gp.layout = bloom_layout;
-        return vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gp, nullptr, &out) == VK_SUCCESS;
+        return vkCreateGraphicsPipelines(dev, pipe_cache, 1, &gp, nullptr, &out) == VK_SUCCESS;
     };
     const bool ok = build(false, pipe_scale) && build(true, pipe_scale_hud) && (!hud_over || build(false, pipe_scale_over, true));
     vkDestroyShaderModule(dev, vs, nullptr);

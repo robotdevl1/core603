@@ -143,6 +143,9 @@ public:
     bool hdr_offered = false;     // the window's surface takes HDR10 (asked with each swapchain)
     bool hdr_now() const { return sc_hdr; }   // the window shows HDR10
     bool hdr_rows() const { return hdr_offered || hdr_on; }   // the menu's rows of it shown (M3_HDR=1: to test them)
+    // set before init: the compiled pipelines are kept in this file (Android, whose
+    // driver keeps none itself: a start took 20 s on an Adreno 630; TECHNICAL 17). Empty: none kept
+    std::string pipeline_file;
     std::string device_name;
     uint32_t vendor_id = 0;       // the GPU's PCI vendor (0x5143 Qualcomm: Android's custom drivers, TECHNICAL 17)
     std::string driver_info;      // the driver's name and version as it gives them (VkPhysicalDeviceDriverProperties), or its version number
@@ -199,6 +202,10 @@ private:
     VkInstance inst = VK_NULL_HANDLE;
     VkPhysicalDevice phys = VK_NULL_HANDLE;
     VkDevice dev = VK_NULL_HANDLE;
+    VkPipelineCache pipe_cache = VK_NULL_HANDLE;   // with pipeline_file only
+    size_t pipe_saved = 0;   // the file's size
+    void load_pipeline_file();
+    void save_pipeline_file();
     VkQueue queue = VK_NULL_HANDLE;
     uint32_t qfamily = 0;
     VkCommandPool pool = VK_NULL_HANDLE;

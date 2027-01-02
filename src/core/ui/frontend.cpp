@@ -1990,7 +1990,8 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
         float tx = (W - tw) * 0.5f, ty = 24 * s;
         float mx = arcade ? ARCADE_LOGO_X((W - safe) * 0.5f, safe, s) : W - x0 + 10 * s - mw, my = (arcade ? 20 : 64) * s;
         if (!arcade) draw_left_shade(c, x0, p);
-        draw_logo(c, tx + (mx - tx) * p, ty + (my - ty) * p, tw + (mw - tw) * p, 1.0f);
+        const auto moving_logo = [&] { draw_logo(c, tx + (mx - tx) * p, ty + (my - ty) * p, tw + (mw - tw) * p, 1.0f); };
+        if (!arcade) moving_logo();
         // the arcade's blink: on 0.6 s, off 0.4 s
         const float ta = (1 - p) * std::min(1.0f, t_screen / 0.6f);
         const bool on = std::fmod(time, 1.0f) < 0.6f;
@@ -2004,6 +2005,7 @@ void FrontEnd::draw(Canvas& c, float time, bool over_game) {
             draw_list(c, x0, MENU_LIST_Y * s, a);
             draw_hints(c, a);
         }
+        if (arcade) moving_logo();   // over the menu's band, as it is when it has arrived
     } else if (screen == TITLE || title_out >= 0) {
         float p = screen != TITLE ? ease_in_out(title_out / TITLE_DUR) : title_in >= 0 ? 1 - ease_in_out(title_in / TITLE_DUR) : 0.0f;
         // the logo moves from the middle of the title screen to the menu's top right
