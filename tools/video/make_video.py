@@ -274,10 +274,10 @@ class List:
 
         title, body = self.video.get("title_colour", "#ffe600"), self.video.get("text_colour", "#ffffff")
         rows = [line(t, title if i == 0 and (len(lines) > 1 or not small) else body) for i, t in enumerate(lines)]
-        # whole multiples of the font's pixels, for a picture 1080 high; the first line larger
+        # whole multiples of the font's pixels, for a picture 1080 high and letters 16 high (others by their height); the first line larger
         def times(i, r):
             want = (3 if i else 4) if small else (5 if i else 9)
-            k = max(1, round(want * self.h / 1080))
+            k = max(1, round(want * self.h / 1080 * 16 / ch))
             while k > 1 and r.width * k > self.w * 0.92:
                 k -= 1
             return k
