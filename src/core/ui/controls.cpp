@@ -227,10 +227,14 @@ void Controls::update(m3::Inputs& in, float dt) {
         }
     }
 
-    // the view: one of the four buttons, held while the key is
-    if (pressed[VIEW_CHANGE]) { const int n = next_view; view = n >= 0 ? n & 3 : (view + 1) & 3; }
-    for (int v = 0; v < 4; v++) if (pressed[VIEW1 + v]) view = v;
-    bool view_held = on[VIEW_CHANGE] || on[VIEW1 + view];
+    // the view: the four buttons, each held while its key is, several at once as on the
+    // cabinet (the games have views on chords); Change view holds the one it chose
+    if (pressed[VIEW_CHANGE]) { const int n = next_view; view = change_view = n >= 0 ? n & 3 : (view + 1) & 3; }
+    uint8_t views = on[VIEW_CHANGE] ? uint8_t(1u << change_view) : uint8_t(0);
+    for (int v = 0; v < 4; v++) {
+        if (pressed[VIEW1 + v]) view = v;
+        if (on[VIEW1 + v]) views |= uint8_t(1u << v);
+    }
 
     if (start_pulse > 0) { start_pulse -= dt; on[START] = true; }
     if (start_hold) on[START] = true;
@@ -241,7 +245,7 @@ void Controls::update(m3::Inputs& in, float dt) {
     if (on[SERVICE]) in.in0 &= ~0x08;
     if (on[START]) in.in0 &= ~0x10;
     in.in2 = uint8_t(~GEAR_BITS[gear_]);
-    if (view_held) in.in2 &= uint8_t(~(1u << view));
+    in.in2 &= uint8_t(~views);
 }
 
 std::string Controls::joystick_moved() {

@@ -92,6 +92,7 @@ private:
     std::vector<float> val_;
     int gear_ = 1;                       // 1..4
     int view = 2;                        // 0..3: VIEW1..4 (the game starts on VIEW3)
+    int change_view = 2;                 // the one Change view chose, held while its key is
     float start_pulse = 0;
     bool start_hold = false;
     bool playing = false;

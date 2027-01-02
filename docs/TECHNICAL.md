@@ -506,6 +506,9 @@ Change view stepped VIEW1 to VIEW4 by its own count, never one twice. A game may
 again (Cab603: VIEW2 in both its games), and its camera may have changed without us. `next_view()` is the button (0..3) to press next, read by the
 game from its own memory; -1 (the default): the core's own count, as before. Views 1-4 by their own keys are unchanged.
 
+**Several VIEW buttons at once** (2027-01-02, Cab603 issue #18): `Controls` kept one view number, so of two VIEW keys held only the last pressed reached
+the board, since the first version; a game's views on chords could not be had. Each key now holds its own bit of IN2; Change view holds the one it chose.
+
 ### 2t. The menus at 4K: an atlas twice as wide (2026-12-25; `ui/canvas.*`, `video/vk_renderer.*`)
 
 At 3840x2160 the arcade look's text came out in Outfit: the atlas was always 2048x4096, and at that
