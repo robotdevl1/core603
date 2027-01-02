@@ -1560,8 +1560,16 @@ void VkRenderer::draw(const Scene* scene_p, const uint16_t* sheet0, const uint16
             // each priority starts with a cleared depth buffer (MAME)
             VkClearAttachment cl{VK_IMAGE_ASPECT_DEPTH_BIT, 0, {}};
             cl.clearValue.depthStencil = {0.0f, 0};
-            VkClearRect rect{full_sc, 0, 1};
-            vkCmdClearAttachments(cmd, 1, &cl, 1, &rect);
+            std::vector<VkClearRect> rects{{full_sc, 0, 1}};
+            if (mblur_level && g > 0 && scene.viewports[g].priority < 3) {   // where it draws only: motion blur reads the world's depth round a window drawn after it (TECHNICAL 5t)
+                rects.clear();
+                for (size_t vi = g; vi < ge; vi++) {
+                    const Place p = place(vi);
+                    const VkRect2D c = clip(p.vx, p.vy, p.vw, p.vh);
+                    if (c.extent.width && c.extent.height) rects.push_back({c, 0, 1});
+                }
+            }
+            if (!rects.empty()) vkCmdClearAttachments(cmd, 1, &cl, uint32_t(rects.size()), rects.data());
             last_pri = scene.viewports[g].priority;
         }
     for (int pass = 0; pass < 6; pass++) {

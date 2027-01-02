@@ -234,6 +234,15 @@ void VkRenderer::draw_mblur(VkCommandBuffer cb, const Scene& scene, const std::v
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_mblur[0]);
             vkCmdPushConstants(cb, mblur_layout, BOTH, 0, sizeof pc, &pc);
             vkCmdDraw(cb, 3, 1, 0, 0);
+            // a window over the world (the patient's in Emergency Call Ambulance) has an eye of its own: still and in front, but for what moves in it
+            VkClearAttachment still{VK_IMAGE_ASPECT_COLOR_BIT, 0, {}};
+            still.clearValue.color = {{0, 0, camera->near_z, 0}};
+            for (size_t v = 0; v < views.size(); v++) {
+                const SceneViewport& sv = scene.viewports[v];
+                if (sv.priority == scene.viewports[0].priority || (sv.x <= 1.0f && sv.x + sv.w >= 495.0f)) continue;
+                const VkClearRect r{half(views[v].clip), 0, 1};
+                if (r.rect.extent.width && r.rect.extent.height) vkCmdClearAttachments(cb, 1, &still, 1, &r);
+            }
             const VkDeviceSize zero = 0;
             vkCmdBindVertexBuffers(cb, 0, 1, &fr->vertices.buf, &zero);
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_mblur[1]);

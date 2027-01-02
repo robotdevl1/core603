@@ -2248,6 +2248,12 @@ motion, High (2) a whole one. A program asks `VkRenderer::motion_blur()` and the
   textured polygons of its own light, at least half of them over 1.5 times as long as wide. Measured on PE's attract: smoke's are square, fences always pair;
   the flags of all three are the same, so they cannot tell. Pass 5 (after 1) draws them with no way, only where their texture's alpha shows (a quarter), so the wall round them
   still smears. Sparks faded to a square stub still smear. `M3_PRINT_SMOOTH=1` counts the streaks.
+- **The world's priority** (2027-01-02): the camera's motion was looked for in priority 0 only, the racing games' world. Emergency Call Ambulance draws its streets
+  at priority 1 (nothing at 0), so no motion was ever known and the blur did nothing there (5 pixels of a picture differed). Now the first priority that has models is the world.
+- **A window drawn after the world** (the same game's patient, priority 2) began with the whole screen's depth cleared, as the board does: the streets then read as
+  the sky, and only a turn smeared them. With the blur on, a later priority clears its own viewports' rectangles alone (nothing is drawn or tested outside them: the same picture).
+  In pass 0 such a window, narrower than the screen, is set still and in front, so the street does not smear over it; what moves in it still does.
+  `M3_PRINT_SMOOTH=1` prints each viewport's priority, pairs and whether its motion was found.
 - **A wheel's turning** is not blurred (how far it turned in a frame is not known): it goes with its car.
 - Switches: `M3_MBLUR_SHUTTER=F` the part of a picture's time, `M3_MBLUR_SHOW=1` the ways as colours (grey: still).
 

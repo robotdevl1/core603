@@ -1632,10 +1632,15 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     };
     int32_t camera = -1;
     size_t fullest = 0;
+    // the world is the first priority drawn: 0 in the racing games, 1 in Emergency Call Ambulance (TECHNICAL 5t); 3 is the HUD's
+    int world = 3;
+    for (size_t v = 0; v < cur.viewports.size(); v++)
+        if (!vp_list[v].empty()) world = std::min(world, cur.viewports[v].priority);
+    if (world == 3) world = 0;
     for (size_t v = 0; v < cur.viewports.size() && !no_borrow; v++)
-        if (vp_back[v] >= 0 && cur.viewports[v].priority == 0 && vp_list[v].size() > fullest) { fullest = vp_list[v].size(); camera = vp_back[v]; }
+        if (vp_back[v] >= 0 && cur.viewports[v].priority == world && vp_list[v].size() > fullest) { fullest = vp_list[v].size(); camera = vp_back[v]; }
     for (size_t v = 0; v < cur.viewports.size() && camera >= 0; v++) {
-        if (v == cur.instances[size_t(camera)].viewport || cur.viewports[v].priority != 0 || vp_list[v].empty()) continue;
+        if (v == cur.instances[size_t(camera)].viewport || cur.viewports[v].priority != world || vp_list[v].empty()) continue;
         size_t fits = 0;
         for (uint32_t i : vp_list[v]) fits += moved(cur.instances[i], prev.instances[size_t(match[i])], camera) < MOVER;
         if (fits * 2 < vp_list[v].size()) continue;
@@ -1650,6 +1655,10 @@ bool scene_between(const Scene& prev, const Scene& cur, float t, Scene& out, boo
     // viewport is puffs of smoke and tyres that jump (TECHNICAL 5b "Smoothing: a burnout taken for a cut")
     static const bool no_steady = getenv("M3_SMOOTH_NO_STEADY") != nullptr;   // debug: as before
     auto was_cut = [&](uint32_t v) { return !(no_steady ? borrowed[v] : steady[v]) && vp_jumped[v] * 2 > vp_matched[v]; };
+    if (print_smooth)
+        for (size_t v = 0; v < cur.viewports.size(); v++)
+            fprintf(stderr, "smooth viewport %zu: priority %d, %zu still or moving pairs, %u of %u jumped, its own motion %s%s%s\n", v, cur.viewports[v].priority, vp_list[v].size(), unsigned(vp_jumped[v]),
+                    unsigned(vp_matched[v]), vp_back[v] >= 0 ? "found" : "not found", camera >= 0 && v == cur.instances[size_t(camera)].viewport ? ", the camera" : "", was_cut(uint32_t(v)) ? ", cut" : "");
     // a thing whose model (and node) is another each picture, such as an
     // animated head or a walker: its key has no pair, and the camera's motion
     // left a boy's head behind the car he sits in. Paired with one of those
