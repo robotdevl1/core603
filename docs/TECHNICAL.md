@@ -329,6 +329,8 @@ game's lures (its TECHNICAL 13).
 - **Before any game is made** (the first start's ROMs screen) the set is
   empty: a program may register its colours for the set `""`
   (`set_arcade_look`); none registered: the chequered band as before.
+- **A label that would be cut even at the hints' size** (2027-01-02; Siren603 at 960x540: "AMBIENT OCCLUSI"): the row's value, if shorter than its
+  14-character column, moves right to make room, as far as the label needs and no further. Every other row stays where it was.
 - `menu_labels_small` counts only once the game's font is there: Outfit,
   standing in on ROMs / PREPARE, was too small at the hints' size. With
   it a STATUS row's value (ROMs: READY, 26%) is at the labels' size, so
@@ -2550,6 +2552,7 @@ So the two effects are about 5% of it; the Quality level and motion blur are wha
   the race. By ear: not yet (the maintainer).
 - **Another game's sound on it, and voices louder** (2026-12-23, for Siren603; `Scsp::kind`): the slider's name is
   `ProgramText::engine_label` ("Siren" there), and with `engine_half` false it starts where the effects are and leaves them.
+  `ProgramText::music_label` names the Music slider the same way (2027-01-02): "Menu music" in Siren603, whose game's tunes come with the effects.
   `BoardHooks::voice_samples` gives places in the ROM and a gain, 1.7 say: those voices are played that much
   louder than the other effects, by the same marks. A game that gives neither: the sound as before.
 

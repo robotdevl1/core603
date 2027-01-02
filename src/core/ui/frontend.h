@@ -113,6 +113,7 @@ struct ProgramText {
     std::string lighting_help = "Enhanced: light worked out for every pixel, and the Real3D's own shine on cars and glass. Arcade: as MAME draws it.";
     std::string bloom_help = "A soft glow round the brightest things: lamps, torches, tail lights and the sun's glints on the cars. Off: the arcade's picture.";
     std::string music_help = "The music board: the races' music and the menu's.";
+    std::string music_label = "Music";   // its name, where it moves the menus' music only
     std::string effects_help = "The sound board: engines, crashes, the announcer.";
     std::string voice_help;    // the Voices slider's line; empty: the game has none (BoardHooks::voice_samples)
     std::string engine_help;   // the Engine slider's line; empty: the game has none (BoardHooks::engine_samples)

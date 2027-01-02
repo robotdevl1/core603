@@ -232,7 +232,7 @@ void FrontEnd::expand(const std::vector<Item>& core, const std::string& set, std
             switch (i.id) {   // the lines a game may word its own way
             case LIGHTING: out.back().hint = program.lighting_help; break;
             case BLOOM: out.back().hint = program.bloom_help; break;
-            case MUSIC_VOLUME: out.back().hint = program.music_help; break;
+            case MUSIC_VOLUME: out.back().hint = program.music_help; out.back().label = program.music_label; break;
             case SFX_VOLUME: out.back().hint = program.effects_help; break;
             case VOICE_VOLUME: out.back().hint = program.voice_help; break;
             case ENGINE_VOLUME: out.back().hint = program.engine_help; out.back().label = program.engine_label; break;
@@ -1631,8 +1631,11 @@ void FrontEnd::draw_game_rows(Canvas& c, const std::vector<Item>& it, int cur, f
         default: break;
         }
         // a label too long for its room: the hints' size (whole), cut only if that is too long too
-        const int room = int((vx - lx) / cw) - 1;
         std::string lab = upper(item.label);
+        // ... and where even that would be cut (a small window), a short value gives up the rest of its column
+        if ((item.kind == TOGGLE || item.kind == CHOICE) && c.game_measure(GAME_HINT, lab) > float(int((vx - lx) / hw) - 1) * hw)
+            vx = std::max(vx, std::min(right - (std::max(width_g(c, GAME_ROW, val), item.kind == TOGGLE ? width_g(c, GAME_ROW, "OFF") : 0.0f) + 4 * cw), lx + c.game_measure(GAME_HINT, lab) + 2 * hw));
+        const int room = int((vx - lx) / cw) - 1;
         const Color lc = item.kind == NOTE ? GREY.alpha(alpha) : body;
         if (!small && (chars(lab) <= room || c.game_measure(GAME_ROW, lab) <= vx - lx - cw)) c.game_text(GAME_ROW, lx, ty, lab, lc);   // (Outfit, standing in: its own width)
         else {
