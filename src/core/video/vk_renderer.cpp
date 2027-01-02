@@ -349,12 +349,13 @@ bool VkRenderer::create_pipelines(std::string& err) {
     VkShaderModule mv = shader(dev, model_vert_spv, sizeof model_vert_spv), mf = shader(dev, model_frag_spv, sizeof model_frag_spv);
     pipe_filter = filter_now();
     // model.frag's constants: 0 FILTER, 1 DEPTH_ALPHA (a depth-only pass's
-    // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW, 3 REFLECT, 4 COAT_AMOUNT
-    const VkSpecializationMapEntry spec_entry[5] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}, {3, 12, sizeof(int32_t)}, {4, 16, sizeof(float)}};
+    // least alpha: layer 0's nearest are its nearly solid texels only), 2 SHADOW, 3 REFLECT, 4 COAT_AMOUNT, 5 MIPS
+    const VkSpecializationMapEntry spec_entry[6] = {{0, 0, sizeof(int32_t)}, {1, sizeof(int32_t), sizeof(float)}, {2, 8, sizeof(int32_t)}, {3, 12, sizeof(int32_t)}, {4, 16, sizeof(float)}, {5, 20, sizeof(int32_t)}};
+    static const int mips = getenv("M3_MIPS") ? atoi(getenv("M3_MIPS")) : 1;   // debug: 0 the textures' full size only
     static const bool reflect_show = getenv("M3_REFLECT_SHOW") != nullptr;   // debug: the reflection alone
     static const float reflect_amount = getenv("M3_REFLECT_AMOUNT") ? float(atof(getenv("M3_REFLECT_AMOUNT"))) : 1.0f;   // debug
-    struct { int32_t filter; float depth_alpha; int32_t shadow, reflect; float coat; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level, 0, reflect_amount};   // (reflect: build_coat only)
-    const VkSpecializationInfo spec{5, spec_entry, sizeof spec_data, &spec_data};
+    struct { int32_t filter; float depth_alpha; int32_t shadow, reflect; float coat; int32_t mips; } spec_data{pipe_filter, 1.0f / 32.0f, shadow_level, 0, reflect_amount, mips};   // (reflect: build_coat only)
+    const VkSpecializationInfo spec{6, spec_entry, sizeof spec_data, &spec_data};
     VkShaderModule lv = shader(dev, layer_vert_spv, sizeof layer_vert_spv), lf = shader(dev, layer_frag_spv, sizeof layer_frag_spv);
 
     // ncol 2: with bloom's glow mask as a second target (pass A); single: pass B's (1 sample, no depth)

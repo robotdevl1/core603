@@ -14,7 +14,7 @@ layout(location = 5) in float i_depth;
 layout(location = 6) in vec3 i_normal;
 layout(location = 8) in vec3 i_vpos;      // view space (point lights)
 layout(location = 9) flat in uint i_lights;   // the point lights within reach of this polygon (bits)
-layout(location = 10) flat in float i_lod;   // the texture level's base (microtextures, TECHNICAL 5x)
+layout(location = 10) flat in float i_lod;   // the texture level's base (TECHNICAL 5x, 5y)
 layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and ambient's scales (TECHNICAL 5d)
 // opt: x how far the picture goes towards grey (0..1: the pause menu's race under it;
 // the texture filter is FILTER below: 0 the arcade's bilinear, 1 smooth: the pixel's footprint,
@@ -27,6 +27,8 @@ layout(location = 7) in vec2 i_probe;   // light along the track: the sun's and 
 // that filter's code is compiled in (the smooth and sharp filters' code made
 // the Adreno 630 take 1.6-3 times as long with the arcade filter; TECHNICAL 17 "Phase 5c")
 layout(constant_id = 0) const int FILTER = 0;
+// 1: smooth and sharp read the game's own smaller copies of a texture (TECHNICAL 5y); 0 its full size only
+layout(constant_id = 5) const int MIPS = 1;
 // a depth-only pass's least alpha for a translucent texel to count (1/32 as
 // drawn; layer 0's nearest: a soft texture's nearly solid texels, TECHNICAL 5
 // "Translucency layers: layer 0 too", "layer 0's glass"; above 0.9 the solid pass,
@@ -261,6 +263,39 @@ float sun_shadow() {
     return under * (1.0 - k * shadow_left * sum / all);
 }
 
+// the texture's colour at one of its levels (0 its full size)
+vec4 sampled(vec2 uv, vec2 dx, vec2 dy, ivec2 base, ivec2 size, uint page, uint fmt, int level) {
+    if (level > 0) {
+        float k = 1.0 / float(1 << level);
+        uv *= k; dx *= k; dy *= k;
+        base = ivec2(2048, 1024) - (ivec2(2048, 1024) >> level) + (base >> level);
+        size >>= level;
+    }
+    vec4 t = bilinear(uv, base, size, page, fmt);
+    // Smooth (TECHNICAL.md 5c): where the pixel covers more than a
+    // texel (distant road, fences, crowds), samples spread over
+    // its footprint (texel points: together a box filter), colours weighted by alpha; the alpha test keeps the
+    // pixel's own sample. Up to 2 texels the bilinear alone: a few points
+    // would miss or double a fine pattern's lines (a sign's lamps).
+    float lx = length(dx), ly = length(dy);
+    if (FILTER >= 1 && max(lx, ly) > (MIPS != 0 ? 2.0 : 1.25)) {
+        int nx = clamp(int(ceil(lx)), 1, 8), ny = clamp(int(ceil(ly)), 1, 8);
+        while (nx * ny > 16) { if (nx >= ny) nx--; else ny--; }
+        vec4 sum = vec4(0.0);
+        float asum = 0.0;
+        for (int j = 0; j < ny; j++)
+            for (int i = 0; i < nx; i++) {
+                vec2 o = dx * ((float(i) + 0.5) / float(nx) - 0.5) + dy * ((float(j) + 0.5) / float(ny) - 0.5);
+                vec4 s = fetch(base, size, ivec2(floor(uv + o)), page, fmt);   // a point each: together a box filter
+                sum += vec4(s.rgb * s.a, s.a);
+                asum += 1.0;
+            }
+        vec3 avg = sum.a > 0.0 ? sum.rgb / sum.a : t.rgb;
+        t = vec4(avg, (i_flags & 8u) != 0u ? t.a : sum.a / asum);
+    }
+    return t;
+}
+
 void main() {
     vec4 c;
     bool translucent = (i_flags & 32u) != 0u;
@@ -280,31 +315,20 @@ void main() {
         ivec2 base = ivec2(int(i_tex0 & 63u) * 32, int((i_tex0 >> 6) & 31u) * 32);
         ivec2 size = ivec2(32 << int((i_tex0 >> 11) & 7u), 32 << int((i_tex0 >> 14) & 7u));
         uint fmt = (i_tex0 >> 17) & 7u, page = (i_tex0 >> 20) & 3u;
-        vec4 t = bilinear(i_uv, base, size, page, fmt);
-        // Smooth (TECHNICAL.md 5c): where the pixel covers more than a
-        // texel (distant road, fences, crowds), samples spread over
-        // its footprint (texel points: together a box filter), colours weighted by alpha; the alpha test keeps the
-        // pixel's own sample. The textures' raw formats rule out mipmaps.
         vec2 dx = dFdx(i_uv), dy = dFdy(i_uv);
-        float lx = length(dx), ly = length(dy);
-        // sharp: wholly bicubic where a texel is 3 pixels or more, back to bilinear at 2
-        float up = FILTER == 2 ? clamp(3.0 - 6.0 * max(lx, ly), 0.0, 1.0) : 0.0;
-        if (up > 0.0) t = mix(t, bicubic(i_uv, base, size, page, fmt), up);
-        if (FILTER >= 1 && max(lx, ly) > 1.25) {
-            int nx = clamp(int(ceil(lx)), 1, 8), ny = clamp(int(ceil(ly)), 1, 8);
-            while (nx * ny > 16) { if (nx >= ny) nx--; else ny--; }
-            vec4 sum = vec4(0.0);
-            float asum = 0.0;
-            for (int j = 0; j < ny; j++)
-                for (int i = 0; i < nx; i++) {
-                    vec2 o = dx * ((float(i) + 0.5) / float(nx) - 0.5) + dy * ((float(j) + 0.5) / float(ny) - 0.5);
-                    vec4 s = fetch(base, size, ivec2(floor(i_uv + o)), page, fmt);   // a point each: together a box filter
-                    sum += vec4(s.rgb * s.a, s.a);
-                    asum += 1.0;
-                }
-            vec3 avg = sum.a > 0.0 ? sum.rgb / sum.a : t.rgb;
-            t = vec4(avg, (i_flags & 8u) != 0u ? t.a : sum.a / asum);
+        // the texture's level: the game's own smaller copies of it, by the pixel's short side in
+        // texels (a sloping road keeps its detail: the samples go along the long side), never
+        // further than the board itself would go (TECHNICAL 5y)
+        float level = 0.0;
+        if (FILTER >= 1 && MIPS != 0 && i_lod > 0.0) {
+            float most = min(log2(i_depth * i_depth / i_lod), float(findMSB(min(size.x, size.y)) - 3));   // (none under 8 texels)
+            level = clamp(log2(max(min(length(dx), length(dy)), 1e-6)), 0.0, max(most, 0.0));
         }
+        vec4 t = sampled(i_uv, dx, dy, base, size, page, fmt, int(level));
+        if (fract(level) > 0.0) t = mix(t, sampled(i_uv, dx, dy, base, size, page, fmt, int(level) + 1), fract(level));
+        // sharp: wholly bicubic where a texel is 3 pixels or more, back to bilinear at 2 (full size there: level 0)
+        float up = FILTER == 2 ? clamp(3.0 - 6.0 * max(length(dx), length(dy)), 0.0, 1.0) : 0.0;
+        if (up > 0.0) t = mix(t, bicubic(i_uv, base, size, page, fmt), up);
         // a microtexture (TECHNICAL 5x): nearer than the texture's own size, up to half of
         // a 128 x 128 grain from the other sheet, repeated finer than the texture
         if ((i_tex0 & (1u << 24)) != 0u && i_lod > 0.0) {

@@ -1426,8 +1426,8 @@ The maintainer's 780M PC report asked for better lighting and a more HD picture,
   `M3_TEX_FILTER=0|1` debug). The arcade's filter is bilinear only, with
   no mipmaps (as MAME): far away, a pixel covers many texels, so the
   crowds, fences, grass and road stripes shimmer and break into dots.
-  Mipmaps do not fit here: the sheets hold raw 16-bit texels whose format
-  (and wrap/mirror) only the polygon says. So the shader measures the
+  (Since 2027-01-02 the game's own smaller copies are read too, and the
+  averaging starts at 2 texels: 5y.) The shader measures the
   pixel's footprint in texels (`dFdx`/`dFdy` of the texel coordinates)
   and, past 1.25 texels, averages point samples spread over it (as many
   as its sides are long, at most 8 a side and 16 in all: a box filter),
@@ -2323,6 +2323,23 @@ So the two effects are about 5% of it; the Quality level and motion blur are wha
   least level, at most one half.
 - Seen: the fine streaks in the road at speed, as Supermodel's; the road under the car 63 to 75 (grey, BEGINNER). Cost on the HD 620 at 1080p: none
   measurable (28.4 and 27.8 ms). `M3_MICROTEXTURE=0`: off, byte for byte the pictures of before. Water (`water.frag`) does not take it.
+
+### 5y. The textures' own smaller copies (2027-01-02; Cab603 issue #19; `model.frag` `sampled`, `MIPS`)
+
+- **The report**: Daytona 2's ADVANCED checkpoint sign (a board of lamps), seen from afar, lost parts of its letters with Textures: Smooth;
+  Supermodel shows the word whole. **Why**: the lamps' dark grid is about as fine as the pixels there, and Smooth's few point samples
+  (2 x 2 from 1.25 texels on) missed or doubled its lines. The game has the answer: it uploads each texture with its halved copies (upload types
+  0 and 2; `Real3D::upload_texture` always stored them), and the sign's are drawn without the grid, the letters bold. We never read them; MAME does not either.
+- **Where**: level L of a texture at (x, y) is at (2048 - (2048 >> L) + (x >> L), 1024 - (1024 >> L) + (y >> L)) of its sheet, down to 8 texels
+  on the short side. In the polygon's own format and wrap, so the shader reads them as it reads the texture (the note in 5c that mipmaps do not fit was wrong).
+- **The board's level** is 5x's log2(w * w / lod), now worked out for every textured polygon; Supermodel blends the two levels round it, at any resolution (read only).
+- **Our rule** (Smooth and Sharp): the level from the pixel's **short** side in texels, never past the board's. The averaging then goes along the
+  long side only, and starts at 2 texels, below which the bilinear alone is used. Tried and left: the board's level as it is (softer than before at 1080p:
+  the far road's lines, the roofs' shingles); the long side's level with the samples from 1.25 (the grid still broken).
+- **Checked**: 73 pictures of four races (ADVANCED, EXPERT, Battle on the Edge, Scud Race Plus) before and after, the 20 that changed most looked at: no texture without
+  its copies; far palms and pylons fuller, windows and a lap time board cleaner, Scud's far sea fading to a pale haze at the horizon (its copies are painted paler). RAM the same in all seven regression runs, recompiler = interpreter. Not looked at: the dome and grafted Scud courses beyond the regression runs.
+- **Cost**, HD 620, 1080p: Smooth 23.3 to 23.9 ms, Sharp 32.0 to 34.8 (means of 3). `M3_MIPS=0`: the full size only, byte for byte the pictures of before.
+  Textures: Arcade is unchanged, full size only: the real board uses the copies there too. Water (`water.frag`) does not read them.
 
 ## 6. The sound (stage 4; `src/core/sound/`)
 

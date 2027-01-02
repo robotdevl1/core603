@@ -34,7 +34,7 @@ struct SceneVertex {
     float normal[3];   // view space, unit, facing the eye's side (lighting per pixel)
     float probe[2];    // the sun's and the ambient light's scales (light along the track, TECHNICAL 5d; 1, 1 but on Scud courses' cars)
     uint32_t lights = 0;   // the viewport's point lights that reach this polygon (bit i: its light i; flame light)
-    float lod = 0;         // with MICRO: the texture's level at distance w is log2(w * w / lod) (TECHNICAL 5x)
+    float lod = 0;         // textured: the board's texture level at distance w is log2(w * w / lod) (TECHNICAL 5x, 5y)
 };
 
 struct SceneViewport {

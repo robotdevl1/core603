@@ -887,7 +887,7 @@ void Walker::model_polys(uint32_t addr, const Mat& mv) {
         // distance from the eye, its texel density (header word 5's top 24 bits, 10.14;
         // 12.12 before Step 1.5) and the viewport's scale (TECHNICAL 5x)
         float lod = 0;
-        if (tex0 & MICRO) lod = std::fabs(fn[0] * pv[0][0] + fn[1] * pv[0][1] + fn[2] * pv[0][2]) * lod_scale * float(h[5] >> 8) / (rp->step >= 0x15 ? 16384.0f : 4096.0f);
+        if (flags & 1) lod = std::fabs(fn[0] * pv[0][0] + fn[1] * pv[0][1] + fn[2] * pv[0][2]) * lod_scale * float(h[5] >> 8) / (rp->step >= 0x15 ? 16384.0f : 4096.0f);
         SceneVertex out[4];
         for (int v = 0; v < nv; v++) {
             const V& c = cur[v];
